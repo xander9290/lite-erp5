@@ -1,0 +1,65 @@
+model Contact {
+  id            String           @id @default(uuid())
+  companyId     String
+  company       Company          @relation(fields: [companyId], references: [id])
+  name          String
+  legalName     String?
+  /// Único por empresa salvo los RFC genéricos: índice parcial en la migración.
+  taxId         String?
+  email         String?
+  phone         String?
+  isCustomer    Boolean          @default(false)
+  isSupplier    Boolean          @default(false)
+  salespersonId String?
+  salesperson   Membership?      @relation(fields: [salespersonId, companyId], references: [id, companyId], onDelete: Restrict)
+  /// Sin lista no se le pueden confirmar ventas.
+  priceListId   String?
+  priceList     PriceList?       @relation(fields: [priceListId, companyId], references: [id, companyId], onDelete: Restrict)
+  creditLimit   Decimal          @default(0) @db.Decimal(18, 2)
+  creditDays    Int              @default(0)
+  /// Campos personalizados: { id del campo: valor }.
+  custom        Json             @default("{}")
+  /// "Público en general": uno por empresa, no se archiva.
+  isGeneric     Boolean          @default(false)
+  active        Boolean          @default(true)
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+  addresses     ContactAddress[]
+  people        ContactPerson[]
+  sales         Sale[]
+  purchases     Purchase[]
+
+  @@unique([id, companyId])
+  @@index([companyId, name])
+  @@index([priceListId])
+}
+
+model ContactAddress {
+  id           String  @id @default(uuid())
+  contactId    String
+  contact      Contact @relation(fields: [contactId], references: [id])
+  position     Int
+  label        String
+  street       String
+  neighborhood String?
+  city         String?
+  state        String?
+  zip          String?
+  country      String
+  isPrimary    Boolean @default(false)
+
+  @@index([contactId])
+}
+
+model ContactPerson {
+  id        String  @id @default(uuid())
+  contactId String
+  contact   Contact @relation(fields: [contactId], references: [id])
+  position  Int
+  name      String
+  jobTitle  String?
+  phone     String?
+  email     String?
+
+  @@index([contactId])
+}

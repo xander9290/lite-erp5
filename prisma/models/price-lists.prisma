@@ -1,0 +1,32 @@
+model PriceList {
+  id        String          @id @default(uuid())
+  companyId String
+  company   Company         @relation(fields: [companyId], references: [id])
+  name      String
+  /// Porcentaje sobre el precio base para lo que no tenga precio fijo.
+  discount  Decimal         @default(0) @db.Decimal(7, 4)
+  active    Boolean         @default(true)
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+  items     PriceListItem[]
+  contacts  Contact[]
+  saleLines SaleLine[]
+
+  @@unique([companyId, name])
+  @@unique([id, companyId])
+}
+
+/// Precio fijo de un producto a partir de una cantidad.
+model PriceListItem {
+  priceListId String
+  productId   String
+  companyId   String
+  minQuantity Decimal   @db.Decimal(18, 4)
+  /// Sin impuestos.
+  price       Decimal   @db.Decimal(18, 4)
+  priceList   PriceList @relation(fields: [priceListId, companyId], references: [id, companyId])
+  product     Product   @relation(fields: [productId, companyId], references: [id, companyId])
+
+  @@id([priceListId, productId, minQuantity])
+  @@index([productId])
+}

@@ -1,0 +1,89 @@
+model Company {
+  id             String          @id @default(uuid())
+  name           String
+  /// Encabeza los folios de sus documentos: "DEMO-VTA-00001".
+  code           String          @unique
+  taxId          String?         @unique
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  roles          Role[]
+  memberships    Membership[]
+  sequences      Sequence[]
+  auditLogs      AuditLog[]
+  sessions       Session[]
+  contacts       Contact[]
+  units          Unit[]
+  categories     Category[]
+  taxes          Tax[]
+  products       Product[]
+  priceLists     PriceList[]
+  customFields   CustomField[]
+  warehouses     Warehouse[]
+  stockDocuments StockDocument[]
+  purchases      Purchase[]
+  sales          Sale[]
+}
+
+model Role {
+  id          String       @id @default(uuid())
+  companyId   String
+  company     Company      @relation(fields: [companyId], references: [id])
+  name        String
+  /// Claves de src/core/permissions.ts; "*" concede todas.
+  permissions String[]
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  memberships Membership[]
+
+  @@unique([companyId, name])
+  @@unique([id, companyId])
+}
+
+model Membership {
+  id            String     @id @default(uuid())
+  userId        String
+  user          User       @relation(fields: [userId], references: [id])
+  companyId     String
+  company       Company    @relation(fields: [companyId], references: [id])
+  roleId        String
+  /// La llave compuesta impide asignar un rol de otra empresa.
+  role          Role       @relation(fields: [roleId, companyId], references: [id, companyId])
+  active        Boolean    @default(true)
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+  contacts      Contact[]
+  sales         Sale[]     @relation("salesperson")
+  attendedSales Sale[]     @relation("attendedBy")
+  purchases     Purchase[]
+  receipts      Receipt[]
+
+  @@unique([userId, companyId])
+  @@unique([id, companyId])
+  @@index([companyId])
+}
+
+model Sequence {
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id])
+  key       String
+  prefix    String
+  padding   Int     @default(5)
+  next      Int     @default(1)
+
+  @@id([companyId, key])
+}
+
+model AuditLog {
+  id        String   @id @default(uuid())
+  companyId String
+  company   Company  @relation(fields: [companyId], references: [id])
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  action    String
+  entity    String
+  entityId  String
+  data      Json?
+  createdAt DateTime @default(now())
+
+  @@index([companyId, createdAt])
+}

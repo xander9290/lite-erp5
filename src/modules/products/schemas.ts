@@ -1,0 +1,89 @@
+import { z } from "zod";
+import { customValues, decimal, optionalText, requiredText } from "@/core/fields";
+
+export const unitSchema = z.object({
+  name: requiredText("Escribe un nombre", 60),
+  symbol: requiredText("Escribe un símbolo", 10),
+  allowsDecimals: z.boolean(),
+  active: z.boolean(),
+});
+
+export const categorySchema = z.object({
+  name: requiredText("Escribe un nombre", 60),
+  active: z.boolean(),
+});
+
+export const taxSchema = z.object({
+  name: requiredText("Escribe un nombre", 60),
+  rate: decimal(4, "Escribe una tasa de 0 a 100, como 16 o 10.6667").refine(
+    (v) => Number(v) <= 100,
+    "La tasa no puede pasar de 100",
+  ),
+  kind: z.enum(["TRANSFER", "WITHHOLDING"], "Elige un tipo"),
+  isDefault: z.boolean(),
+  active: z.boolean(),
+});
+
+/** Los catálogos sencillos comparten pantallas; la clave es su URL. */
+export const CATALOGS = {
+  unidades: { title: "Unidades", create: "Nueva unidad" },
+  categorias: { title: "Categorías", create: "Nueva categoría" },
+  impuestos: { title: "Impuestos", create: "Nuevo impuesto" },
+} as const;
+
+export type CatalogKind = keyof typeof CATALOGS;
+
+export const isCatalog = (kind: string): kind is CatalogKind => Object.hasOwn(CATALOGS, kind);
+
+export const catalogSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("unidades"), values: unitSchema }),
+  z.object({ kind: z.literal("categorias"), values: categorySchema }),
+  z.object({ kind: z.literal("impuestos"), values: taxSchema }),
+]);
+
+export const productSchema = z
+  .object({
+    name: requiredText("Escribe un nombre", 200),
+    type: z.enum(["GOOD", "SERVICE"], "Elige un tipo"),
+    sku: z.string().trim().toUpperCase().max(40),
+    barcode: optionalText(40),
+    tracking: z.enum(["NONE", "LOT", "SERIAL"], "Elige un seguimiento").default("NONE"),
+    unitId: z.string().min(1, "Elige una unidad"),
+    categoryId: z.string().transform((v) => v || null),
+    isSold: z.boolean(),
+    isPurchased: z.boolean(),
+    price: decimal(4, "Escribe un precio válido, como 1500.50"),
+    /** Equivalencias para comprar. */
+    units: z
+      .array(
+        z.object({
+          name: requiredText("Escribe un nombre", 60),
+          factor: decimal(4, "Escribe cuántas unidades contiene").refine(
+            (f) => Number(f) > 0,
+            "Debe ser mayor que cero",
+          ),
+        }),
+      )
+      .max(20)
+      .refine(
+        (units) => new Set(units.map((u) => u.name.toLowerCase())).size === units.length,
+        "Hay nombres repetidos",
+      )
+      .default([]),
+    taxIds: z.array(z.string()).max(20),
+    custom: customValues,
+    active: z.boolean(),
+  })
+  .refine((p) => p.isSold || p.isPurchased, {
+    message: "Marca se vende, se compra o ambos",
+    path: ["isSold"],
+  })
+  .refine((p) => p.type === "GOOD" || p.tracking === "NONE", {
+    message: "Un servicio no lleva lotes ni series",
+    path: ["tracking"],
+  });
+
+export type CatalogInput = z.output<typeof catalogSchema>;
+export type CatalogValues = z.input<typeof catalogSchema>;
+export type ProductValues = z.input<typeof productSchema>;
+export type ProductInput = z.output<typeof productSchema>;

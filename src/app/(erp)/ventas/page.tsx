@@ -1,0 +1,69 @@
+import { pageContext } from "@/core/context";
+import { listParams } from "@/core/list";
+import { can } from "@/core/permissions";
+import { listSales, SALE_STATUSES } from "@/modules/sales";
+import { DataTable } from "@/ui/data-table";
+import { Sheet } from "@/ui/sheet";
+
+const BADGES = { DRAFT: "badge-ghost", CONFIRMED: "badge-success", CANCELLED: "badge-error" };
+
+export default async function SalesPage({ searchParams }: PageProps<"/ventas">) {
+  const ctx = await pageContext("sale.read");
+  const params = await listParams(searchParams, ["estado"]);
+  return (
+    <Sheet
+      fill
+      title="Ventas"
+      action={can(ctx.permissions, "sale.write") && { href: "/ventas/nuevo", label: "Nueva venta" }}
+    >
+      <DataTable
+        path="/ventas"
+        params={params}
+        filters={[
+          {
+            name: "estado",
+            label: "Estado",
+            options: [
+              { value: "", label: "Todas" },
+              { value: "borrador", label: "Borradores" },
+              { value: "confirmada", label: "Confirmadas" },
+              { value: "por-cobrar", label: "Por cobrar" },
+              { value: "vencida", label: "Vencidas" },
+              { value: "cancelada", label: "Canceladas" },
+            ],
+          },
+        ]}
+        {...await listSales(ctx, params)}
+        columns={[
+          { label: "Folio", render: (s) => s.folio },
+          { label: "Fecha", render: (s) => s.date },
+          { label: "Cliente", render: (s) => s.customer },
+          { label: "Vendedor", render: (s) => s.salesperson },
+          { label: "Atendió", render: (s) => s.attendedBy },
+          {
+            label: "Estado",
+            render: (s) => (
+              <span className={`badge badge-soft badge-sm ${BADGES[s.status]}`}>
+                {SALE_STATUSES[s.status]}
+              </span>
+            ),
+          },
+          { label: "Total", render: (s) => s.total, numeric: true },
+          {
+            label: "Saldo",
+            numeric: true,
+            render: (s) => (
+              <span
+                className={s.overdue ? "font-semibold text-error" : ""}
+                title={s.overdue ? "Vencida" : undefined}
+              >
+                {s.balance}
+              </span>
+            ),
+          },
+        ]}
+        rowHref={(s) => `/ventas/${s.id}`}
+      />
+    </Sheet>
+  );
+}

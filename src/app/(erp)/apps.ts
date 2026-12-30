@@ -1,0 +1,82 @@
+import { Package, ShoppingCart, Truck, Settings, Users, Warehouse, type LucideIcon } from "lucide-react";
+import { can, type Permission } from "@/core/permissions";
+
+export type MenuItem = {
+  href: string;
+  label: string;
+  /** Los que comparten grupo van juntos en un menú desplegable. */
+  group?: string;
+};
+
+export type App = { name: string; items: MenuItem[] };
+
+const APPS: { name: string; icon: LucideIcon; items: (MenuItem & { permission: Permission })[] }[] = [
+  {
+    name: "Ventas",
+    icon: ShoppingCart,
+    items: [{ href: "/ventas", label: "Ventas", permission: "sale.read" }],
+  },
+  {
+    name: "Compras",
+    icon: Truck,
+    items: [{ href: "/compras", label: "Compras", permission: "purchase.read" }],
+  },
+  {
+    name: "Contactos",
+    icon: Users,
+    items: [{ href: "/contactos", label: "Contactos", permission: "contact.read" }],
+  },
+  {
+    name: "Productos",
+    icon: Package,
+    items: [
+      { href: "/productos", label: "Productos", permission: "product.read" },
+      { href: "/listas", label: "Listas de precios", permission: "priceList.read" },
+      {
+        href: "/catalogos/unidades",
+        label: "Unidades",
+        group: "Configuración",
+        permission: "catalog.read",
+      },
+      {
+        href: "/catalogos/categorias",
+        label: "Categorías",
+        group: "Configuración",
+        permission: "catalog.read",
+      },
+      {
+        href: "/catalogos/impuestos",
+        label: "Impuestos",
+        group: "Configuración",
+        permission: "catalog.read",
+      },
+    ],
+  },
+  {
+    name: "Inventario",
+    icon: Warehouse,
+    items: [
+      { href: "/existencias", label: "Existencias", permission: "stock.read" },
+      { href: "/movimientos", label: "Movimientos", permission: "stock.read" },
+      { href: "/almacenes", label: "Almacenes", permission: "warehouse.read" },
+    ],
+  },
+  {
+    name: "Ajustes",
+    icon: Settings,
+    items: [
+      { href: "/empresa", label: "Empresa", permission: "company.write" },
+      { href: "/usuarios", label: "Usuarios", permission: "user.read" },
+      { href: "/roles", label: "Roles", permission: "role.read" },
+      { href: "/campos", label: "Campos personalizados", permission: "customField.write" },
+      { href: "/auditoria", label: "Auditoría", permission: "audit.read" },
+    ],
+  },
+];
+
+/** Aplicaciones con al menos una pantalla permitida. */
+export const allowedApps = (permissions: string[]) =>
+  APPS.map((app) => ({
+    ...app,
+    items: app.items.filter((i) => can(permissions, i.permission)),
+  })).filter((app) => app.items.length > 0);

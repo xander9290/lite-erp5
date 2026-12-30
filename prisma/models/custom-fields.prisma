@@ -1,0 +1,32 @@
+enum CustomFieldEntity {
+  CONTACT
+  PRODUCT
+}
+
+enum CustomFieldType {
+  TEXT
+  NUMBER
+  DATE
+  BOOLEAN
+  SELECT
+}
+
+/// Campo definido por la empresa. Los valores van en la columna `custom` del registro,
+/// con el id del campo como clave.
+model CustomField {
+  id        String            @id @default(uuid())
+  companyId String
+  company   Company           @relation(fields: [companyId], references: [id])
+  entity    CustomFieldEntity
+  label     String
+  type      CustomFieldType
+  /// Solo para SELECT.
+  options   String[]
+  required  Boolean           @default(false)
+  position  Int
+  active    Boolean           @default(true)
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+
+  @@unique([companyId, entity, label])
+}

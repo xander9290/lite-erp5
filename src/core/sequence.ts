@@ -1,0 +1,22 @@
+import "server-only";
+import type { Tx } from "./db";
+
+/**
+ * Siguiente folio de `key` en la empresa, por ejemplo "PED-00001".
+ * La fila queda bloqueada hasta que termine la transacción, así que no hay
+ * duplicados, y un rollback tampoco deja huecos.
+ */
+export async function nextFolio(tx: Tx, companyId: string, key: string, prefix: string) {
+  const seq = await tx.sequence.upsert({
+    where: { companyId_key: { companyId, key } },
+    create: { companyId, key, prefix, next: 2 },
+    update: { next: { increment: 1 } },
+  });
+  return seq.prefix + String(seq.next - 1).padStart(seq.padding, "0");
+}
+
+/** Folio de un documento, con el código de su empresa: "DEMO-VTA-00001". */
+export async function documentFolio(tx: Tx, companyId: string, key: string, prefix: string) {
+  const { code } = await tx.company.findUniqueOrThrow({ where: { id: companyId } });
+  return `${code}-${await nextFolio(tx, companyId, key, prefix)}`;
+}

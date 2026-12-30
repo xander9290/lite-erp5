@@ -1,0 +1,156 @@
+enum PurchaseStatus {
+  DRAFT
+  CONFIRMED
+  CANCELLED
+}
+
+model Purchase {
+  id            String           @id @default(uuid())
+  companyId     String
+  company       Company          @relation(fields: [companyId], references: [id])
+  folio         String
+  status        PurchaseStatus   @default(DRAFT)
+  supplierId    String
+  supplier      Contact          @relation(fields: [supplierId, companyId], references: [id, companyId])
+  /// Copias del proveedor; quedan fijas al confirmar.
+  supplierName  String
+  supplierTaxId String?
+  buyerId       String
+  buyer         Membership       @relation(fields: [buyerId, companyId], references: [id, companyId])
+  warehouseId   String
+  warehouse     Warehouse        @relation(fields: [warehouseId, companyId], references: [id, companyId])
+  date          DateTime         @db.Date
+  expectedDate  DateTime?        @db.Date
+  notes         String           @default("")
+  subtotal      Decimal          @db.Decimal(18, 2)
+  total         Decimal          @db.Decimal(18, 2)
+  /// Confirmada, sin cerrar y con algo por recibir.
+  pending       Boolean          @default(false)
+  /// Se dio por no surtido lo que faltaba.
+  closedAt      DateTime?
+  confirmedAt   DateTime?
+  cancelledAt   DateTime?
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+  lines         PurchaseLine[]
+  receipts      Receipt[]
+  returns       PurchaseReturn[]
+
+  @@unique([companyId, folio])
+  @@unique([id, companyId])
+  @@index([companyId, date])
+  @@index([companyId, supplierId])
+}
+
+model PurchaseLine {
+  id         String        @id @default(uuid())
+  companyId  String
+  purchaseId String
+  purchase   Purchase      @relation(fields: [purchaseId, companyId], references: [id, companyId])
+  position   Int
+  productId  String
+  product    Product       @relation(fields: [productId, companyId], references: [id, companyId])
+  name       String
+  sku        String
+  /// Unidad del producto, en la que entra al inventario.
+  symbol     String
+  /// Falso en servicios.
+  movesStock Boolean
+  /// Unidad en que se compra y cuántas unidades del producto contiene.
+  unitName   String
+  factor     Decimal       @db.Decimal(18, 4)
+  quantity   Decimal       @db.Decimal(18, 4)
+  /// Por unidad de compra, sin impuestos.
+  unitCost   Decimal       @db.Decimal(18, 4)
+  /// Porcentaje.
+  discount   Decimal       @db.Decimal(5, 2)
+  subtotal   Decimal       @db.Decimal(18, 2)
+  /// Copia: [{ name, amount }]; las retenciones son negativas.
+  taxes      Json
+  total      Decimal       @db.Decimal(18, 2)
+  receipts   ReceiptLine[]
+
+  @@unique([id, companyId])
+  @@index([purchaseId])
+  @@index([productId])
+}
+
+model Receipt {
+  id              String         @id @default(uuid())
+  companyId       String
+  purchaseId      String
+  purchase        Purchase       @relation(fields: [purchaseId, companyId], references: [id, companyId])
+  folio           String
+  receivedById    String
+  receivedBy      Membership     @relation(fields: [receivedById, companyId], references: [id, companyId])
+  warehouseId     String
+  warehouse       Warehouse      @relation(fields: [warehouseId, companyId], references: [id, companyId])
+  /// Factura o remisión del proveedor.
+  reference       String         @default("")
+  /// Entrada de inventario que generó.
+  stockDocumentId String?
+  stockDocument   StockDocument? @relation(fields: [stockDocumentId, companyId], references: [id, companyId], onDelete: Restrict)
+  cancelledAt     DateTime?
+  createdAt       DateTime       @default(now())
+  lines           ReceiptLine[]
+
+  @@unique([companyId, folio])
+  @@unique([id, companyId])
+  @@unique([stockDocumentId, companyId])
+  @@index([purchaseId])
+}
+
+/// Una por lote o serie.
+model ReceiptLine {
+  id             String               @id @default(uuid())
+  companyId      String
+  receiptId      String
+  receipt        Receipt              @relation(fields: [receiptId, companyId], references: [id, companyId])
+  position       Int
+  purchaseLineId String
+  purchaseLine   PurchaseLine         @relation(fields: [purchaseLineId, companyId], references: [id, companyId])
+  /// En la unidad del producto.
+  quantity       Decimal              @db.Decimal(18, 4)
+  lotCode        String?
+  /// Por unidad del producto, con descuento y sin impuestos.
+  unitCost       Decimal              @db.Decimal(18, 6)
+  returns        PurchaseReturnLine[]
+
+  @@unique([id, companyId])
+  @@index([receiptId])
+  @@index([purchaseLineId])
+}
+
+model PurchaseReturn {
+  id              String               @id @default(uuid())
+  companyId       String
+  purchaseId      String
+  purchase        Purchase             @relation(fields: [purchaseId, companyId], references: [id, companyId])
+  folio           String
+  warehouseId     String
+  warehouse       Warehouse            @relation(fields: [warehouseId, companyId], references: [id, companyId])
+  reason          String
+  /// Salida de inventario que generó.
+  stockDocumentId String?
+  stockDocument   StockDocument?       @relation(fields: [stockDocumentId, companyId], references: [id, companyId], onDelete: Restrict)
+  cancelledAt     DateTime?
+  createdAt       DateTime             @default(now())
+  lines           PurchaseReturnLine[]
+
+  @@unique([companyId, folio])
+  @@unique([id, companyId])
+  @@unique([stockDocumentId, companyId])
+  @@index([purchaseId])
+}
+
+model PurchaseReturnLine {
+  returnId      String
+  companyId     String
+  return        PurchaseReturn @relation(fields: [returnId, companyId], references: [id, companyId])
+  receiptLineId String
+  receiptLine   ReceiptLine    @relation(fields: [receiptLineId, companyId], references: [id, companyId])
+  quantity      Decimal        @db.Decimal(18, 4)
+
+  @@id([returnId, receiptLineId])
+  @@index([receiptLineId])
+}

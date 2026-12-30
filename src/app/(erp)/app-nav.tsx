@@ -1,0 +1,75 @@
+"use client";
+import { Menu } from "lucide-react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { Dropdown } from "@/ui/dropdown";
+import type { App, MenuItem } from "./apps";
+
+/** Menús de la aplicación abierta. */
+export function AppNav({ apps }: { apps: App[] }) {
+  const pathname = usePathname();
+  const isActive = (i: MenuItem) => pathname === i.href || pathname.startsWith(`${i.href}/`);
+  const app = apps.find((a) => a.items.some(isActive));
+  if (!app) return null;
+  const groups = [...new Set(app.items.flatMap((i) => i.group ?? []))];
+  const links = (items: MenuItem[]) => (
+    <ul>
+      {items.map((i) => (
+        <li key={i.href}>
+          <Link
+            href={i.href}
+            aria-current={isActive(i) ? "page" : undefined}
+            className={`block rounded-field px-3 py-2 text-sm font-medium hover:bg-primary hover:text-primary-content ${isActive(i) ? "bg-primary/10 text-primary" : ""}`}
+          >
+            {i.label}
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+  return (
+    <nav aria-label={`Navegación de ${app.name}`}>
+      <div className="lg:hidden">
+        <Dropdown
+          label={
+            <>
+              <Menu size={16} aria-hidden="true" />
+              {app.name}
+            </>
+          }
+        >
+          {links(app.items)}
+        </Dropdown>
+      </div>
+      <ul className="hidden items-center gap-1 lg:flex">
+        {/* No se repite si una pantalla se llama igual. */}
+        {app.items.every((i) => i.label !== app.name) && (
+          <li className="px-2 text-sm font-semibold">{app.name}</li>
+        )}
+        {app.items
+          .filter((i) => !i.group)
+          .map((i) => (
+            <li key={i.href}>
+              <Link
+                href={i.href}
+                aria-current={isActive(i) ? "page" : undefined}
+                className="btn btn-ghost btn-sm"
+              >
+                {i.label}
+              </Link>
+            </li>
+          ))}
+        {groups.map((group) => {
+          const items = app.items.filter((i) => i.group === group);
+          return (
+            <li key={group}>
+              <Dropdown label={group} active={items.some(isActive)}>
+                {links(items)}
+              </Dropdown>
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
+  );
+}

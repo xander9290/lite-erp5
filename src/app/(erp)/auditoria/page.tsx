@@ -1,0 +1,57 @@
+import { pageContext } from "@/core/context";
+import { listParams } from "@/core/list";
+import { listAudit } from "@/modules/admin";
+import { DataTable } from "@/ui/data-table";
+import { Sheet } from "@/ui/sheet";
+
+const ACTIONS: Record<string, string> = { create: "Creó", update: "Modificó" };
+const ENTITIES: Record<string, string> = {
+  category: "Categoría",
+  company: "Empresa",
+  contact: "Contacto",
+  customField: "Campo personalizado",
+  payment: "Cobro",
+  priceList: "Lista de precios",
+  product: "Producto",
+  purchase: "Compra",
+  purchaseReturn: "Devolución a proveedor",
+  receipt: "Recepción",
+  role: "Rol",
+  sale: "Venta",
+  saleReturn: "Devolución",
+  stockDocument: "Movimiento de inventario",
+  stockMinimum: "Mínimos de existencias",
+  tax: "Impuesto",
+  unit: "Unidad",
+  user: "Usuario",
+  warehouse: "Almacén",
+};
+const date = new Intl.DateTimeFormat("es-MX", {
+  dateStyle: "short",
+  timeStyle: "medium",
+  timeZone: "America/Mexico_City",
+});
+
+export default async function AuditPage({ searchParams }: PageProps<"/auditoria">) {
+  const ctx = await pageContext("audit.read");
+  const params = await listParams(searchParams);
+  return (
+    <Sheet fill title="Auditoría">
+      <DataTable
+        path="/auditoria"
+        params={params}
+        {...await listAudit(ctx, params)}
+        columns={[
+          { label: "Fecha", render: (a) => date.format(a.createdAt) },
+          { label: "Usuario", render: (a) => a.user.name },
+          { label: "Acción", render: (a) => ACTIONS[a.action] ?? a.action },
+          { label: "Registro", render: (a) => ENTITIES[a.entity] ?? a.entity },
+          {
+            label: "Datos",
+            render: (a) => <code className="text-xs break-all">{JSON.stringify(a.data)}</code>,
+          },
+        ]}
+      />
+    </Sheet>
+  );
+}

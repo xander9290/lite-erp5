@@ -1,0 +1,128 @@
+model Unit {
+  id             String    @id @default(uuid())
+  companyId      String
+  company        Company   @relation(fields: [companyId], references: [id])
+  name           String
+  symbol         String
+  /// Kilos sí, piezas no.
+  allowsDecimals Boolean   @default(false)
+  active         Boolean   @default(true)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  products       Product[]
+
+  @@unique([companyId, name])
+  @@unique([id, companyId])
+}
+
+model Category {
+  id        String    @id @default(uuid())
+  companyId String
+  company   Company   @relation(fields: [companyId], references: [id])
+  name      String
+  active    Boolean   @default(true)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  products  Product[]
+
+  @@unique([companyId, name])
+  @@unique([id, companyId])
+}
+
+enum TaxKind {
+  TRANSFER
+  WITHHOLDING
+}
+
+model Tax {
+  id        String       @id @default(uuid())
+  companyId String
+  company   Company      @relation(fields: [companyId], references: [id])
+  name      String
+  /// Porcentaje: 16 es 16 %.
+  rate      Decimal      @db.Decimal(7, 4)
+  kind      TaxKind      @default(TRANSFER)
+  /// Los productos nuevos lo toman.
+  isDefault Boolean      @default(false)
+  active    Boolean      @default(true)
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+  products  ProductTax[]
+
+  @@unique([companyId, name])
+  @@unique([id, companyId])
+}
+
+enum ProductType {
+  GOOD
+  SERVICE
+}
+
+/// LOT y SERIAL exigen indicar el lote o la serie en cada movimiento.
+enum Tracking {
+  NONE
+  LOT
+  SERIAL
+}
+
+model Product {
+  id             String              @id @default(uuid())
+  companyId      String
+  company        Company             @relation(fields: [companyId], references: [id])
+  sku            String
+  barcode        String?
+  name           String
+  type           ProductType
+  unitId         String
+  unit           Unit                @relation(fields: [unitId, companyId], references: [id, companyId])
+  categoryId     String?
+  category       Category?           @relation(fields: [categoryId, companyId], references: [id, companyId], onDelete: Restrict)
+  isSold         Boolean             @default(true)
+  isPurchased    Boolean             @default(true)
+  /// Precio base sin impuestos.
+  price          Decimal             @default(0) @db.Decimal(18, 4)
+  tracking       Tracking            @default(NONE)
+  /// Costo promedio; solo lo cambia Inventario al registrar movimientos.
+  cost           Decimal             @default(0) @db.Decimal(18, 6)
+  /// Campos personalizados: { id del campo: valor }.
+  custom         Json                @default("{}")
+  active         Boolean             @default(true)
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+  taxes          ProductTax[]
+  priceListItems PriceListItem[]
+  stockLines     StockDocumentLine[]
+  lots           Lot[]
+  stockMoves     StockMove[]
+  stockMinimums  StockMinimum[]
+  saleLines      SaleLine[]
+  units          ProductUnit[]
+  purchaseLines  PurchaseLine[]
+
+  @@unique([companyId, sku])
+  @@unique([companyId, barcode])
+  @@unique([id, companyId])
+  @@index([companyId, name])
+}
+
+/// Equivalencia para comprar: una "Caja" con 12 unidades del producto.
+model ProductUnit {
+  companyId String
+  productId String
+  product   Product @relation(fields: [productId, companyId], references: [id, companyId])
+  name      String
+  factor    Decimal @db.Decimal(18, 4)
+
+  @@id([productId, name])
+}
+
+model ProductTax {
+  productId String
+  taxId     String
+  companyId String
+  product   Product @relation(fields: [productId, companyId], references: [id, companyId])
+  tax       Tax     @relation(fields: [taxId, companyId], references: [id, companyId])
+
+  @@id([productId, taxId])
+  @@index([taxId])
+}

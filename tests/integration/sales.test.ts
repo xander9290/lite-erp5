@@ -1,0 +1,357 @@
+import { beforeEach, expect, test } from "vitest";
+import type { Ctx } from "@/core/context";
+import { db } from "@/core/db";
+import { myMembershipId } from "@/modules/admin/queries";
+import { cancelDocument, saveWarehouse } from "@/modules/inventory/service";
+import * as inventory from "@/modules/inventory/service";
+import { documentSchema } from "@/modules/inventory/schemas";
+import { adjustPriceList } from "@/modules/price-lists/service";
+import * as queries from "@/modules/sales/queries";
+import { paymentSchema, saleSchema, type SaleValues } from "@/modules/sales/schemas";
+import * as service from "@/modules/sales/service";
+import { newCompany } from "./helpers";
+
+type LineInput = Partial<SaleValues["lines"][number]>;
+
+let a: Ctx;
+let me: string;
+let warehouse: string;
+let list: string;
+let customer: string;
+let product: string;
+
+beforeEach(async () => {
+  a = await newCompany();
+  const { companyId } = a;
+  me = await myMembershipId(a);
+  warehouse = (await db.warehouse.findFirstOrThrow({ where: { companyId } })).id;
+  list = (await db.priceList.create({ data: { companyId, name: "Mayoreo", discount: 10 } })).id;
+  customer = await newCustomer();
+  product = await newProduct();
+  await receive(product, "10");
+});
+
+const newCustomer = async (data = {}) =>
+  (
+    await db.contact.create({
+      data: { companyId: a.companyId, name: "Cliente", isCustomer: true, priceListId: list, ...data },
+    })
+  ).id;
+
+let count = 0;
+/** Cuesta 60 y se vende en 100 más IVA. */
+async function newProduct({ unit = "Pieza", ...data }: { unit?: string; [k: string]: unknown } = {}) {
+  const { companyId } = a;
+  const { id: unitId } = await db.unit.findFirstOrThrow({ where: { companyId, name: unit } });
+  const tax = await db.tax.findFirstOrThrow({ where: { companyId, isDefault: true } });
+  const sku = `V${++count}`;
+  const { id } = await db.product.create({
+    data: { companyId, sku, name: `Prod ${sku}`, type: "GOOD", unitId, price: 100, ...data },
+  });
+  await db.productTax.create({ data: { companyId, productId: id, taxId: tax.id } });
+  return id;
+}
+
+async function receive(productId: string, quantity: string, line = {}) {
+  const input = documentSchema.parse({
+    type: "IN",
+    warehouseId: warehouse,
+    toWarehouseId: "",
+    reason: "Compra",
+    lines: [
+      { productId, productLabel: "", quantity, lotCode: "", expiresAt: "", unitCost: "60", ...line },
+    ],
+  });
+  const { id } = await inventory.saveDocument(a, null, input);
+  await inventory.confirmDocument(a, id, true);
+}
+
+const parse = (lines: LineInput[], changes = {}) =>
+  saleSchema.parse({
+    customerId: customer,
+    customerLabel: "",
+    warehouseId: warehouse,
+    salespersonId: me,
+    attendedById: me,
+    date: "2026-12-29",
+    notes: "",
+    lines: lines.map((l) => ({
+      productId: product,
+      productLabel: "",
+      quantity: "1",
+      source: list,
+      unitPrice: "",
+      discount: "",
+      lotCode: "",
+      ...l,
+    })),
+    ...changes,
+  });
+
+const draft = (lines: LineInput[], changes = {}, ctx = a) =>
+  service.saveSale(ctx, null, parse(lines, changes));
+
+async function sell(lines: LineInput[], changes = {}) {
+  const { id } = await draft(lines, changes);
+  await service.confirmSale(a, id, true);
+  return id;
+}
+
+const get = (id: string) =>
+  db.sale.findUniqueOrThrow({
+    where: { id },
+    include: { lines: { orderBy: { position: "asc" } }, payments: true, returns: true },
+  });
+
+const stock = async (productId = product) =>
+  (
+    await db.stockMove.aggregate({ where: { productId }, _sum: { quantity: true } })
+  )._sum.quantity!.toNumber();
+
+const payment = (amount: string) =>
+  paymentSchema.parse({ amount, date: "2026-12-29", method: "CASH", reference: "" });
+
+const limited = (...permissions: string[]): Ctx => ({
+  ...a,
+  permissions: ["sale.read", "sale.write", "sale.confirm", ...permissions],
+});
+
+test("confirmar descuenta mercancía, calcula importes y usa el código de la empresa", async () => {
+  const { id, folio } = await draft([{ quantity: "2" }]);
+  const { code } = await db.company.findUniqueOrThrow({ where: { id: a.companyId } });
+  expect(folio).toBe(`${code}-VTA-00001`);
+  expect(await stock()).toBe(10);
+  await service.confirmSale(a, id);
+  const sale = await get(id);
+  // 2 × 90 = 180, más 16 %.
+  expect([sale.subtotal, sale.total, sale.balance].map(Number)).toEqual([180, 208.8, 208.8]);
+  expect(sale.lines[0]).toMatchObject({ source: "LIST", sourceName: "Mayoreo" });
+  expect(Number(sale.lines[0].unitCost)).toBe(60);
+  expect(await stock()).toBe(8);
+  await expect(service.confirmSale(a, id)).rejects.toThrow("ya no es un borrador");
+  await expect(service.saveSale(a, id, parse([{}]))).rejects.toThrow("Solo se puede editar");
+  // La salida de inventario no se cancela por su cuenta.
+  await expect(cancelDocument(a, sale.stockDocumentId!, true)).rejects.toThrow("otro módulo");
+  const detail = await queries.getSale(a, id);
+  expect(detail!.margin).toEqual({ cost: "$120.00", amount: "$60.00", percent: "33.3 %" });
+  expect((await queries.getSale(limited(), id))!.margin).toBeNull();
+});
+
+test("sin lista de precios se guarda, pero no se confirma", async () => {
+  customer = await newCustomer({ priceListId: null });
+  const { id } = await draft([{ source: "base" }]);
+  await expect(service.confirmSale(a, id, true)).rejects.toThrow("no tiene lista de precios");
+  expect(await stock()).toBe(10);
+});
+
+test("el volumen suma las líneas del mismo producto", async () => {
+  await db.priceListItem.create({
+    data: { companyId: a.companyId, priceListId: list, productId: product, minQuantity: 5, price: 70 },
+  });
+  const { id } = await draft([{ quantity: "3" }, { quantity: "2" }, { source: "base" }]);
+  expect((await get(id)).lines.map((l) => Number(l.unitPrice))).toEqual([70, 70, 100]);
+});
+
+test("precio libre y descuento requieren permiso; lo autorizado se conserva", async () => {
+  const seller = limited();
+  const free = { source: "manual", unitPrice: "95" };
+  await expect(draft([free], {}, seller)).rejects.toThrow("No tienes permiso");
+  await expect(draft([{ discount: "5" }], {}, seller)).rejects.toThrow("No tienes permiso");
+  const { id } = await draft([free, { discount: "5" }]);
+  const lines = [free, { discount: "5" }];
+  await service.saveSale(seller, id, parse(lines, { notes: "Entregar hoy" }));
+  await expect(
+    service.saveSale(seller, id, parse([{ ...free, quantity: "9" }, lines[1]])),
+  ).rejects.toThrow("No tienes permiso");
+  customer = await newCustomer();
+  await expect(service.saveSale(seller, id, parse(lines))).rejects.toThrow("No tienes permiso");
+  const sale = await get(id);
+  expect(sale.lines.map((l) => Number(l.subtotal))).toEqual([95, 85.5]);
+  expect(() => parse([{ discount: "101" }])).toThrow("100");
+  expect(() => parse([{ source: "manual" }])).toThrow("Escribe el precio");
+});
+
+test("avisa si el precio cambió desde el borrador y usa el actual", async () => {
+  await db.priceListItem.create({
+    data: { companyId: a.companyId, priceListId: list, productId: product, minQuantity: 1, price: 80 },
+  });
+  const { id } = await draft([{}]);
+  await adjustPriceList(a, list, "10");
+  await expect(service.confirmSale(a, id)).rejects.toThrow("de $92.80 a $102.08");
+  await service.confirmSale(a, id, true);
+  expect(Number((await get(id)).total)).toBe(102.08);
+});
+
+test("vender bajo el costo requiere autorización", async () => {
+  const { id } = await draft([{ source: "manual", unitPrice: "59.99" }]);
+  await expect(service.confirmSale(limited(), id, true)).rejects.toThrow("Requiere autorización");
+  await expect(service.confirmSale(a, id)).rejects.toThrow("Por debajo del costo");
+  await service.confirmSale(limited("sale.belowCost"), id, true);
+  const log = await db.auditLog.findFirstOrThrow({
+    where: { entity: "sale", entityId: id, action: "update" },
+  });
+  expect(log.data).toMatchObject({ accepted: [expect.stringContaining("Por debajo del costo")] });
+});
+
+test("crédito: plazo, límite con lo que ya debe y ventas simultáneas", async () => {
+  customer = await newCustomer({ creditLimit: 250, creditDays: 30 });
+  const first = await sell([{ quantity: "1" }]);
+  expect((await get(first)).dueDate).toEqual(new Date("2027-01-28"));
+  // Debe 104.40; cabe una más, pero no dos.
+  const drafts = [await draft([{}]), await draft([{}])];
+  const results = await Promise.allSettled(
+    drafts.map((d) => service.confirmSale(limited(), d.id, true)),
+  );
+  expect(results.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+  const pending = drafts[results.findIndex((r) => r.status === "rejected")].id;
+  await expect(service.confirmSale(a, pending)).rejects.toThrow("límite de crédito");
+  await service.addPayment(a, first, payment("104.40"), false);
+  await service.confirmSale(limited(), pending);
+  // De contado vence el mismo día y no revisa límite.
+  customer = await newCustomer();
+  expect((await get(await sell([{ quantity: "5" }]))).dueDate).toEqual(new Date("2026-12-29"));
+});
+
+test("sin existencias no se vende, salvo donde se permita; los servicios no descuentan", async () => {
+  const { id } = await draft([{ quantity: "11" }]);
+  await expect(service.confirmSale(a, id, true)).rejects.toThrow("hay 10 pza y se necesitan 11");
+  expect((await get(id)).status).toBe("DRAFT");
+  await saveWarehouse(a, warehouse, { name: "Almacén", allowNegative: true, active: true });
+  await service.confirmSale(a, id, true);
+  expect(await stock()).toBe(-1);
+  const service_ = await newProduct({ type: "SERVICE", unit: "Servicio" });
+  expect((await get(await sell([{ productId: service_ }]))).stockDocumentId).toBeNull();
+});
+
+test("lotes: se exigen al confirmar y se sugiere el que caduca antes", async () => {
+  const lots = await newProduct({ tracking: "LOT" });
+  await receive(lots, "5", { lotCode: "B", expiresAt: "2027-12-31" });
+  await receive(lots, "5", { lotCode: "A", expiresAt: "2028-12-31" });
+  const [info] = await queries.saleProducts(a, [lots]);
+  expect(info.stock.map((s) => s.lotCode)).toEqual(["B", "A"]);
+  const { id } = await draft([{ productId: lots }]);
+  await expect(service.confirmSale(a, id, true)).rejects.toThrow("escribe el lote");
+  await sell([{ productId: lots, lotCode: "B", quantity: "5" }]);
+  expect(await stock(lots)).toBe(5);
+});
+
+test("cobros parciales, tope y anulación", async () => {
+  const id = await sell([{}]);
+  const first = await service.addPayment(a, id, payment("60"), false);
+  await expect(service.addPayment(a, id, payment("60"), false)).rejects.toThrow("pendiente: $44.40");
+  await expect(service.addPayment(a, id, payment("1"), true)).rejects.toThrow("saldo a favor");
+  await service.addPayment(a, id, payment("44.40"), false);
+  expect(Number((await get(id)).balance)).toBe(0);
+  await expect(service.addPayment(a, id, payment("1"), false)).rejects.toThrow("ya está pagada");
+  await expect(service.cancelSale(a, id, true)).rejects.toThrow("Anula primero sus cobros");
+  await expect(service.cancelPayment(a, first.id)).rejects.toThrow("Se anulará");
+  await service.cancelPayment(a, first.id, true);
+  await expect(service.cancelPayment(a, first.id, true)).rejects.toThrow("Ya está anulado");
+  expect(Number((await get(id)).balance)).toBe(60);
+  const { id: other } = await draft([{}]);
+  await expect(service.addPayment(a, other, payment("1"), false)).rejects.toThrow("no está confirmada");
+});
+
+test("dos cobros simultáneos no pasan del saldo", async () => {
+  const id = await sell([{}]);
+  const results = await Promise.allSettled(
+    [1, 2].map(() => service.addPayment(a, id, payment("104.40"), false)),
+  );
+  expect(results.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+  expect(Number((await get(id)).balance)).toBe(0);
+});
+
+test("devoluciones: regresan mercancía a su costo y suman exacto", async () => {
+  // 3 × 33.33 con IVA = 115.99, que no se reparte exacto entre 3.
+  const id = await sell([{ quantity: "3", source: "manual", unitPrice: "33.33" }]);
+  const [line] = (await get(id)).lines;
+  await receive(product, "7", { unitCost: "80" });
+  const give = (quantity: string) =>
+    service.addReturn(a, id, {
+      warehouseId: warehouse,
+      reason: "Defecto",
+      quantities: { [line.id]: quantity },
+    });
+  await expect(give("")).rejects.toThrow("al menos un producto");
+  await expect(give("0.5")).rejects.toThrow("enteras");
+  const first = await give("1");
+  await give("1");
+  await expect(give("2")).rejects.toThrow("solo quedan 1");
+  await give("1");
+  const sale = await get(id);
+  expect(sale.returns.map((r) => Number(r.total))).toEqual([38.66, 38.67, 38.66]);
+  expect(Number(sale.balance)).toBe(0);
+  expect(await stock()).toBe(17);
+  // 7 × 60 + 7 × 80 y 3 devueltas a 60.
+  const { cost } = await db.product.findUniqueOrThrow({ where: { id: product } });
+  expect(cost.toNumber()).toBeCloseTo((10 * 60 + 7 * 80) / 17, 4);
+  await expect(service.cancelSale(a, id, true)).rejects.toThrow("Anula primero sus devoluciones");
+  await service.cancelReturn(a, first.id, true);
+  expect(await stock()).toBe(16);
+  expect(Number((await get(id)).balance)).toBe(38.66);
+});
+
+test("una venta pagada y devuelta deja saldo a favor, que se reembolsa", async () => {
+  const id = await sell([{ quantity: "2" }]);
+  await service.addPayment(a, id, payment("208.80"), false);
+  const [line] = (await get(id)).lines;
+  await service.addReturn(a, id, {
+    warehouseId: warehouse,
+    reason: "Cambio",
+    quantities: { [line.id]: "1" },
+  });
+  expect(await queries.getSale(a, id)).toMatchObject({ balanceSign: -1, balance: "$104.40" });
+  await expect(service.addPayment(a, id, payment("1"), false)).rejects.toThrow("ya está pagada");
+  await service.addPayment(a, id, payment("104.40"), true);
+  expect(Number((await get(id)).balance)).toBe(0);
+});
+
+test("se puede devolver un producto archivado", async () => {
+  const id = await sell([{}]);
+  await db.product.update({ where: { id: product }, data: { active: false } });
+  const [line] = (await get(id)).lines;
+  await service.addReturn(a, id, {
+    warehouseId: warehouse,
+    reason: "Garantía",
+    quantities: { [line.id]: "1" },
+  });
+  expect(await stock()).toBe(10);
+});
+
+test("cancelar regresa la mercancía y pide el permiso que toca", async () => {
+  const id = await sell([{ quantity: "4" }]);
+  const seller = { ...a, permissions: ["sale.read", "sale.write"] };
+  await expect(service.cancelSale(seller, id, true)).rejects.toThrow("No tienes permiso");
+  await expect(service.cancelSale(a, id)).rejects.toThrow("regresará al almacén");
+  await service.cancelSale(a, id, true);
+  expect(await stock()).toBe(10);
+  expect(Number((await get(id)).balance)).toBe(0);
+  const { id: other } = await draft([{}]);
+  await service.cancelSale(seller, other, true);
+  await expect(service.confirmSale(a, other, true)).rejects.toThrow("ya no es un borrador");
+});
+
+test("una empresa no toca las ventas de otra", async () => {
+  const b = await newCompany();
+  const id = await sell([{}]);
+  const theirs = await myMembershipId(b);
+  await expect(draft([{}], { attendedById: theirs })).rejects.toThrow("usuario que atendió");
+  await expect(service.saveSale(b, null, parse([{}]))).rejects.toThrow("cliente no existe");
+  await expect(service.cancelSale(b, id, true)).rejects.toThrow("no existe");
+  await expect(service.addPayment(b, id, payment("1"), false)).rejects.toThrow("no existe");
+  await expect(service.confirmSale(b, id, true)).rejects.toThrow("no existe");
+  expect(await queries.getSale(b, id)).toBeNull();
+  expect(await queries.saleCustomer(b, customer)).toBeNull();
+  expect(await queries.saleProducts(b, [product])).toEqual([]);
+});
+
+test("lista: por cobrar, vencidas y búsqueda por quien atendió", async () => {
+  const id = await sell([{}], { date: "2020-01-01" });
+  await draft([{}]);
+  const rows = async (estado = "", q = "") =>
+    (await queries.listSales(a, { q, page: 1, filters: { estado } })).rows;
+  expect(await rows()).toHaveLength(2);
+  expect(await rows("vencida")).toMatchObject([{ id, overdue: true, balance: "$104.40" }]);
+  expect(await rows("por-cobrar", "admin")).toHaveLength(1);
+  expect(await rows("borrador")).toHaveLength(1);
+});

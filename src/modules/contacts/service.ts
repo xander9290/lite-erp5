@@ -1,0 +1,77 @@
+import "server-only";
+import { audit } from "@/core/audit";
+import type { Ctx } from "@/core/context";
+import { resolveCustom } from "@/core/custom-fields";
+import { db } from "@/core/db";
+import { ConfirmError, UserError } from "@/core/errors";
+import { syncLines } from "@/core/lines";
+import { can } from "@/core/permissions";
+import { GENERIC_TAX_IDS, type ContactInput } from "./schemas";
+
+export function saveContact(ctx: Ctx, id: string | null, input: ContactInput, confirmed = false) {
+  const { companyId } = ctx;
+  const { addresses, people, creditLimit, creditDays, priceListId, ...fields } = input;
+  return db.$transaction(async (tx) => {
+    const current = id && (await tx.contact.findFirst({ where: { id, companyId } }));
+    if (id && !current) throw new UserError("El contacto no existe.");
+    if (current && current.isGeneric && !(input.active && input.isCustomer))
+      throw new UserError("El contacto de público en general debe seguir activo y como cliente.");
+
+    if (input.salespersonId && input.salespersonId !== (current && current.salespersonId)) {
+      const where = { id: input.salespersonId, companyId, active: true };
+      if (!(await tx.membership.findFirst({ where })))
+        throw new UserError("El vendedor no existe o está inactivo.");
+    }
+
+    if (input.taxId && !GENERIC_TAX_IDS.includes(input.taxId)) {
+      const owner = await tx.contact.findFirst({
+        where: { companyId, taxId: input.taxId, ...(id && { NOT: { id } }) },
+      });
+      if (owner)
+        throw new UserError(
+          `Ese RFC ya lo tiene ${owner.name}${owner.active ? "" : ", que está archivado"}.`,
+        );
+    }
+
+    if (!confirmed && input.name !== (current && current.name)) {
+      const repeated = await tx.contact.findFirst({
+        where: {
+          companyId,
+          name: { equals: input.name, mode: "insensitive" },
+          ...(id && { NOT: { id } }),
+        },
+      });
+      if (repeated) throw new ConfirmError("Ya hay un contacto con ese nombre.");
+    }
+
+    // Sin el permiso, el crédito y la lista de precios se quedan como estaban.
+    const canCredit = can(ctx.permissions, "contact.credit");
+    if (canCredit && priceListId && priceListId !== (current && current.priceListId)) {
+      const where = { id: priceListId, companyId, active: true };
+      if (!(await tx.priceList.findFirst({ where })))
+        throw new UserError("La lista de precios no existe o está archivada.");
+    }
+    const data = {
+      ...fields,
+      ...(canCredit && { creditLimit, creditDays, priceListId }),
+      custom: await resolveCustom(tx, ctx, "CONTACT", input.custom, current ? current.custom : {}),
+    };
+    const lines = { addresses: syncLines(addresses), people: syncLines(people) };
+    const contact = id
+      ? await tx.contact.update({ where: { id, companyId }, data: { ...data, ...lines } })
+      : await tx.contact.create({
+          data: {
+            ...data,
+            companyId,
+            addresses: { create: lines.addresses.create },
+            people: { create: lines.people.create },
+          },
+        });
+    await audit(tx, ctx, id ? "update" : "create", "contact", contact.id, {
+      ...data,
+      addresses,
+      people,
+    });
+    return contact;
+  });
+}

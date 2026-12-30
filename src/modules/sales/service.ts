@@ -1,0 +1,470 @@
+import "server-only";
+import { sumLines } from "@/core/amounts";
+import { audit } from "@/core/audit";
+import type { Ctx } from "@/core/context";
+import { db, type Tx } from "@/core/db";
+import { ConfirmError, UserError } from "@/core/errors";
+import { Decimal, formatMoney } from "@/core/money";
+import { can } from "@/core/permissions";
+import { documentFolio } from "@/core/sequence";
+import { cancelStock, postStock } from "@/modules/inventory";
+import { priceOptions } from "@/modules/price-lists";
+import { priceLines } from "./pricing";
+import type { PaymentInput, ReturnValues, SaleInput } from "./schemas";
+
+const LONG = { timeout: 30_000 };
+
+async function lockSale(tx: Tx, companyId: string, id: string) {
+  await tx.$queryRaw`SELECT 1 FROM "Sale" WHERE "id" = ${id} FOR UPDATE`;
+  const sale = await tx.sale.findFirst({
+    where: { id, companyId },
+    include: { lines: { orderBy: { position: "asc" } } },
+  });
+  if (!sale) throw new UserError("La venta no existe.");
+  return sale;
+}
+
+type InputLine = SaleInput["lines"][number];
+
+/** Valida los productos y calcula las líneas con los precios e impuestos actuales. */
+async function buildLines(tx: Tx, companyId: string, lines: InputLine[]) {
+  const products = await tx.product.findMany({
+    where: { companyId, id: { in: lines.map((l) => l.productId) } },
+    include: { unit: true, taxes: { include: { tax: true } } },
+  });
+  const prices = await priceOptions(companyId, products, tx);
+  const priced = priceLines(
+    lines,
+    new Map(
+      products.map((p) => [
+        p.id,
+        {
+          id: p.id,
+          prices: prices.get(p.id)!,
+          taxes: p.taxes.map(({ tax }) => ({ ...tax, rate: tax.rate.toFixed() })),
+        },
+      ]),
+    ),
+  );
+  const rows = lines.map((line, position) => {
+    const p = products.find((x) => x.id === line.productId);
+    if (!p) throw new UserError("Un producto no existe.");
+    if (!p.active) throw new UserError(`${p.name} está archivado.`);
+    if (!p.isSold) throw new UserError(`${p.name} no está marcado para venderse.`);
+    if (!p.unit.allowsDecimals && !new Decimal(line.quantity).isInteger())
+      throw new UserError(`${p.name}: ${p.unit.name} solo permite cantidades enteras.`);
+    const amounts = priced[position];
+    if (!amounts) throw new UserError(`${p.name}: esa lista de precios ya no está activa.`);
+    const manual = line.source === "manual";
+    const source = manual ? "MANUAL" : line.source === "base" ? "BASE" : "LIST";
+    return {
+      position,
+      productId: p.id,
+      name: p.name,
+      sku: p.sku,
+      symbol: p.unit.symbol,
+      movesStock: p.type === "GOOD",
+      quantity: new Decimal(line.quantity),
+      source,
+      priceListId: source === "LIST" ? line.source : null,
+      sourceName: amounts.sourceName,
+      unitPrice: amounts.unitPrice,
+      discount: new Decimal(line.discount),
+      lotCode: line.lotCode || null,
+      subtotal: amounts.subtotal,
+      taxes: amounts.taxes,
+      total: amounts.total,
+    } as const;
+  });
+  return { rows, netPrices: priced.map((l) => l!.netPrice), ...sumLines(priced) };
+}
+
+type Row = Awaited<ReturnType<typeof buildLines>>["rows"][number];
+
+/** Reemplaza las líneas; `costs` guarda el costo con que salió cada producto. */
+async function writeLines(
+  tx: Tx,
+  companyId: string,
+  saleId: string,
+  rows: Row[],
+  costs?: Map<string, Decimal>,
+) {
+  await tx.saleLine.deleteMany({ where: { saleId, companyId } });
+  await tx.saleLine.createMany({
+    data: rows.map(({ taxes, ...row }) => ({
+      ...row,
+      companyId,
+      saleId,
+      unitCost: costs?.get(row.productId) ?? 0,
+      taxes: taxes.map((t) => ({ name: t.name, amount: t.amount.toFixed(2) })),
+    })),
+  });
+}
+
+/** Un precio libre o descuento ya autorizado se conserva si no cambió nada de su línea. */
+function checkFreePrices(
+  lines: InputLine[],
+  current: { source: string; productId: string; quantity: Decimal; unitPrice: Decimal; discount: Decimal }[],
+) {
+  const kept = [...current];
+  for (const line of lines) {
+    const manual = line.source === "manual";
+    if (!manual && Number(line.discount) === 0) continue;
+    const i = kept.findIndex(
+      (k) =>
+        k.productId === line.productId &&
+        k.quantity.equals(line.quantity) &&
+        k.discount.equals(line.discount) &&
+        (manual ? k.source === "MANUAL" && k.unitPrice.equals(line.unitPrice) : k.source !== "MANUAL"),
+    );
+    if (i < 0) throw new UserError("No tienes permiso para escribir precios ni descuentos.");
+    kept.splice(i, 1);
+  }
+}
+
+export function saveSale(ctx: Ctx, id: string | null, input: SaleInput) {
+  const { companyId } = ctx;
+  const { customerId, warehouseId, salespersonId, attendedById, notes } = input;
+  return db.$transaction(async (tx) => {
+    const current = id ? await lockSale(tx, companyId, id) : null;
+    if (current && current.status !== "DRAFT")
+      throw new UserError("Solo se puede editar un borrador.");
+
+    const customer = await tx.contact.findFirst({
+      where: { id: customerId, companyId, active: true, isCustomer: true },
+    });
+    if (!customer) throw new UserError("El cliente no existe o está archivado.");
+    if (!(await tx.warehouse.count({ where: { id: warehouseId, companyId, active: true } })))
+      throw new UserError("El almacén no existe o está archivado.");
+    for (const [field, label] of [["salespersonId", "vendedor"], ["attendedById", "usuario que atendió"]] as const) {
+      const active = current?.[field] === input[field] ? undefined : true;
+      if (!(await tx.membership.count({ where: { id: input[field], companyId, active } })))
+        throw new UserError(`El ${label} no existe o ya no tiene acceso.`);
+    }
+    if (!can(ctx.permissions, "sale.price"))
+      checkFreePrices(input.lines, current?.customerId === customerId ? current.lines : []);
+
+    const { rows, subtotal, total } = await buildLines(tx, companyId, input.lines);
+    const data = {
+      customerId,
+      customerName: customer.name,
+      customerTaxId: customer.taxId,
+      warehouseId,
+      salespersonId,
+      attendedById,
+      date: new Date(input.date),
+      notes,
+      subtotal,
+      total,
+    };
+    const sale = id
+      ? await tx.sale.update({ where: { id, companyId }, data })
+      : await tx.sale.create({
+          data: { ...data, companyId, folio: await documentFolio(tx, companyId, "sale", "VTA-") },
+        });
+    await writeLines(tx, companyId, sale.id, rows);
+    await audit(tx, ctx, id ? "update" : "create", "sale", sale.id, {
+      folio: sale.folio,
+      customerId,
+      warehouseId,
+      salespersonId,
+      attendedById,
+      total: total.toFixed(2),
+      lines: rows.map((r) => ({
+        productId: r.productId,
+        quantity: r.quantity.toFixed(),
+        price: r.unitPrice.toFixed(),
+        source: r.sourceName,
+        discount: r.discount.toFixed(),
+        lotCode: r.lotCode,
+      })),
+    });
+    return sale;
+  }, LONG);
+}
+
+/** Lo que debe un cliente en ventas confirmadas. */
+export const customerBalance = async (companyId: string, customerId: string, client: Tx = db) =>
+  (
+    await client.sale.aggregate({
+      where: { companyId, customerId, status: "CONFIRMED" },
+      _sum: { balance: true },
+    })
+  )._sum.balance ?? new Decimal(0);
+
+export function confirmSale(ctx: Ctx, id: string, confirmed = false) {
+  const { companyId } = ctx;
+  return db.$transaction(async (tx) => {
+    const sale = await lockSale(tx, companyId, id);
+    if (sale.status !== "DRAFT") throw new UserError("Esta venta ya no es un borrador.");
+    // Bloquea al cliente: dos ventas simultáneas no deben pasar juntas el límite de crédito.
+    await tx.$queryRaw`SELECT 1 FROM "Contact" WHERE "id" = ${sale.customerId} FOR UPDATE`;
+    const customer = await tx.contact.findUniqueOrThrow({ where: { id: sale.customerId } });
+    if (!customer.active || !customer.isCustomer)
+      throw new UserError(`${customer.name} está archivado o ya no es cliente.`);
+    if (!customer.priceListId)
+      throw new UserError(
+        `${customer.name} no tiene lista de precios. Asígnale una para confirmar la venta.`,
+      );
+
+    const { rows, netPrices, subtotal, total } = await buildLines(
+      tx,
+      companyId,
+      sale.lines.map((l) => ({
+        productId: l.productId,
+        productLabel: l.name,
+        quantity: l.quantity.toFixed(),
+        source: l.source === "MANUAL" ? "manual" : (l.priceListId ?? "base"),
+        unitPrice: l.unitPrice.toFixed(),
+        discount: l.discount.toFixed(),
+        lotCode: l.lotCode ?? "",
+      })),
+    );
+    const goods = rows.filter((r) => r.movesStock);
+    const stock = goods.length
+      ? await postStock(tx, ctx, {
+          type: "OUT",
+          warehouseId: sale.warehouseId,
+          reason: `Venta ${sale.folio}`,
+          lines: goods.map(({ productId, quantity, lotCode }) => ({ productId, quantity, lotCode })),
+        })
+      : null;
+
+    const warnings: string[] = [];
+    /** Con el permiso es un aviso; sin él, la venta espera a quien lo tenga. */
+    const authorize = (permission: string, message: string) => {
+      if (!can(ctx.permissions, permission))
+        throw new UserError(`${message} Requiere autorización.`);
+      warnings.push(message);
+    };
+    if (!total.equals(sale.total))
+      warnings.push(
+        `Los precios o impuestos cambiaron: el total pasa de ${formatMoney(sale.total)} a ${formatMoney(total)}.`,
+      );
+    const cheap = goods.filter((r) =>
+      netPrices[r.position].lessThan(stock!.costs.get(r.productId)!),
+    );
+    if (cheap.length)
+      authorize(
+        "sale.belowCost",
+        `Por debajo del costo: ${[...new Set(cheap.map((r) => r.name))].join(", ")}.`,
+      );
+    const onCredit = customer.creditLimit.greaterThan(0);
+    if (onCredit) {
+      const owed = (await customerBalance(companyId, customer.id, tx)).plus(total);
+      if (owed.greaterThan(customer.creditLimit))
+        authorize(
+          "sale.credit",
+          `${customer.name} debería ${formatMoney(owed)} y su límite de crédito es ${formatMoney(customer.creditLimit)}.`,
+        );
+    }
+    if (warnings.length && !confirmed) throw new ConfirmError(warnings.join(" "));
+
+    const dueDate = new Date(sale.date);
+    if (onCredit) dueDate.setUTCDate(dueDate.getUTCDate() + customer.creditDays);
+    await writeLines(tx, companyId, id, rows, stock?.costs);
+    await tx.sale.update({
+      where: { id },
+      data: {
+        status: "CONFIRMED",
+        confirmedAt: new Date(),
+        customerName: customer.legalName ?? customer.name,
+        customerTaxId: customer.taxId,
+        subtotal,
+        total,
+        balance: total,
+        dueDate,
+        stockDocumentId: stock?.id,
+      },
+    });
+    await audit(tx, ctx, "update", "sale", id, {
+      folio: sale.folio,
+      status: "CONFIRMED",
+      total: total.toFixed(2),
+      ...(warnings.length && { accepted: warnings }),
+    });
+  }, LONG);
+}
+
+export function cancelSale(ctx: Ctx, id: string, confirmed = false) {
+  const { companyId } = ctx;
+  return db.$transaction(async (tx) => {
+    const sale = await lockSale(tx, companyId, id);
+    if (sale.status === "CANCELLED") throw new UserError("Esta venta ya está cancelada.");
+    const isDraft = sale.status === "DRAFT";
+    if (!can(ctx.permissions, isDraft ? "sale.write" : "sale.confirm"))
+      throw new UserError("No tienes permiso.");
+    const active = { where: { saleId: id, companyId, cancelledAt: null } };
+    if (await tx.payment.count(active)) throw new UserError("Anula primero sus cobros.");
+    if (await tx.saleReturn.count(active)) throw new UserError("Anula primero sus devoluciones.");
+    if (!confirmed)
+      throw new ConfirmError(
+        isDraft
+          ? `Se cancelará el borrador ${sale.folio}.`
+          : `Se cancelará ${sale.folio} y su mercancía regresará al almacén.`,
+      );
+    if (sale.stockDocumentId) await cancelStock(tx, ctx, sale.stockDocumentId);
+    await tx.sale.update({
+      where: { id },
+      data: { status: "CANCELLED", cancelledAt: new Date(), balance: 0 },
+    });
+    await audit(tx, ctx, "update", "sale", id, { folio: sale.folio, status: "CANCELLED" });
+  }, LONG);
+}
+
+async function lockConfirmed(tx: Tx, companyId: string, id: string) {
+  const sale = await lockSale(tx, companyId, id);
+  if (sale.status !== "CONFIRMED") throw new UserError("La venta no está confirmada.");
+  return sale;
+}
+
+const addToBalance = (tx: Tx, id: string, amount: Decimal) =>
+  tx.sale.update({ where: { id }, data: { balance: { increment: amount } } });
+
+/** `refund` registra el reembolso de un saldo a favor. */
+export function addPayment(ctx: Ctx, saleId: string, input: PaymentInput, refund: boolean) {
+  const { companyId } = ctx;
+  return db.$transaction(async (tx) => {
+    const { balance, folio: sale } = await lockConfirmed(tx, companyId, saleId);
+    const pending = refund ? balance.negated() : balance;
+    if (pending.lessThanOrEqualTo(0))
+      throw new UserError(refund ? "La venta no tiene saldo a favor." : "La venta ya está pagada.");
+    if (pending.lessThan(input.amount))
+      throw new UserError(
+        `El importe pasa del saldo ${refund ? "a favor" : "pendiente"}: ${formatMoney(pending)}.`,
+      );
+    const amount = refund ? new Decimal(input.amount).negated() : new Decimal(input.amount);
+    const payment = await tx.payment.create({
+      data: {
+        ...input,
+        amount,
+        date: new Date(input.date),
+        companyId,
+        saleId,
+        folio: await documentFolio(tx, companyId, "payment", "COB-"),
+      },
+    });
+    await addToBalance(tx, saleId, amount.negated());
+    await audit(tx, ctx, "create", "payment", payment.id, {
+      folio: payment.folio,
+      sale,
+      ...input,
+      amount: amount.toFixed(2),
+    });
+    return payment;
+  });
+}
+
+export function cancelPayment(ctx: Ctx, id: string, confirmed = false) {
+  const { companyId } = ctx;
+  return db.$transaction(async (tx) => {
+    const found = await tx.payment.findFirst({ where: { id, companyId } });
+    if (!found) throw new UserError("El cobro no existe.");
+    await lockConfirmed(tx, companyId, found.saleId);
+    // Se vuelve a leer con la venta bloqueada, por si otro lo anuló mientras tanto.
+    const { folio, amount, cancelledAt } = await tx.payment.findUniqueOrThrow({ where: { id } });
+    if (cancelledAt) throw new UserError("Ya está anulado.");
+    if (!confirmed) throw new ConfirmError(`Se anulará ${folio} por ${formatMoney(amount.abs())}.`);
+    await tx.payment.update({ where: { id }, data: { cancelledAt: new Date() } });
+    await addToBalance(tx, found.saleId, amount);
+    await audit(tx, ctx, "update", "payment", id, { folio, status: "CANCELLED" });
+  });
+}
+
+export function addReturn(ctx: Ctx, saleId: string, input: ReturnValues) {
+  const { companyId } = ctx;
+  const { warehouseId, reason, quantities } = input;
+  return db.$transaction(async (tx) => {
+    const sale = await lockConfirmed(tx, companyId, saleId);
+    if (!(await tx.warehouse.count({ where: { id: warehouseId, companyId, active: true } })))
+      throw new UserError("El almacén no existe o está archivado.");
+    const previous = await tx.saleReturnLine.findMany({
+      where: { companyId, return: { saleId, cancelledAt: null } },
+    });
+    const wanted = Object.entries(quantities).filter(([, q]) => Number(q) > 0);
+    if (!wanted.length) throw new UserError("Escribe la cantidad de al menos un producto.");
+    const products = await tx.product.findMany({
+      where: { companyId, id: { in: sale.lines.map((l) => l.productId) } },
+      include: { unit: true },
+    });
+
+    const lines = wanted.map(([lineId, text]) => {
+      const line = sale.lines.find((l) => l.id === lineId);
+      if (!line) throw new UserError("Un producto no pertenece a la venta.");
+      const quantity = new Decimal(text);
+      const { unit } = products.find((p) => p.id === line.productId)!;
+      if (!unit.allowsDecimals && !quantity.isInteger())
+        throw new UserError(`${line.name}: ${unit.name} solo permite cantidades enteras.`);
+      const before = previous.filter((r) => r.saleLineId === lineId);
+      const returned = before.reduce((sum, r) => sum.plus(r.quantity), new Decimal(0));
+      const left = line.quantity.minus(returned);
+      if (quantity.greaterThan(left))
+        throw new UserError(`${line.name}: solo quedan ${left.toFixed()} por devolver.`);
+      // Por acumulado, para que devolver todo en partes sume exactamente el total de la línea.
+      const total = line.total
+        .times(returned.plus(quantity))
+        .div(line.quantity)
+        .toDecimalPlaces(2)
+        .minus(before.reduce((sum, r) => sum.plus(r.total), new Decimal(0)));
+      return { line, quantity, total };
+    });
+
+    const goods = lines.filter((l) => l.line.movesStock);
+    const folio = await documentFolio(tx, companyId, "saleReturn", "DEV-");
+    const stock = goods.length
+      ? await postStock(tx, ctx, {
+          type: "IN",
+          warehouseId,
+          reason: `Devolución ${folio} de ${sale.folio}`,
+          lines: goods.map(({ line, quantity }) => ({
+            productId: line.productId,
+            quantity,
+            lotCode: line.lotCode,
+            unitCost: line.unitCost,
+          })),
+        })
+      : null;
+    const total = lines.reduce((sum, l) => sum.plus(l.total), new Decimal(0));
+    const saved = await tx.saleReturn.create({
+      data: { companyId, saleId, folio, reason, total, stockDocumentId: stock?.id },
+    });
+    await tx.saleReturnLine.createMany({
+      data: lines.map(({ line, quantity, total }) => ({
+        returnId: saved.id,
+        companyId,
+        saleLineId: line.id,
+        quantity,
+        total,
+      })),
+    });
+    await addToBalance(tx, saleId, total.negated());
+    await audit(tx, ctx, "create", "saleReturn", saved.id, {
+      folio,
+      sale: sale.folio,
+      reason,
+      warehouseId,
+      total: total.toFixed(2),
+      quantities: Object.fromEntries(wanted),
+    });
+    return saved;
+  }, LONG);
+}
+
+export function cancelReturn(ctx: Ctx, id: string, confirmed = false) {
+  const { companyId } = ctx;
+  return db.$transaction(async (tx) => {
+    const found = await tx.saleReturn.findFirst({ where: { id, companyId } });
+    if (!found) throw new UserError("La devolución no existe.");
+    await lockConfirmed(tx, companyId, found.saleId);
+    const { folio, total, cancelledAt, stockDocumentId } = await tx.saleReturn.findUniqueOrThrow({
+      where: { id },
+    });
+    if (cancelledAt) throw new UserError("Ya está anulada.");
+    if (!confirmed)
+      throw new ConfirmError(`Se anulará ${folio} y su mercancía volverá a salir del almacén.`);
+    if (stockDocumentId) await cancelStock(tx, ctx, stockDocumentId);
+    await tx.saleReturn.update({ where: { id }, data: { cancelledAt: new Date() } });
+    await addToBalance(tx, found.saleId, total);
+    await audit(tx, ctx, "update", "saleReturn", id, { folio, status: "CANCELLED" });
+  }, LONG);
+}

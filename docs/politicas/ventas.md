@@ -1,0 +1,43 @@
+# Ventas
+
+Aprobado y programado el 2026-12-29.
+
+## Documento
+- Un solo documento: borrador, confirmado o cancelado. El borrador se imprime como cotización.
+- **Folio:** código de la empresa, tipo y consecutivo, como `DEMO-VTA-00001`. Aplica a todos los documentos (ventas, cobros, devoluciones e inventario). El código se define en Empresa; cambiarlo solo afecta folios nuevos.
+- **Vendedor:** el asignado al cliente; si no tiene, quien captura.
+- **Atendió:** quien atendió esa venta, que puede ser otro vendedor o de otra sucursal. Nace con quien captura.
+- Al confirmar guarda su propia copia de cliente, precios e impuestos.
+
+## Precio y descuento
+- La línea nace con el precio de la lista del cliente. Una columna permite elegir otra lista activa o el precio base.
+- La línea guarda el precio y de qué lista salió. El volumen cuenta la suma del producto en toda la venta.
+- Precio escrito a mano y descuento por línea: requieren un permiso especial. Sin él se conservan los ya autorizados mientras no cambien el cliente, el producto ni la cantidad.
+- Sin lista de precios en el cliente, la venta se guarda como borrador pero no se confirma. Aplica también a Público en general.
+- Si un precio o impuesto cambió desde el borrador, al confirmar se avisa y se usa el actual.
+- Vender por debajo del costo requiere autorización.
+
+## Existencias
+- Confirmar descuenta la mercancía del almacén de la venta; no hay entregas parciales.
+- Los negativos siguen el ajuste del almacén. Los servicios no descuentan.
+- En productos con lote o serie se elige cuál; se sugiere el que caduca antes.
+
+## Crédito y cobros
+- Sin crédito es de contado: vence el mismo día y se puede confirmar sin cobrar. Con crédito vence según los días del cliente.
+- Superar el límite requiere autorización: cuenta lo que debe más la venta nueva.
+- Cobros parciales o totales, con fecha, forma de pago y referencia. Se anulan, no se borran.
+- Si una devolución deja saldo a favor, se registra el reembolso.
+
+## Autorizaciones
+- Quien tiene el permiso confirma tras un aviso y queda en la auditoría. Quien no lo tiene deja el borrador.
+
+## Cancelaciones y devoluciones
+- Cancelar regresa la mercancía. Antes hay que anular sus cobros y devoluciones.
+- Devoluciones parciales o totales, ligadas a la venta: regresan la mercancía al costo con que salió y bajan el saldo. Pueden entrar a otro almacén.
+
+## Permisos
+- Ver, editar y confirmar.
+- Especiales: precio libre y descuento, vender bajo costo, superar crédito, registrar cobros y ver márgenes.
+
+## Fuera por ahora
+Facturación CFDI, punto de venta, entregas parciales, reservas, comisiones, otras monedas y promociones con fechas (irán separadas de las listas).

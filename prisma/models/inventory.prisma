@@ -1,0 +1,132 @@
+model Warehouse {
+  id              String           @id @default(uuid())
+  companyId       String
+  company         Company          @relation(fields: [companyId], references: [id])
+  name            String
+  allowNegative   Boolean          @default(false)
+  active          Boolean          @default(true)
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  documents       StockDocument[]  @relation("from")
+  incoming        StockDocument[]  @relation("to")
+  moves           StockMove[]
+  minimums        StockMinimum[]
+  sales           Sale[]
+  purchases       Purchase[]
+  receipts        Receipt[]
+  purchaseReturns PurchaseReturn[]
+
+  @@unique([companyId, name])
+  @@unique([id, companyId])
+}
+
+enum StockDocumentType {
+  IN
+  OUT
+  TRANSFER
+  ADJUST
+}
+
+enum StockDocumentStatus {
+  DRAFT
+  CONFIRMED
+  CANCELLED
+}
+
+model StockDocument {
+  id             String              @id @default(uuid())
+  companyId      String
+  company        Company             @relation(fields: [companyId], references: [id])
+  folio          String
+  type           StockDocumentType
+  status         StockDocumentStatus @default(DRAFT)
+  warehouseId    String
+  warehouse      Warehouse           @relation("from", fields: [warehouseId, companyId], references: [id, companyId])
+  /// Solo en traspasos.
+  toWarehouseId  String?
+  toWarehouse    Warehouse?          @relation("to", fields: [toWarehouseId, companyId], references: [id, companyId], onDelete: Restrict)
+  reason         String              @default("")
+  /// La generó otro módulo, como Ventas, y solo se cancela desde ahí.
+  automatic      Boolean             @default(false)
+  confirmedAt    DateTime?
+  cancelledAt    DateTime?
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+  lines          StockDocumentLine[]
+  moves          StockMove[]
+  sale           Sale?
+  saleReturn     SaleReturn?
+  receipt        Receipt?
+  purchaseReturn PurchaseReturn?
+
+  @@unique([companyId, folio])
+  @@unique([id, companyId])
+  @@index([companyId, createdAt])
+}
+
+model StockDocumentLine {
+  id         String        @id @default(uuid())
+  companyId  String
+  documentId String
+  document   StockDocument @relation(fields: [documentId, companyId], references: [id, companyId])
+  position   Int
+  productId  String
+  product    Product       @relation(fields: [productId, companyId], references: [id, companyId])
+  /// En un ajuste es lo contado.
+  quantity   Decimal       @db.Decimal(18, 4)
+  /// Lote o número de serie.
+  lotCode    String?
+  expiresAt  DateTime?     @db.Date
+  /// En entradas y en devoluciones al proveedor; vacío toma el promedio al confirmar.
+  unitCost   Decimal?      @db.Decimal(18, 6)
+
+  @@index([documentId])
+}
+
+/// Lote o número de serie de un producto.
+model Lot {
+  id        String      @id @default(uuid())
+  companyId String
+  productId String
+  product   Product     @relation(fields: [productId, companyId], references: [id, companyId])
+  code      String
+  expiresAt DateTime?   @db.Date
+  createdAt DateTime    @default(now())
+  moves     StockMove[]
+
+  @@unique([productId, code])
+  @@unique([id, companyId])
+}
+
+/// Las existencias son la suma de estas filas. Nunca se editan ni se borran.
+model StockMove {
+  /// Consecutivo: da el orden de los movimientos.
+  id          Int           @id @default(autoincrement())
+  companyId   String
+  documentId  String
+  document    StockDocument @relation(fields: [documentId, companyId], references: [id, companyId])
+  productId   String
+  product     Product       @relation(fields: [productId, companyId], references: [id, companyId])
+  warehouseId String
+  warehouse   Warehouse     @relation(fields: [warehouseId, companyId], references: [id, companyId])
+  lotId       String?
+  lot         Lot?          @relation(fields: [lotId, companyId], references: [id, companyId], onDelete: Restrict)
+  /// Positiva entra, negativa sale.
+  quantity    Decimal       @db.Decimal(18, 4)
+  unitCost    Decimal       @db.Decimal(18, 6)
+  createdAt   DateTime      @default(now())
+
+  @@index([companyId, productId, warehouseId])
+  @@index([documentId])
+}
+
+model StockMinimum {
+  companyId   String
+  productId   String
+  product     Product   @relation(fields: [productId, companyId], references: [id, companyId])
+  warehouseId String
+  warehouse   Warehouse @relation(fields: [warehouseId, companyId], references: [id, companyId])
+  minimum     Decimal   @db.Decimal(18, 4)
+
+  @@id([productId, warehouseId])
+}

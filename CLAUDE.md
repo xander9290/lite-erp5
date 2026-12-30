@@ -1,0 +1,48 @@
+# lite-erp5
+
+ERP flexible y personalizable que no imita a Odoo: módulos fijos en código, flexibilidad por configuración en la base de datos.
+
+## Reglas
+- Escribe lo mínimo que resuelva lo pedido. Nada "por si acaso".
+- Antes de crear algo, busca si ya existe en `src/core/`, `src/ui/` o el módulo.
+- No crees abstracciones hasta tener tres usos reales.
+- No agregues dependencias sin preguntar.
+- Lee solo los archivos necesarios.
+- Respuestas cortas, sin repetir código que ya está en el diff.
+
+## Stack
+Next.js 16, React 19, TypeScript estricto, PostgreSQL, Prisma 7, Zod, React Hook Form, Tailwind 4, daisyUI, lucide-react, Better Auth, pg-boss, Vitest, Playwright.
+
+La API de Next cambió: consulta `node_modules/next/dist/docs/` antes de usar algo dudoso. Prisma queda en 7 porque Better Auth no admite 8.
+
+## Interfaz
+- Sigue la apariencia Zephyr de lite-erp4 (`src/app/globals.css`, claro y oscuro). Usa los colores del tema (`primary`, `base-200`…), nunca valores fijos.
+- Cada pantalla es una `Sheet` (`src/ui/sheet.tsx`): ruta a la izquierda y acciones a la derecha, siempre visibles. Con `fill` para listas.
+- `Form` agrupa por `section` en recuadros y pone las líneas en pestañas. Etiqueta al lado del campo; los sí/no son interruptores.
+- Botón principal `btn-primary`; los demás, `btn-secondary` o `btn-ghost`. Tamaño `sm` dentro de las hojas.
+- Íconos de `lucide-react`. Una aplicación o menú nuevo se agrega en `src/app/(erp)/apps.ts`.
+
+## Entorno
+- Mac. La app corre en el host; PostgreSQL, en Docker (`liteerp5_dev`, puerto 5433). No toques los contenedores de lite-erp4.
+- Primera vez: `cp .env.example .env` y define `BETTER_AUTH_SECRET`; luego `npm install`, `npm run db:up`, `npx prisma migrate dev`, `npm run db:seed`.
+- Diario: `npm run db:up` y `npm run dev`.
+- Antes de terminar: `npm run typecheck`, `npm run lint`, `npm test` (usa la base `erp_test`).
+
+## Arquitectura
+- Sin ORM propio, generadores de código ni módulos instalables. Prisma directo.
+- `src/app/`: rutas y pantallas, sin lógica de negocio.
+- `src/core/`: sesión, permisos, folios, auditoría, dinero.
+- `src/ui/`: una sola tabla y un solo formulario reutilizables, más los campos m2o, o2m y m2m.
+- `src/modules/<modulo>/`: `actions.ts` (con `action()` de core: valida y revisa permisos), `service.ts` (reglas y transacciones), `queries.ts`, `schemas.ts`, `components/`, `index.ts`.
+- Campos personalizados: `resolveCustom` (`src/core/custom-fields.ts`) valida en el servicio y `customFormFields` (`src/ui/custom-fields.ts`) los pinta. Para otro registro: columna `custom` y un valor más en `CustomFieldEntity`.
+- Un módulo solo importa de otro a través de su `index.ts`. Un componente cliente que necesite una acción de otro módulo la recibe de la página como prop.
+- Configurable en la base de datos: módulos activos, campos personalizados (JSONB), roles, folios, impuestos, precios, plantillas de impresión, aprobaciones simples y vistas guardadas. Las reglas centrales van en código.
+
+## Reglas de negocio
+- Políticas aprobadas por módulo en `docs/politicas/`. Lee la del módulo antes de programarlo.
+- Las existencias se calculan a partir de movimientos que no se editan; se corrigen con un movimiento inverso. Otros módulos mueven existencias solo con `postStock` y `cancelStock` de Inventario.
+- Documentos: borrador, confirmado, cancelado. Los confirmados no se borran.
+- Los folios de documentos salen de `documentFolio` (`src/core/sequence.ts`), con el código de la empresa.
+- Dinero y cantidades en `Decimal`, nunca `float`. Usa `src/core/money.ts`.
+- Todo registro operativo lleva `companyId`, comprobado en el servidor.
+- Los permisos se validan en el servidor.

@@ -1,0 +1,247 @@
+@import "tailwindcss";
+@plugin "daisyui" {
+  themes: false;
+}
+
+/* Basado en Zephyr 5.3.8 de Bootswatch (MIT), con el tratamiento que tenía en lite-erp4. */
+@plugin "daisyui/theme" {
+  name: "zephyr";
+  default: true;
+  color-scheme: light;
+  --color-base-100: #fff;
+  --color-base-200: #f1f4fa;
+  --color-base-300: #dee2e6;
+  --color-base-content: #343a40;
+  --color-primary: #3459e6;
+  --color-primary-content: #fff;
+  --color-secondary: #fff;
+  --color-secondary-content: #343a40;
+  --color-accent: #bd4028;
+  --color-accent-content: #fff;
+  --color-neutral: #212529;
+  --color-neutral-content: #fff;
+  --color-info: #1f6ea6;
+  --color-info-content: #fff;
+  --color-success: #147a52;
+  --color-success-content: #fff;
+  --color-warning: #965c07;
+  --color-warning-content: #fff;
+  --color-error: #c9232a;
+  --color-error-content: #fff;
+  --radius-selector: 0.375rem;
+  --radius-field: 0.375rem;
+  --radius-box: 0.5rem;
+  --size-selector: 0.25rem;
+  --size-field: 0.25rem;
+  --border: 1px;
+  --depth: 0;
+  --noise: 0;
+  --bar: #3459e6;
+}
+
+@plugin "daisyui/theme" {
+  name: "zephyr-dark";
+  prefersdark: true;
+  color-scheme: dark;
+  --color-base-100: #1c212d;
+  --color-base-200: #12151d;
+  --color-base-300: #383f4f;
+  --color-base-content: #e1e5ee;
+  --color-primary: #9db0ff;
+  --color-primary-content: #121d4d;
+  --color-secondary: #262c3a;
+  --color-secondary-content: #e1e5ee;
+  --color-accent: #ff9c88;
+  --color-accent-content: #411810;
+  --color-neutral: #343a40;
+  --color-neutral-content: #fff;
+  --color-info: #82c4f0;
+  --color-info-content: #0f2a3c;
+  --color-success: #6fd6ac;
+  --color-success-content: #0f3024;
+  --color-warning: #f4c878;
+  --color-warning-content: #35260b;
+  --color-error: #ffa9a6;
+  --color-error-content: #401618;
+  --radius-selector: 0.375rem;
+  --radius-field: 0.375rem;
+  --radius-box: 0.5rem;
+  --size-selector: 0.25rem;
+  --size-field: 0.25rem;
+  --border: 1px;
+  --depth: 0;
+  --noise: 0;
+  --bar: #2a47bd;
+}
+
+@theme inline {
+  --font-sans: var(--font-inter), sans-serif;
+  --shadow-control: 0 1px 2px rgb(0 0 0 / 0.07);
+  --shadow-raised: 0 1px 3px rgb(20 30 70 / 0.12), 0 6px 18px -8px rgb(20 30 70 / 0.18);
+}
+
+@layer utilities {
+  /* Barra superior: azul de borde a borde; sus menús usan `.surface`. */
+  .app-bar {
+    background-color: var(--bar);
+    color: #fff;
+    box-shadow: 0 2px 10px rgb(20 30 70 / 0.28);
+  }
+  .app-bar .btn-ghost:not(.surface *) {
+    color: #fff;
+  }
+  .app-bar .btn-ghost:not(.surface *):is(:hover, [aria-current="page"], .active),
+  .app-bar details[open] > .btn-ghost {
+    border-color: transparent;
+    background-color: rgb(0 0 0 / 0.24);
+  }
+  .app-bar .select {
+    border-color: rgb(255 255 255 / 0.26);
+    background-color: rgb(255 255 255 / 0.14);
+    color: #fff;
+    box-shadow: none;
+  }
+  .app-bar option {
+    background-color: var(--color-base-100);
+    color: var(--color-base-content);
+  }
+  .surface {
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-box);
+    background-color: var(--color-base-100);
+    color: var(--color-base-content);
+    box-shadow: var(--shadow-raised);
+  }
+
+  /* Botones y controles */
+  .btn {
+    font-weight: 500;
+  }
+  .btn:not(.btn-ghost) {
+    box-shadow: var(--shadow-control);
+  }
+  .btn-secondary {
+    --btn-border: var(--color-base-300);
+  }
+  .btn-secondary:hover {
+    --btn-bg: var(--color-base-200);
+  }
+  .input,
+  .select {
+    --input-color: var(--color-base-300);
+    box-shadow: var(--shadow-control);
+  }
+  .input:is(:focus, :focus-within),
+  .select:is(:focus, :focus-within) {
+    --input-color: var(--color-primary);
+    outline: 4px solid color-mix(in srgb, var(--color-primary) 25%, transparent);
+    outline-offset: 0;
+  }
+  .input[aria-invalid="true"],
+  .select[aria-invalid="true"] {
+    --input-color: var(--color-error);
+    outline-color: color-mix(in srgb, var(--color-error) 20%, transparent);
+  }
+  /* Legible en formularios de solo lectura. */
+  :is(.input, .select):disabled,
+  fieldset:disabled :is(.input, .select) {
+    border-color: var(--color-base-300);
+    background-color: var(--color-base-200);
+    color: var(--color-base-content);
+  }
+
+  /* Tablas */
+  .table {
+    font-size: 0.85rem;
+  }
+  .table thead th {
+    border-bottom: 2px solid var(--color-base-300);
+    background-color: var(--color-base-200);
+    color: color-mix(in srgb, var(--color-base-content) 78%, transparent);
+    font-size: 0.7rem;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+  }
+  .table :is(td, th) {
+    border-color: var(--color-base-300);
+  }
+  .table tbody tr:hover {
+    background-color: color-mix(in srgb, var(--color-primary) 8%, var(--color-base-100));
+  }
+  .table tbody tr:hover > td:first-child {
+    box-shadow: inset 3px 0 0 var(--color-primary);
+  }
+
+  /* Líneas (o2m) como hoja de cálculo: la celda es el marco y el control la llena. */
+  .table.lines {
+    --line: color-mix(in srgb, var(--color-base-content) 13%, var(--color-base-100));
+    --head: color-mix(in srgb, var(--color-base-content) 5%, var(--color-base-100));
+    border-collapse: collapse;
+  }
+  .table.lines :is(td, th) {
+    height: 2rem;
+    padding: 0 0.5rem;
+    border: 1px solid var(--line);
+    border-top: 0;
+  }
+  .table.lines :is(td, th):first-child {
+    border-left: 0;
+  }
+  .table.lines :is(td, th):last-child {
+    border-right: 0;
+  }
+  .table.lines thead th {
+    background-color: var(--head);
+    font-size: 0.75rem;
+    letter-spacing: 0;
+    text-transform: none;
+  }
+  .table.lines tbody td:first-child {
+    background-color: var(--head);
+    box-shadow: none;
+    text-align: center;
+  }
+  .table.lines td:has(.input, .select) {
+    padding: 0;
+  }
+  .table.lines :is(.input, .select) {
+    border-color: transparent;
+    border-radius: 0;
+    background-color: transparent;
+    box-shadow: none;
+    outline: none;
+  }
+  .table.lines td:has(.input, .select):focus-within {
+    box-shadow: inset 0 0 0 2px var(--color-primary);
+  }
+  .table.lines td:has([aria-invalid="true"]) {
+    background-color: color-mix(in srgb, var(--color-error) 9%, var(--color-base-100));
+    box-shadow: inset 0 0 0 2px var(--color-error);
+  }
+
+  /* Cajón de aplicaciones: un color por posición. */
+  .app-tile {
+    --tile: #3459e6;
+  }
+  .app-tile:nth-child(6n + 2) {
+    --tile: #6f42c1;
+  }
+  .app-tile:nth-child(6n + 3) {
+    --tile: #1c8560;
+  }
+  .app-tile:nth-child(6n + 4) {
+    --tile: #cf4f35;
+  }
+  .app-tile:nth-child(6n + 5) {
+    --tile: #2373ab;
+  }
+  .app-tile:nth-child(6n + 6) {
+    --tile: #d63384;
+  }
+  .app-tile-icon {
+    background-color: var(--tile);
+    color: #fff;
+    box-shadow: 0 6px 14px -5px var(--tile);
+  }
+}

@@ -1,0 +1,25 @@
+# Productos
+
+Aprobado el 2026-12-29. Programado, salvo lo marcado para la fase 2.
+
+- **Obligatorio:** nombre, tipo y unidad.
+- **Tipo:** bien (lleva existencias) o servicio (no lleva).
+- **SKU:** único en la empresa. Vacío se genera con folio, como `PROD-00001`.
+- **Código de barras:** opcional y único en la empresa.
+- **Nombre repetido:** se permite, con aviso.
+- **Categoría:** opcional, de un solo nivel.
+- **Uso:** "se vende" y "se compra"; al menos uno.
+- **Precio base:** en la moneda de la empresa y sin impuestos; la pantalla muestra también el precio con impuestos. En cero se permite, con aviso.
+- **Impuestos:** uno o varios; los productos nuevos toman el predeterminado de la empresa.
+- **Costo:** no se captura; lo calcula Inventario. Solo lo ve quien tenga el permiso de costos.
+- **Baja:** se archiva, nunca se borra.
+- **Tipo y unidad:** no cambian una vez que el producto tiene movimientos.
+- **Seguimiento:** ninguno, por lote o por número de serie; tampoco cambia con movimientos. Reglas en `inventario.md`.
+- **Decimales:** según la unidad (kilos sí, piezas no).
+- **Variantes:** no hay; cada combinación es un producto con su SKU.
+- **Documentos:** guardan su propia copia del nombre, precio e impuestos.
+- **Unidades, categorías e impuestos:** se archivan, no se borran. Archivados se conservan donde ya se usan, pero no se eligen de nuevo. Tienen su propio permiso de ver y editar.
+- **Permisos:** ver, editar y, aparte, cambiar precios.
+
+## Para la fase 2
+- Equivalencias entre unidades por producto (caja = 12 piezas): hechas, ver `compras.md`.

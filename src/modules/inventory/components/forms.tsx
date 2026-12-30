@@ -1,0 +1,205 @@
+"use client";
+import { Ban, Check } from "lucide-react";
+import { ConfirmActions } from "@/ui/confirm-actions";
+import { Form, type Option } from "@/ui/form";
+import {
+  cancelDocument,
+  confirmDocument,
+  findGoods,
+  saveDocument,
+  saveMinimums,
+  saveWarehouse,
+} from "../actions";
+import {
+  documentSchema,
+  minimumsSchema,
+  warehouseSchema,
+  type DocumentValues,
+  type WarehouseValues,
+} from "../schemas";
+
+type WarehouseFormProps = { id?: string; warehouse?: WarehouseValues; readOnly?: boolean };
+
+export function WarehouseForm({ id, warehouse, readOnly }: WarehouseFormProps) {
+  return (
+    <Form
+      readOnly={readOnly}
+      schema={warehouseSchema}
+      defaultValues={warehouse ?? { name: "", allowNegative: false, active: true }}
+      fields={[
+        { name: "name", label: "Nombre" },
+        {
+          name: "allowNegative",
+          label: "Permitir negativos",
+          type: "checkbox",
+          help: "Deja sacar mercancía aunque el sistema no tenga existencias. No aplica a lotes ni series.",
+        },
+        ...(warehouse
+          ? [
+              {
+                name: "active" as const,
+                label: "Activo",
+                type: "checkbox" as const,
+                help: "Desactívalo para archivarlo. Debe quedar sin existencias.",
+              },
+            ]
+          : []),
+      ]}
+      onSubmit={(values) => saveWarehouse({ id: id ?? null, values })}
+      successHref="/almacenes"
+    />
+  );
+}
+
+type DocumentFormProps = {
+  type: DocumentValues["type"];
+  warehouses: Option[];
+  document?: { id: string; values: DocumentValues };
+  /** Muestra las columnas de lote o serie y caducidad. */
+  lots: boolean;
+  canCost: boolean;
+  readOnly?: boolean;
+  canConfirm?: boolean;
+  canCancel?: boolean;
+};
+
+export function DocumentForm({
+  type,
+  warehouses,
+  document,
+  lots,
+  canCost,
+  readOnly,
+  canConfirm,
+  canCancel,
+}: DocumentFormProps) {
+  const emptyRow = {
+    productId: "",
+    productLabel: "",
+    quantity: "",
+    lotCode: "",
+    expiresAt: "",
+    unitCost: "",
+  };
+  const incoming = type === "IN" || type === "ADJUST";
+  return (
+    <Form
+      readOnly={readOnly}
+      schema={documentSchema}
+      defaultValues={
+        document?.values ?? {
+          type,
+          warehouseId: warehouses.length === 1 ? warehouses[0].value : "",
+          toWarehouseId: "",
+          reason: "",
+          lines: [emptyRow],
+        }
+      }
+      fields={[
+        {
+          name: "warehouseId",
+          label: type === "TRANSFER" ? "Sale de" : "Almacén",
+          type: "select",
+          options: warehouses,
+        },
+        ...(type === "TRANSFER"
+          ? [
+              {
+                name: "toWarehouseId" as const,
+                label: "Entra a",
+                type: "select" as const,
+                options: warehouses,
+              },
+            ]
+          : []),
+        { name: "reason", label: type === "TRANSFER" ? "Notas" : "Motivo" },
+        {
+          name: "lines",
+          label: "Productos",
+          type: "lines",
+          emptyRow,
+          columns: [
+            {
+              name: "productId",
+              label: "Producto",
+              width: "min-w-64",
+              search: { find: findGoods, labelName: "productLabel" },
+            },
+            { name: "quantity", label: type === "ADJUST" ? "Contado" : "Cantidad" },
+            ...(lots ? [{ name: "lotCode", label: "Lote o serie" }] : []),
+            ...(lots && incoming
+              ? [{ name: "expiresAt", label: "Caducidad", type: "date" as const }]
+              : []),
+            ...(type === "IN" && canCost ? [{ name: "unitCost", label: "Costo unitario" }] : []),
+          ],
+          help: readOnly
+            ? undefined
+            : type === "ADJUST"
+              ? "Escribe lo que contaste. Al confirmar se registra la diferencia; lo que no anotes no cambia."
+              : type === "IN" && canCost
+                ? "Sin costo, entra con el costo promedio actual."
+                : undefined,
+        },
+      ]}
+      onSubmit={(values) => saveDocument({ id: document?.id ?? null, values })}
+      successHref={document ? undefined : (id) => `/movimientos/${id}`}
+      actions={
+        document &&
+        ((isDirty) => (
+          // Con cambios sin guardar se confirmaría algo distinto a lo que se ve.
+          <ConfirmActions
+            disabled={isDirty}
+            title={isDirty ? "Guarda o descarta los cambios primero" : undefined}
+            actions={[
+              ...(canConfirm
+                ? [
+                    {
+                      label: "Confirmar",
+                      accept: "Confirmar de todos modos",
+                      icon: <Check size={15} aria-hidden="true" />,
+                      run: (confirmed: boolean) => confirmDocument({ id: document.id, confirmed }),
+                    },
+                  ]
+                : []),
+              ...(canCancel
+                ? [
+                    {
+                      label: "Cancelar movimiento",
+                      accept: "Sí, cancelar movimiento",
+                      danger: true,
+                      icon: <Ban size={15} aria-hidden="true" />,
+                      run: (confirmed: boolean) => cancelDocument({ id: document.id, confirmed }),
+                    },
+                  ]
+                : []),
+            ]}
+          />
+        ))
+      }
+    />
+  );
+}
+
+type MinimumsFormProps = {
+  productId: string;
+  warehouses: { id: string; name: string; quantity: string; minimum: string }[];
+  readOnly?: boolean;
+};
+
+export function MinimumsForm({ productId, warehouses, readOnly }: MinimumsFormProps) {
+  return (
+    <Form
+      readOnly={readOnly}
+      schema={minimumsSchema}
+      defaultValues={{ minimums: Object.fromEntries(warehouses.map((w) => [w.id, w.minimum])) }}
+      fields={warehouses.map((w, i) => ({
+        name: `minimums.${w.id}` as const,
+        label: w.name,
+        section: i ? undefined : "Mínimo por almacén",
+        inputMode: "decimal" as const,
+        help: `Hay ${w.quantity}.`,
+      }))}
+      onSubmit={(values) => saveMinimums({ productId, values })}
+    />
+  );
+}
