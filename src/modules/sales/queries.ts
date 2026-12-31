@@ -1,7 +1,7 @@
 import "server-only";
 import { sumLines } from "@/core/amounts";
 import type { Ctx } from "@/core/context";
-import { dateLabel, dateText, formatDateTime, today } from "@/core/dates";
+import { addMonths, dateLabel, dateText, formatDateTime, showDate, today } from "@/core/dates";
 import { db } from "@/core/db";
 import type { Prisma } from "@/generated/prisma/client";
 import { contains, inDates, pageArgs, sortBy, type ListParams } from "@/core/list";
@@ -13,6 +13,7 @@ import { PAYMENT_METHODS } from "@/core/payment-methods";
 import { type SaleValues } from "./schemas";
 import { customerBalance } from "./service";
 
+const paymentType = (amount: Decimal) => (amount.isNegative() ? "Reembolso" : "Cobro");
 const person = { include: { user: { select: { name: true } } } };
 
 /** `open` deja solo lo que deben o está a favor, primero lo que vence antes. */
@@ -105,6 +106,149 @@ export async function receivableSummary({ companyId }: Ctx) {
     overdue: overdue.isZero() ? "" : formatMoney(overdue),
     credit: credit.isZero() ? "" : formatMoney(credit.negated()),
   };
+}
+
+/** Clientes que deben algo, primero el que más. */
+export async function pendingCustomers({ companyId }: Ctx) {
+  const owed = await db.sale.groupBy({
+    by: ["customerId"],
+    where: { companyId, status: "CONFIRMED", balance: { gt: 0 } },
+    _sum: { balance: true },
+    _count: true,
+    orderBy: { _sum: { balance: "desc" } },
+  });
+  const customers = await db.contact.findMany({
+    where: { companyId, id: { in: owed.map((o) => o.customerId) } },
+    select: { id: true, name: true },
+  });
+  return owed.map((o) => ({
+    id: o.customerId,
+    name: customers.find((c) => c.id === o.customerId)!.name,
+    sales: o._count,
+    balance: formatMoney(o._sum.balance ?? new Decimal(0)),
+  }));
+}
+
+const MAX_COLLECTED = 200;
+
+/** Un cliente y las ventas que debe, primero la que vence antes. */
+export async function customerDebt({ companyId }: Ctx, id: string) {
+  const customer = await db.contact.findFirst({
+    where: { id, companyId },
+    select: { id: true, name: true },
+  });
+  if (!customer) return null;
+  const sales = await db.sale.findMany({
+    where: { companyId, customerId: id, status: "CONFIRMED", balance: { gt: 0 } },
+    orderBy: [{ dueDate: "asc" }, { createdAt: "asc" }],
+    take: MAX_COLLECTED + 1,
+  });
+  return {
+    ...customer,
+    more: sales.length > MAX_COLLECTED,
+    sales: sales.slice(0, MAX_COLLECTED).map((s) => ({
+      id: s.id,
+      folio: s.folio,
+      dueDate: dateLabel(s.dueDate),
+      balance: s.balance.toFixed(2),
+      balanceLabel: formatMoney(s.balance),
+    })),
+  };
+}
+
+/** `missing` son los cobros a los que les falta un complemento. */
+export async function listCollections(
+  { companyId }: Ctx,
+  params: ListParams,
+  missing: Set<string>,
+) {
+  const { q, filters } = params;
+  const where = {
+    companyId,
+    ...(filters.estado === "anulados" ? { NOT: { cancelledAt: null } } : { cancelledAt: null }),
+    ...(filters.estado === "sin-complemento" && { id: { in: [...missing] } }),
+    date: inDates(params),
+    ...(q && {
+      OR: [
+        { folio: contains(q) },
+        { customerName: contains(q) },
+        { customer: { name: contains(q) } },
+        { reference: contains(q) },
+        { lines: { some: { sale: { folio: contains(q) } } } },
+      ],
+    }),
+  };
+  const [rows, total] = await Promise.all([
+    db.payment.findMany({
+      where,
+      include: {
+        lines: { include: { sale: { select: { folio: true } } } },
+        invoices: { where: { status: { in: ["PENDING", "STAMPED", "CANCELLING"] } } },
+      },
+      orderBy: sortBy<Prisma.PaymentOrderByWithRelationInput>(
+        params,
+        {
+          folio: (folio) => ({ folio }),
+          fecha: (date) => ({ date }),
+          cliente: (customerName) => ({ customerName }),
+          importe: (amount) => ({ amount }),
+        },
+        [{ date: "desc" }, { createdAt: "desc" }, { id: "asc" }],
+      ),
+      ...pageArgs(params),
+    }),
+    db.payment.count({ where }),
+  ]);
+  return {
+    rows: rows.map((p) => ({
+      id: p.id,
+      folio: p.folio,
+      date: dateLabel(p.date),
+      customer: p.customerName,
+      sales: p.lines.length > 1 ? `${p.lines.length} ventas` : p.lines[0].sale.folio,
+      method: PAYMENT_METHODS[p.method],
+      reference: p.reference,
+      amount: formatMoney(p.amount),
+      complements: p.invoices.map((i) => i.folio).join(", "),
+      deadline: missing.has(p.id) ? complementDeadline(p.date) : null,
+    })),
+    total,
+  };
+}
+
+/** El SAT pide el complemento a más tardar el día 5 del mes siguiente al cobro. */
+function complementDeadline(paid: Date) {
+  const day = `${addMonths(`${dateText(paid).slice(0, 7)}-01`, 1).slice(0, 8)}05`;
+  return { label: showDate(day), late: day < today() };
+}
+
+export async function getCollection({ companyId }: Ctx, id: string) {
+  const p = await db.payment.findFirst({
+    where: { id, companyId },
+    include: { lines: { include: { sale: true }, orderBy: { sale: { folio: "asc" } } } },
+  });
+  return (
+    p && {
+      id: p.id,
+      folio: p.folio,
+      date: dateLabel(p.date),
+      customerId: p.customerId,
+      customer: p.customerName,
+      type: paymentType(p.amount),
+      method: PAYMENT_METHODS[p.method],
+      reference: p.reference,
+      amount: formatMoney(p.amount),
+      cancelled: !!p.cancelledAt,
+      deadline: complementDeadline(p.date),
+      lines: p.lines.map((l) => ({
+        id: l.saleId,
+        folio: l.sale.folio,
+        date: dateLabel(l.sale.date),
+        total: formatMoney(l.sale.total),
+        amount: formatMoney(l.amount),
+      })),
+    }
+  );
 }
 
 /** Cuántas ventas tiene un cliente o un producto. */
@@ -213,7 +357,7 @@ export async function getSale(ctx: Ctx, id: string) {
           returns: { where: { return: { cancelledAt: null } } },
         },
       },
-      payments: { orderBy: { createdAt: "asc" } },
+      payments: { include: { payment: true }, orderBy: { payment: { createdAt: "asc" } } },
       returns: { orderBy: { createdAt: "asc" } },
     },
   });
@@ -286,14 +430,14 @@ export async function getSale(ctx: Ctx, id: string) {
             percent: sold.isZero() ? "" : `${margin.div(sold).times(100).toFixed(1)} %`,
           }
         : null,
-    payments: s.payments.map((p) => ({
+    payments: s.payments.map(({ payment: p, amount }) => ({
       id: p.id,
       folio: p.folio,
       date: dateLabel(p.date),
-      type: p.amount.isNegative() ? "Reembolso" : "Cobro",
+      type: paymentType(p.amount),
       method: PAYMENT_METHODS[p.method],
       reference: p.reference,
-      amount: formatMoney(p.amount),
+      amount: formatMoney(amount),
       cancelled: !!p.cancelledAt,
     })),
     returns: s.returns.map((r) => ({

@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { pageContext } from "@/core/context";
 import { can } from "@/core/permissions";
 import { TAX_REGIMES } from "@/core/sat";
-import { Facts } from "@/ui/document-view";
+import { Facts, Rows } from "@/ui/document-view";
 import { Sheet } from "@/ui/sheet";
 import type { Target } from "../drafts";
 import { invoicePreview } from "../sale-queries";
@@ -28,20 +28,37 @@ export function Missing({ items, children }: { items: string[]; children?: React
   );
 }
 
-/** Pantalla para timbrar un comprobante de una venta. */
+/** Las facturas que cubre un complemento. */
+export function DocumentRows({
+  rows,
+}: {
+  rows: NonNullable<Awaited<ReturnType<typeof invoicePreview>>>["documents"];
+}) {
+  return (
+    <Rows
+      rows={rows.map((d) => ({ ...d, id: d.uuid }))}
+      columns={[
+        { label: "Factura", render: (d) => d.folio },
+        { label: "Parcialidad", render: (d) => d.installment, numeric: true },
+        { label: "Saldo anterior", render: (d) => d.before, numeric: true },
+        { label: "Pagado", render: (d) => d.paid, numeric: true },
+        { label: "Saldo por pagar", render: (d) => d.left, numeric: true },
+      ]}
+    />
+  );
+}
+
+/** Pantalla para timbrar un comprobante. */
 export async function StampSheet({ target }: { target: Target }) {
   const ctx = await pageContext("sale.stamp");
   const preview = await invoicePreview(ctx, target);
   if (!preview) notFound();
   const { cfdi, missing, error, values, replaced } = preview;
-  const { saleId, replacesId, kind } = target;
-  const of = { saleId, replacesId, paymentForm: values.paymentForm };
+  const { replacesId, kind } = target;
+  const { paymentForm } = values;
   return (
     <Sheet
-      trail={[
-        { href: "/ventas", label: "Ventas" },
-        { href: `/ventas/${saleId}`, label: preview.sale },
-      ]}
+      trail={preview.trail}
       title={
         replaced
           ? `Sustituir ${replaced}`
@@ -78,12 +95,27 @@ export async function StampSheet({ target }: { target: Target }) {
           )}
         </Missing>
       ) : target.kind === "SALE" ? (
-        <StampForm saleId={saleId} replacesId={replacesId} values={values} owed={preview.owed} />
+        <StampForm
+          saleId={target.saleId}
+          replacesId={replacesId}
+          values={values}
+          owed={preview.owed}
+        />
       ) : target.kind === "PAYMENT" ? (
-        <StampPaymentForm {...of} paymentId={target.paymentId} />
+        <StampPaymentForm
+          paymentId={target.paymentId}
+          replacesId={replacesId}
+          paymentForm={paymentForm}
+        />
       ) : (
-        <StampCreditForm {...of} returnId={target.returnId} />
+        <StampCreditForm
+          saleId={target.saleId}
+          returnId={target.returnId}
+          replacesId={replacesId}
+          paymentForm={paymentForm}
+        />
       )}
+      {preview.documents.length > 0 && <DocumentRows rows={preview.documents} />}
     </Sheet>
   );
 }

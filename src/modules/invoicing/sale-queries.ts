@@ -8,6 +8,8 @@ import { formatMoney } from "@/core/money";
 import type { Prisma } from "@/generated/prisma/client";
 import type { Cfdi } from "./cfdi";
 import {
+  complementOf,
+  creditInvoice,
   draft,
   draftGlobal,
   globalInvoice,
@@ -51,13 +53,19 @@ export async function listSaleInvoices({ companyId }: Ctx, params: ListParams) {
         { uuid: contains(q) },
         { sale: { folio: contains(q) } },
         { sales: { some: { sale: { folio: contains(q) } } } },
+        { payment: { folio: contains(q) } },
+        { payment: { lines: { some: { sale: { folio: contains(q) } } } } },
       ],
     }),
   };
   const [rows, total] = await Promise.all([
     db.saleInvoice.findMany({
       where,
-      include: { sale: { select: { folio: true } }, _count: { select: { sales: true } } },
+      include: {
+        sale: { select: { folio: true } },
+        payment: { select: { folio: true } },
+        _count: { select: { sales: true } },
+      },
       orderBy: sortBy<Prisma.SaleInvoiceOrderByWithRelationInput>(
         params,
         {
@@ -78,7 +86,7 @@ export async function listSaleInvoices({ companyId }: Ctx, params: ListParams) {
       folio: i.folio,
       date: formatDateTime(i.sentAt),
       kind: i.kind,
-      sale: i.sale?.folio ?? `${i._count.sales} ventas`,
+      origin: i.sale?.folio ?? i.payment?.folio ?? `${i._count.sales} ventas`,
       customer: i.customerName,
       taxId: i.customerTaxId,
       status: i.status,
@@ -96,6 +104,7 @@ export async function saleInvoices({ companyId }: Ctx, saleId: string) {
       invoices: { orderBy: { createdAt: "asc" } },
       globals: { include: { invoice: true } },
       returns: { where: { cancelledAt: null } },
+      payments: { include: { payment: { include: { invoices: true } } } },
     },
   });
   const link = (i: { id: string; folio: string }) => ({
@@ -104,11 +113,7 @@ export async function saleInvoices({ companyId }: Ctx, saleId: string) {
   });
   const main = mainInvoice(sale);
   const inGlobal = main ? undefined : globalInvoice(sale);
-  const onCredit = main && (JSON.parse(main.payload) as Cfdi).MetodoPago === "PPD";
-  const current = (key: "paymentId" | "returnId", id: string) => {
-    const found = sale.invoices.findLast((i) => i[key] === id && isLive(i));
-    return found && link(found);
-  };
+  const onCredit = creditInvoice(sale);
   return {
     links: [
       ...sale.invoices
@@ -125,35 +130,113 @@ export async function saleInvoices({ companyId }: Ctx, saleId: string) {
       !sale.globals.some((g) => isLive(g.invoice)) &&
       sale.returns.reduce((left, r) => left.minus(r.total), sale.total).greaterThan(0),
     /** Por cobro o devolución: su comprobante, o dónde timbrarlo si lo necesita. */
-    payment: (id: string) => ({
-      invoice: current("paymentId", id),
-      stampHref: onCredit ? `/ventas/${saleId}/complemento/${id}` : undefined,
-    }),
-    return: (id: string) => ({
-      invoice: current("returnId", id),
-      stampHref:
-        main || (inGlobal && !inGlobal.returnIds.includes(id))
-          ? `/ventas/${saleId}/nota/${id}`
-          : undefined,
-    }),
+    payment: (id: string) => {
+      const { payment } = sale.payments.find((l) => l.paymentId === id)!;
+      const found = main && complementOf(payment.invoices, main.uuid!);
+      return {
+        invoice: found && link(found),
+        stampHref: onCredit ? `/cobros/${id}/complemento` : undefined,
+      };
+    },
+    return: (id: string) => {
+      const found = sale.invoices.findLast((i) => i.returnId === id && isLive(i));
+      return {
+        invoice: found && link(found),
+        stampHref:
+          main || (inGlobal && !inGlobal.returnIds.includes(id))
+            ? `/ventas/${saleId}/nota/${id}`
+            : undefined,
+      };
+    },
   };
 }
+
+/** Cobros vigentes que cubren una factura en parcialidades y no tienen su complemento. */
+export async function missingComplements({ companyId }: Ctx) {
+  const rows = await db.$queryRaw<{ id: string }[]>`
+    SELECT DISTINCT p."id"
+    FROM "Payment" p
+    JOIN "PaymentLine" l ON l."paymentId" = p."id"
+    JOIN "SaleInvoice" i ON i."saleId" = l."saleId" AND i."kind" = 'SALE' AND i."status" = 'STAMPED'
+      AND i."payload"::jsonb ->> 'MetodoPago' = 'PPD'
+    WHERE p."companyId" = ${companyId} AND p."cancelledAt" IS NULL AND p."amount" > 0
+      AND NOT EXISTS (
+        SELECT 1 FROM "SaleInvoice" c
+        WHERE c."paymentId" = p."id" AND c."status" NOT IN ('REJECTED', 'CANCELLED')
+          AND position(i."uuid" IN c."payload") > 0
+      )`;
+  return new Set(rows.map((r) => r.id));
+}
+
+/** Los complementos de un cobro, también los cancelados. */
+export const paymentInvoices = ({ companyId }: Ctx, paymentId: string) =>
+  db.saleInvoice.findMany({
+    where: { companyId, paymentId },
+    select: { id: true, folio: true, status: true },
+    orderBy: { createdAt: "asc" },
+  });
 
 /** Forma de pago del SAT; con tarjeta u otra hay que elegirla. */
 const FORMS = { CASH: "01", TRANSFER: "03", CHECK: "02", CARD: "", OTHER: "" };
 
-/** Lo que se va a timbrar de una venta y lo que le falta. */
-export async function invoicePreview({ companyId }: Ctx, target: Target) {
+/** De dónde sale lo que se va a timbrar. */
+async function subject(companyId: string, target: Target) {
+  if (target.kind === "PAYMENT") {
+    const payment = await db.payment.findFirst({
+      where: { id: target.paymentId, companyId, cancelledAt: null },
+      include: { customer: true, invoices: true },
+    });
+    return (
+      payment && {
+        ...payment,
+        trail: [
+          { href: "/cobros", label: "Cobros" },
+          { href: `/cobros/${payment.id}`, label: payment.folio },
+        ],
+        owed: false,
+        paymentForm: FORMS[payment.method],
+      }
+    );
+  }
   const sale = await db.sale.findFirst({
     where: { id: target.saleId, companyId, status: "CONFIRMED" },
     include: {
       customer: true,
       invoices: true,
-      payments: { where: { cancelledAt: null }, orderBy: { amount: "desc" } },
+      payments: {
+        where: { payment: { cancelledAt: null } },
+        orderBy: { amount: "desc" },
+        include: { payment: true },
+      },
     },
   });
   if (!sale) return null;
-  const replaced = sale.invoices.find((i) => i.id === target.replacesId && sameTarget(target, i));
+  // El SAT pide la del cobro mayor cuando hubo varios.
+  const used =
+    target.kind === "SALE"
+      ? sale.payments[0]
+      : sale.payments.findLast((p) => p.amount.isNegative());
+  return {
+    ...sale,
+    trail: [
+      { href: "/ventas", label: "Ventas" },
+      { href: `/ventas/${sale.id}`, label: sale.folio },
+    ],
+    owed: target.kind === "SALE" && sale.balance.greaterThan(0),
+    paymentForm: used
+      ? FORMS[used.payment.method]
+      : // Sin reembolso, la nota solo baja lo que se debía: el SAT propone condonación.
+        target.kind === "CREDIT" && !sale.balance.isNegative()
+        ? "15"
+        : "",
+  };
+}
+
+/** Lo que se va a timbrar y lo que le falta. */
+export async function invoicePreview({ companyId }: Ctx, target: Target) {
+  const from = await subject(companyId, target);
+  if (!from) return null;
+  const replaced = from.invoices.find((i) => i.id === target.replacesId && sameTarget(target, i));
   if (target.replacesId && !replaced) return null;
   const result = await draft(db, companyId, target, {
     folio: "BORRADOR-0",
@@ -163,36 +246,35 @@ export async function invoicePreview({ companyId }: Ctx, target: Target) {
     if (error instanceof UserError) return error.message;
     throw error;
   });
-  const owed = target.kind === "SALE" && sale.balance.greaterThan(0);
-  const { payments } = sale;
-  // El SAT pide la del cobro mayor cuando hubo varios.
-  const payment =
-    target.kind === "PAYMENT"
-      ? payments.find((p) => p.id === target.paymentId)
-      : target.kind === "SALE"
-        ? payments[0]
-        : payments.findLast((p) => p.amount.isNegative());
   const previous = replaced && (JSON.parse(replaced.payload) as Cfdi);
+  const failed = typeof result === "string";
   return {
-    sale: sale.folio,
-    customerId: sale.customerId,
+    trail: from.trail,
+    customerId: from.customerId,
     replaced: replaced?.folio,
-    owed,
-    error: typeof result === "string" ? result : undefined,
-    missing: typeof result === "string" ? [] : result.missing,
-    cfdi: typeof result === "string" ? undefined : result.cfdi,
-    total: typeof result === "string" ? "" : formatMoney(result.total),
+    owed: from.owed,
+    error: failed ? result : undefined,
+    missing: failed ? [] : result.missing,
+    cfdi: failed ? undefined : result.cfdi,
+    documents: failed ? [] : documentRows(result.cfdi),
+    total: failed ? "" : formatMoney(result.total),
     values: {
-      cfdiUse: sale.customer.cfdiUse ?? previous?.Receptor.UsoCFDI ?? "",
-      paymentForm: payment
-        ? FORMS[payment.method]
-        : // Sin reembolso, la nota solo baja lo que se debía: el SAT propone condonación.
-          target.kind === "CREDIT" && !sale.balance.isNegative()
-          ? "15"
-          : "",
+      cfdiUse: from.customer.cfdiUse ?? previous?.Receptor.UsoCFDI ?? "",
+      paymentForm: from.paymentForm,
     },
   };
 }
+
+/** Las facturas que cubre un complemento. */
+const documentRows = (cfdi: Cfdi) =>
+  (paymentOf(cfdi)?.DoctoRelacionado ?? []).map((d) => ({
+    uuid: d.IdDocumento,
+    folio: `${d.Serie}-${d.Folio}`,
+    installment: d.NumParcialidad,
+    before: formatMoney(d.ImpSaldoAnt),
+    paid: formatMoney(d.ImpPagado),
+    left: formatMoney(d.ImpSaldoInsoluto),
+  }));
 
 /** Las ventas de un periodo que irían en la factura global. */
 export async function globalPreview(
@@ -228,7 +310,7 @@ export async function globalPreview(
     missing: sales.length ? missing : [],
     total: formatMoney(total),
     expected: total.toFixed(2),
-    paymentForm: payment ? FORMS[payment.method] : "",
+    paymentForm: payment ? FORMS[payment.payment.method] : "",
     sales: sales.map((s) => ({
       id: s.sale.id,
       folio: s.sale.folio,
@@ -245,6 +327,7 @@ export async function getSaleInvoice({ companyId }: Ctx, id: string) {
     where: { id, companyId },
     include: {
       sale: true,
+      payment: true,
       replaces: true,
       replacements: true,
       sales: { include: { sale: true }, orderBy: { sale: { folio: "asc" } } },
@@ -258,19 +341,16 @@ export async function getSaleInvoice({ companyId }: Ctx, id: string) {
     kind: i.kind,
     status: i.status,
     test: i.environment === "test",
-    saleId: i.saleId,
-    sale: i.sale?.folio,
+    origin: i.sale
+      ? { href: `/ventas/${i.saleId}`, label: `Venta ${i.sale.folio}` }
+      : i.payment && { href: `/cobros/${i.paymentId}`, label: `Cobro ${i.payment.folio}` },
     /** Dónde se timbra otra vez, corregido o para sustituirlo. */
     stampHref:
       i.kind === "GLOBAL"
         ? `/facturas/global?periodo=${(JSON.parse(i.payload) as Cfdi).InformacionGlobal!.Periodicidad}&desde=${i.dateFrom!.toISOString().slice(0, 10)}`
-        : `/ventas/${i.saleId}/${
-            i.kind === "SALE"
-              ? "factura"
-              : i.kind === "PAYMENT"
-                ? `complemento/${i.paymentId}`
-                : `nota/${i.returnId}`
-          }`,
+        : i.kind === "PAYMENT"
+          ? `/cobros/${i.paymentId}/complemento`
+          : `/ventas/${i.saleId}/${i.kind === "SALE" ? "factura" : `nota/${i.returnId}`}`,
     period: i.dateFrom && `${dateLabel(i.dateFrom)} al ${dateLabel(i.dateTo)}`,
     sales: i.sales.map((s) => ({
       id: s.saleId,
@@ -299,6 +379,7 @@ export async function getSaleInvoice({ companyId }: Ctx, id: string) {
     tooOld: i.status === "PENDING" && tooOld(i.sentAt),
     cfdi: JSON.parse(i.payload) as Cfdi,
     payment: paymentOf(JSON.parse(i.payload) as Cfdi),
+    documents: documentRows(JSON.parse(i.payload) as Cfdi),
     stamp: i.stamp as Stamp,
   };
 }

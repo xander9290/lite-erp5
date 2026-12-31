@@ -140,7 +140,14 @@ export default async function SalePage({ params }: PageProps<"/ventas/[id]">) {
                 rows={sale.payments}
                 dimmed={(p) => p.cancelled}
                 columns={[
-                  { label: "Folio", render: (p) => p.folio },
+                  {
+                    label: "Folio",
+                    render: (p) => (
+                      <Link href={`/cobros/${p.id}`} className="link">
+                        {p.folio}
+                      </Link>
+                    ),
+                  },
                   { label: "Fecha", render: (p) => p.date },
                   { label: "Tipo", render: (p) => p.type },
                   { label: "Forma de pago", render: (p) => p.method },

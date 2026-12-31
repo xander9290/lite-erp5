@@ -61,18 +61,21 @@ export const stampSale = action(
   (ctx, { values, ...of }) => stamping.stampSale(ctx, { kind: "SALE", ...of }, values),
 );
 
-const related = { saleId: id, replacesId: id.nullable(), values: paymentFormSchema };
-
 export const stampPayment = action(
   "sale.stamp",
-  z.object({ ...related, paymentId: id }),
+  z.object({ paymentId: id, replacesId: id.nullable(), values: paymentFormSchema }),
   (ctx, { values, ...of }) =>
     stamping.stampSale(ctx, { kind: "PAYMENT", ...of }, { ...values, cfdiUse: "" }),
 );
 
 export const stampCredit = action(
   "sale.stamp",
-  z.object({ ...related, returnId: id }),
+  z.object({
+    saleId: id,
+    returnId: id,
+    replacesId: id.nullable(),
+    values: paymentFormSchema,
+  }),
   (ctx, { values, ...of }) =>
     stamping.stampSale(ctx, { kind: "CREDIT", ...of }, { ...values, cfdiUse: "" }),
 );

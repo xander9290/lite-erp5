@@ -53,6 +53,17 @@ export const paymentSchema = z.object({
   reference: z.string().trim().max(120),
 });
 
+const money = decimal(2, "Escribe un importe válido, como 1500.50");
+
+/** Un cobro repartido entre varias ventas del mismo cliente. */
+export const collectSchema = paymentSchema.extend({
+  /** Por id de venta. */
+  amounts: z.record(
+    z.string(),
+    z.union([z.literal(""), money], "Escribe un importe válido, como 1500.50"),
+  ),
+});
+
 export const returnSchema = z.object({
   warehouseId: z.string().min(1, "Elige un almacén"),
   reason: z.string().trim().min(1, "Escribe el motivo").max(300),
@@ -67,4 +78,6 @@ export type SaleValues = z.input<typeof saleSchema>;
 export type SaleInput = z.output<typeof saleSchema>;
 export type PaymentValues = z.input<typeof paymentSchema>;
 export type PaymentInput = z.output<typeof paymentSchema>;
+export type CollectValues = z.input<typeof collectSchema>;
+export type CollectInput = z.output<typeof collectSchema>;
 export type ReturnValues = z.input<typeof returnSchema>;

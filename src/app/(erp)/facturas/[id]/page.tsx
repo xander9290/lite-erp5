@@ -9,6 +9,7 @@ import { CANCEL_REASONS, CFDI_USES, PAYMENT_FORMS, TAX_REGIMES } from "@/core/sa
 import { HistoryButton } from "@/modules/admin";
 import {
   cfdiTotals,
+  DocumentRows,
   getSaleInvoice,
   SALE_INVOICE_KINDS,
   SaleInvoiceActions,
@@ -34,7 +35,6 @@ export default async function SaleInvoicePage({ params }: PageProps<"/facturas/[
   if (!invoice) notFound();
   const { status, cfdi, kind, payment, replacement } = invoice;
   const isGlobal = kind === "GLOBAL";
-  const paid = payment?.DoctoRelacionado[0];
   const canStamp = can(ctx.permissions, "sale.stamp");
   const canCancel = can(ctx.permissions, "sale.cancelInvoice");
   const isStamped = status === "STAMPED";
@@ -53,10 +53,7 @@ export default async function SaleInvoicePage({ params }: PageProps<"/facturas/[
           <Steps {...STEPS[status]} />
           <Related
             items={[
-              !!invoice.sale && {
-                href: `/ventas/${invoice.saleId}`,
-                label: `Venta ${invoice.sale}`,
-              },
+              invoice.origin,
               invoice.replaces && {
                 href: `/facturas/${invoice.replaces.id}`,
                 label: `Sustituye a ${invoice.replaces.folio}`,
@@ -143,10 +140,6 @@ export default async function SaleInvoicePage({ params }: PageProps<"/facturas/[
             PAYMENT_FORMS[payment?.FormaDePagoP ?? cfdi.FormaPago ?? ""] ?? "Por definir",
           ],
           ["Fecha del cobro", payment && showDate(payment.FechaPago.slice(0, 10))],
-          ["Paga la factura", paid && `${paid.Serie}-${paid.Folio}`],
-          ["Parcialidad", paid?.NumParcialidad],
-          ["Saldo anterior", paid && formatMoney(paid.ImpSaldoAnt)],
-          ["Saldo por pagar", paid && formatMoney(paid.ImpSaldoInsoluto)],
           ["Enviada", invoice.sentAt],
           ["Timbrada", invoice.stampedAt],
           ["Folio fiscal", invoice.uuid],
@@ -172,28 +165,28 @@ export default async function SaleInvoicePage({ params }: PageProps<"/facturas/[
             { label: "Total", render: (s) => s.total, numeric: true },
           ]}
         />
+      ) : payment ? (
+        <DocumentRows rows={invoice.documents} />
       ) : (
-        !payment && (
-          <Rows
-            rows={cfdi.Conceptos}
-            columns={[
-              { label: "Producto", render: (c) => c.Descripcion },
-              { label: "Clave SAT", render: (c) => c.ClaveProdServ },
-              {
-                label: "Cantidad",
-                render: (c) => `${c.Cantidad} ${c.Unidad ?? ""}`,
-                numeric: true,
-              },
-              { label: "Precio", render: (c) => formatMoney(c.ValorUnitario), numeric: true },
-              {
-                label: "Descuento",
-                render: (c) => c.Descuento && formatMoney(c.Descuento),
-                numeric: true,
-              },
-              { label: "Importe", render: (c) => formatMoney(c.Importe), numeric: true },
-            ]}
-          />
-        )
+        <Rows
+          rows={cfdi.Conceptos}
+          columns={[
+            { label: "Producto", render: (c) => c.Descripcion },
+            { label: "Clave SAT", render: (c) => c.ClaveProdServ },
+            {
+              label: "Cantidad",
+              render: (c) => `${c.Cantidad} ${c.Unidad ?? ""}`,
+              numeric: true,
+            },
+            { label: "Precio", render: (c) => formatMoney(c.ValorUnitario), numeric: true },
+            {
+              label: "Descuento",
+              render: (c) => c.Descuento && formatMoney(c.Descuento),
+              numeric: true,
+            },
+            { label: "Importe", render: (c) => formatMoney(c.Importe), numeric: true },
+          ]}
+        />
       )}
       <Amounts items={payment ? [{ name: "Cobro", amount: invoice.total }] : cfdiTotals(cfdi)} />
     </Sheet>

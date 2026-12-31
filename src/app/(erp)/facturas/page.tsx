@@ -60,7 +60,7 @@ export default async function SaleInvoicesPage({ searchParams }: PageProps<"/fac
           { label: "Folio", sort: "folio", render: (i) => i.folio },
           { label: "Tipo", render: (i) => SALE_INVOICE_KINDS[i.kind] },
           { label: "Fecha", sort: "fecha", render: (i) => i.date },
-          { label: "Venta", render: (i) => i.sale },
+          { label: "Venta o cobro", render: (i) => i.origin },
           { label: "Cliente", sort: "cliente", render: (i) => i.customer },
           { label: "RFC", render: (i) => i.taxId },
           {

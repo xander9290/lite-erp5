@@ -18,7 +18,6 @@ export default async function PrintInvoicePage({ params }: PageProps<"/imprimir/
   const invoice = await getSaleInvoice(ctx, (await params).id);
   if (!invoice?.uuid) notFound();
   const { cfdi, stamp, payment } = invoice;
-  const paid = payment?.DoctoRelacionado[0];
   const form = payment?.FormaDePagoP ?? cfdi.FormaPago;
   const { Emisor, Receptor } = cfdi;
   const seals = [
@@ -59,7 +58,6 @@ export default async function PrintInvoicePage({ params }: PageProps<"/imprimir/
         ["Periodo", invoice.period],
         ["Fecha del cobro", payment?.FechaPago.replace("T", " ")],
         ["Número de operación", payment?.NumOperacion],
-        ["Parcialidad", paid?.NumParcialidad],
         ["Exportación", "01 · No aplica"],
         ...(cfdi.CfdiRelacionados ?? []).map((r): [string, string] => [
           RELATIONS[r.TipoRelacion],
@@ -67,24 +65,23 @@ export default async function PrintInvoicePage({ params }: PageProps<"/imprimir/
         ]),
       ]}
       columns={
-        paid
-          ? ["Factura que paga", "Saldo anterior", "Pagado", "Saldo por pagar"]
+        payment
+          ? ["Factura que paga", "Parcialidad", "Saldo anterior", "Pagado", "Saldo por pagar"]
           : ["Producto", "Clave SAT", "Cantidad", "Unidad", "Precio", "Descuento", "Importe"]
       }
       rows={
-        paid
-          ? [
-              [
-                <>
-                  {`${paid.Serie}-${paid.Folio}`}
-                  <br />
-                  {paid.IdDocumento}
-                </>,
-                formatMoney(paid.ImpSaldoAnt),
-                formatMoney(paid.ImpPagado),
-                formatMoney(paid.ImpSaldoInsoluto),
-              ],
-            ]
+        payment
+          ? invoice.documents.map((d) => [
+              <>
+                {d.folio}
+                <br />
+                {d.uuid}
+              </>,
+              d.installment,
+              d.before,
+              d.paid,
+              d.left,
+            ])
           : cfdi.Conceptos.map((c) => [
               c.Descripcion + (invoice.kind === "GLOBAL" ? ` ${c.NoIdentificacion}` : ""),
               c.ClaveProdServ,

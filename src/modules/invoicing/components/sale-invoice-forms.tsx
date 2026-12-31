@@ -88,7 +88,7 @@ function PaymentFormForm({ paymentForm, help, submit }: PaymentFormFormProps) {
   );
 }
 
-type RelatedFormProps = { saleId: string; replacesId: string | null; paymentForm: string };
+type RelatedFormProps = { replacesId: string | null; paymentForm: string };
 
 export function StampPaymentForm({
   paymentId,
@@ -108,7 +108,7 @@ export function StampCreditForm({
   returnId,
   paymentForm,
   ...of
-}: RelatedFormProps & { returnId: string }) {
+}: RelatedFormProps & { saleId: string; returnId: string }) {
   return (
     <PaymentFormForm
       paymentForm={paymentForm}

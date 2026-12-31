@@ -9,10 +9,14 @@ import {
   cancelPayment,
   cancelReturn,
   cancelSale,
+  collectPayment,
   confirmSale,
 } from "../actions";
 import { paymentMethodOptions } from "@/core/payment-methods";
-import { paymentSchema, returnSchema } from "../schemas";
+import { formatMoney } from "@/core/money";
+import { typedNumber } from "@/core/amounts";
+import type { UseFormReturn } from "react-hook-form";
+import { collectSchema, paymentSchema, returnSchema, type CollectValues } from "../schemas";
 
 type SaleActionsProps = {
   id: string;
@@ -112,6 +116,82 @@ export function PaymentForm({ saleId, balance, refund, today }: PaymentFormProps
       ]}
       onSubmit={(values) => addPayment({ saleId, values, refund })}
       successHref={`/ventas/${saleId}`}
+    />
+  );
+}
+
+type CollectFormProps = {
+  customerId: string;
+  /** Primero la que vence antes. */
+  sales: { id: string; folio: string; dueDate: string; balance: string; balanceLabel: string }[];
+  today: string;
+};
+
+/** Un cobro repartido entre varias ventas. */
+export function CollectForm({ customerId, sales, today }: CollectFormProps) {
+  const share = (form: UseFormReturn<CollectValues>) => {
+    let left = typedNumber(form.getValues("amount"));
+    for (const { id, balance } of sales) {
+      const part = left.lessThan(balance) ? left : typedNumber(balance);
+      form.setValue(`amounts.${id}`, part.isZero() ? "" : part.toFixed(2), {
+        shouldDirty: true,
+        shouldValidate: true,
+      });
+      left = left.minus(part);
+    }
+  };
+  return (
+    <Form
+      schema={collectSchema}
+      defaultValues={{
+        amount: "",
+        date: today,
+        method: "TRANSFER" as const,
+        reference: "",
+        amounts: Object.fromEntries(sales.map((s) => [s.id, ""])) as Record<string, string>,
+      }}
+      fields={[
+        {
+          name: "amount",
+          label: "Importe recibido",
+          section: "Cobro",
+          type: "money",
+          help: (form) => {
+            const amounts = Object.values(form.watch("amounts"));
+            const shared = amounts.reduce((sum, a) => sum.plus(typedNumber(a)), typedNumber("0"));
+            const left = typedNumber(form.watch("amount")).minus(shared);
+            return (
+              <span className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-xs"
+                  onClick={() => share(form)}
+                >
+                  Repartir por vencimiento
+                </button>
+                {left.isZero()
+                  ? `Repartido: ${formatMoney(shared)}`
+                  : left.isPositive()
+                    ? `Falta repartir ${formatMoney(left)}`
+                    : `Repartiste ${formatMoney(left.negated())} de más`}
+              </span>
+            );
+          },
+        },
+        { name: "date", label: "Fecha", type: "date" },
+        { name: "method", label: "Forma de pago", type: "select", options: paymentMethodOptions },
+        { name: "reference", label: "Referencia", help: "Opcional" },
+        ...sales.map((s, n) => ({
+          name: `amounts.${s.id}` as const,
+          label: s.folio,
+          section: n ? undefined : "Cuánto cubre de cada venta",
+          type: "money" as const,
+          help: `Debe ${s.balanceLabel}, vence el ${s.dueDate}.`,
+        })),
+      ]}
+      submitLabel="Registrar cobro"
+      onSubmit={(values) => collectPayment({ customerId, values })}
+      successHref={(id) => `/cobros/${id}`}
     />
   );
 }

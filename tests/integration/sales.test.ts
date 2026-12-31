@@ -7,7 +7,7 @@ import * as inventory from "@/modules/inventory/service";
 import { documentSchema } from "@/modules/inventory/schemas";
 import { adjustPriceList } from "@/modules/price-lists/service";
 import * as queries from "@/modules/sales/queries";
-import { paymentSchema, saleSchema, type SaleValues } from "@/modules/sales/schemas";
+import { collectSchema, paymentSchema, saleSchema, type SaleValues } from "@/modules/sales/schemas";
 import * as service from "@/modules/sales/service";
 import { newCompany } from "./helpers";
 
@@ -295,6 +295,59 @@ test("dos cobros simultáneos no pasan del saldo", async () => {
   );
   expect(results.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
   expect(Number((await get(id)).balance)).toBe(0);
+});
+
+const collect = (amount: string, amounts: Record<string, string>, ctx = a, who = customer) =>
+  service.collectPayment(
+    ctx,
+    who,
+    collectSchema.parse({ amount, amounts, date: "2026-12-29", method: "TRANSFER", reference: "" }),
+  );
+
+test("un cobro cubre varias ventas y se anula completo", async () => {
+  const [one, two, three] = [await sell([{}]), await sell([{}]), await sell([{}])];
+  expect((await queries.customerDebt(a, customer))!.sales).toHaveLength(3);
+  await expect(collect("200", { [one]: "104.40", [two]: "50" })).rejects.toThrow(
+    "Repartiste $154.40 y el cobro es de $200.00",
+  );
+  await expect(collect("104.41", { [one]: "104.41" })).rejects.toThrow("pasa del saldo");
+  await expect(collect("10", {})).rejects.toThrow("Repartiste");
+  const paid = await collect("154.40", { [one]: "104.40", [two]: "50", [three]: "" });
+  expect(Number((await get(one)).balance)).toBe(0);
+  expect(Number((await get(two)).balance)).toBe(54.4);
+  expect(Number((await get(three)).balance)).toBe(104.4);
+
+  const list = async (estado = "", q = "") =>
+    (await queries.listCollections(a, { q, page: 1, filters: { estado } }, new Set())).rows;
+  expect(await list()).toMatchObject([{ sales: "2 ventas", amount: "$154.40" }]);
+  expect(await list("", (await get(two)).folio)).toHaveLength(1);
+  expect(await list("sin-complemento")).toHaveLength(0);
+  expect(await queries.getSale(a, two)).toMatchObject({ payments: [{ amount: "$50.00" }] });
+  expect((await queries.getCollection(a, paid.id))!.lines).toHaveLength(2);
+  await expect(service.cancelSale(a, two, true)).rejects.toThrow("sus cobros");
+
+  await expect(service.cancelPayment(a, paid.id)).rejects.toThrow("cubre 2 ventas");
+  await service.cancelPayment(a, paid.id, true);
+  for (const id of [one, two]) expect(Number((await get(id)).balance)).toBe(104.4);
+  expect(await list("anulados")).toHaveLength(1);
+});
+
+test("un cobro no toca ventas de otro cliente ni de otra empresa", async () => {
+  const id = await sell([{}]);
+  const b = await newCompany();
+  const other = await newCustomer();
+  await expect(collect("1", { [id]: "1" }, a, other)).rejects.toThrow("no es de este cliente");
+  await expect(collect("1", { [id]: "1" }, b)).rejects.toThrow("no es de este cliente");
+});
+
+test("cobros simultáneos de las mismas ventas no pasan del saldo ni se bloquean", async () => {
+  const [one, two] = [await sell([{}]), await sell([{}])];
+  const results = await Promise.allSettled([
+    collect("208.80", { [one]: "104.40", [two]: "104.40" }),
+    collect("208.80", { [two]: "104.40", [one]: "104.40" }),
+  ]);
+  expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+  expect(Number((await get(one)).balance)).toBe(0);
 });
 
 test("devoluciones: regresan mercancía a su costo y suman exacto", async () => {

@@ -143,10 +143,10 @@ model SaleInvoice {
   folio         String
   status        SaleInvoiceStatus   @default(PENDING)
   kind          SaleInvoiceKind     @default(SALE)
-  /// Vacía en una global.
+  /// Vacía en una global y en un complemento, que cubren varias.
   saleId        String?
   sale          Sale?               @relation(fields: [saleId, companyId], references: [id, companyId], onDelete: Restrict)
-  /// Cobro de un complemento.
+  /// Cobro de un complemento. Las facturas que cubre están en `payload`.
   paymentId     String?
   payment       Payment?            @relation(fields: [paymentId, companyId], references: [id, companyId], onDelete: Restrict)
   /// Devolución de una nota de crédito.

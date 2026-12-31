@@ -19,7 +19,7 @@ Aprobado el 2026-12-30. Programados los tres pasos del final.
 - **Datos fiscales:** empresa y cliente llevan régimen y código postal fiscal; el cliente, también uso de CFDI. Productos, unidades, impuestos y formas de pago llevan su clave del SAT. Si falta algo se avisa todo junto antes de enviar. El código postal del cliente es el de su dirección fiscal. Con tarjeta u otra forma de cobro se elige la clave al timbrar.
 - **Estados (`EMP-FAC-00001`):** sin respuesta, rechazada, timbrada, cancelación en proceso y cancelada. Una rechazada se corrige y se timbra con el mismo folio.
 - **Todavía no se facturan:** al RFC genérico (van en la global), con importes en cero o con IVA e IEPS a la vez.
-- **Complementos (`EMP-CPG-00001`):** uno por cobro, desde la venta, si su factura es en parcialidades. El SAT pide timbrarlo a más tardar el día 5 del mes siguiente al cobro. Un cobro con complemento no se anula sin cancelarlo antes.
+- **Complementos (`EMP-CPG-00001`):** uno por cobro, desde el cobro, con todas las facturas en parcialidades que cubre. Una venta que se factura después lleva el suyo aparte. El SAT pide timbrarlo a más tardar el día 5 del mes siguiente al cobro. Un cobro con complemento no se anula sin cancelarlo antes.
 - **Devoluciones (`EMP-NCV-00001`):** si la venta ya se facturó, se ofrece timbrar la nota de crédito. Una devolución anterior a la factura también: la factura sale completa. El reembolso se registra en la venta y una devolución con nota no se anula sin cancelarla antes.
 - **Orden:** los complementos y notas de una factura en parcialidades se timbran en el orden en que se registraron, porque cada uno parte del saldo anterior.
 - **Factura global (`EMP-FGL-00001`):** por día, semana o mes ya terminado, con las ventas cobradas de clientes sin RFC que no se han facturado, menos lo que ya devolvieron. Una semana termina con su mes. El SAT pide timbrarla en las 24 horas siguientes al cierre. No admite ventas con retenciones.
@@ -37,7 +37,7 @@ Aprobado el 2026-12-30. Programados los tres pasos del final.
 ## Orden
 1. Facturas de proveedor, notas, pagos y "Por pagar". Programado.
 2. Datos fiscales, timbrar ventas y cancelar. Programado; probado en SW: factura en parcialidades y cancelación.
-3. Complementos de pago, notas de crédito de venta y factura global. Programado; probado en SW: complemento y nota de crédito. Faltan la global, las retenciones, el IVA 0 % y sustituir.
+3. Complementos de pago, notas de crédito de venta y factura global. Programado; probado en SW: complemento y nota de crédito. Faltan el complemento de varias facturas, la global, las retenciones, el IVA 0 % y sustituir.
 
 ## Fuera por ahora
 Gastos sin compra (luz, renta), leer el XML del proveedor, anticipos, otras monedas, contabilidad y envío por correo.

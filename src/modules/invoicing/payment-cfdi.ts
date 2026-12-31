@@ -10,7 +10,7 @@ import {
   type Customer,
 } from "./cfdi";
 
-/** Complemento para recepción de pagos 2.0, en pesos y de una sola factura. */
+/** Complemento para recepción de pagos 2.0, en pesos; un cobro puede cubrir varias facturas. */
 type Tax<S extends string> = Record<`Base${S}` | `Impuesto${S}` | `TipoFactor${S}`, string> &
   Partial<Record<`TasaOCuota${S}` | `Importe${S}`, string>>;
 export type Payments = {
@@ -24,21 +24,19 @@ export type Payments = {
       TipoCambioP: "1";
       Monto: string;
       NumOperacion?: string;
-      DoctoRelacionado: [
-        {
-          IdDocumento: string;
-          Serie: string;
-          Folio: string;
-          MonedaDR: "MXN";
-          EquivalenciaDR: "1";
-          NumParcialidad: string;
-          ImpSaldoAnt: string;
-          ImpPagado: string;
-          ImpSaldoInsoluto: string;
-          ObjetoImpDR: "01" | "02";
-          ImpuestosDR?: { RetencionesDR?: Tax<"DR">[]; TrasladosDR?: Tax<"DR">[] };
-        },
-      ];
+      DoctoRelacionado: {
+        IdDocumento: string;
+        Serie: string;
+        Folio: string;
+        MonedaDR: "MXN";
+        EquivalenciaDR: "1";
+        NumParcialidad: string;
+        ImpSaldoAnt: string;
+        ImpPagado: string;
+        ImpSaldoInsoluto: string;
+        ObjetoImpDR: "01" | "02";
+        ImpuestosDR?: { RetencionesDR?: Tax<"DR">[]; TrasladosDR?: Tax<"DR">[] };
+      }[];
       ImpuestosP?: {
         RetencionesP?: { ImpuestoP: string; ImporteP: string }[];
         TrasladosP?: Tax<"P">[];
@@ -57,13 +55,15 @@ type Input = {
   paidAt: string;
   paymentForm: string;
   reference: string;
-  amount: Decimal;
   company: Company;
   customer: Customer;
-  /** La factura tal como se timbró: sus impuestos se reparten según lo cobrado. */
-  invoice: { uuid: string; cfdi: Cfdi };
-  installment: number;
-  previousBalance: Decimal;
+  documents: {
+    /** La factura tal como se timbró: sus impuestos se reparten según lo cobrado. */
+    invoice: { uuid: string; cfdi: Cfdi };
+    amount: Decimal;
+    installment: number;
+    previousBalance: Decimal;
+  }[];
   replacedUuid?: string;
 };
 
@@ -74,31 +74,47 @@ const VAT_TOTALS: Record<string, string> = {
 };
 const sum = (values: Decimal[]) => values.reduce((a, b) => a.plus(b), new Decimal(0));
 
-export function buildPaymentCfdi(input: Input): { cfdi: Cfdi; missing: string[] } {
-  const { amount, invoice, previousBalance } = input;
+type Side = "Traslados" | "Retenciones";
+type Part = { code: string; factor: string; rate: string; base: Decimal; amount: Decimal };
+
+/** Junta los del mismo impuesto y tasa. */
+function group(parts: Part[]) {
+  const groups = new Map<string, Part>();
+  for (const p of parts) {
+    const key = [p.code, p.factor, p.rate].join("/");
+    const g = groups.get(key);
+    groups.set(key, g ? { ...g, base: g.base.plus(p.base), amount: g.amount.plus(p.amount) } : p);
+  }
+  return [...groups.values()];
+}
+
+/** Lo que toca de cada impuesto de la factura. Seis decimales: el SAT comprueba base por tasa. */
+function share({ invoice: { cfdi }, amount }: Input["documents"][number], side: Side) {
+  const full = cfdi.Conceptos.flatMap((c) => c.Impuestos?.[side] ?? []).map((t) => ({
+    code: t.Impuesto,
+    factor: t.TipoFactor,
+    rate: t.TasaOCuota ?? "",
+    base: new Decimal(t.Base),
+    amount: new Decimal(0),
+  }));
+  return group(full).map((t) => {
+    const base = t.base.times(amount).div(cfdi.Total).toDecimalPlaces(6);
+    return { ...t, base, amount: base.times(t.rate || 0).toDecimalPlaces(6) };
+  });
+}
+
+export function buildPaymentCfdi(input: Input): { cfdi: Cfdi; missing: string[]; total: Decimal } {
   const missing: string[] = [];
   const who = parties(input.company, input.customer, "CP01", missing);
-  const total = new Decimal(invoice.cfdi.Total);
-  /** Seis decimales: el SAT comprueba cada base por su tasa. */
-  const share = (base: string) => new Decimal(base).times(amount).div(total).toDecimalPlaces(6);
-
-  const nodes = { Traslados: new Map<string, Decimal>(), Retenciones: new Map<string, Decimal>() };
-  for (const { Impuestos } of invoice.cfdi.Conceptos)
-    for (const side of ["Traslados", "Retenciones"] as const)
-      for (const t of Impuestos?.[side] ?? []) {
-        const key = [t.Impuesto, t.TipoFactor, t.TasaOCuota ?? ""].join("/");
-        nodes[side].set(key, (nodes[side].get(key) ?? new Decimal(0)).plus(t.Base));
-      }
-  const read = (side: keyof typeof nodes) =>
-    [...nodes[side]].map(([key, full]) => {
-      const [code, factor, rate] = key.split("/");
-      const base = share(full.toFixed(2));
-      return { code, factor, rate, base, amount: base.times(rate || 0).toDecimalPlaces(6) };
-    });
-  const transfers = read("Traslados");
-  const withholdings = read("Retenciones");
-  type Row = (typeof transfers)[number];
-  const row = <S extends "DR" | "P">(t: Row, s: S) =>
+  const total = sum(input.documents.map((d) => d.amount));
+  const documents = input.documents.map((d) => ({
+    ...d,
+    transfers: share(d, "Traslados"),
+    withholdings: share(d, "Retenciones"),
+  }));
+  const transfers = group(documents.flatMap((d) => d.transfers));
+  const withholdings = group(documents.flatMap((d) => d.withholdings));
+  const row = <S extends "DR" | "P">(t: Part, s: S) =>
     ({
       [`Base${s}`]: t.base.toFixed(6),
       [`Impuesto${s}`]: t.code,
@@ -119,7 +135,7 @@ export function buildPaymentCfdi(input: Input): { cfdi: Cfdi; missing: string[] 
     Totales[`TotalTrasladosBase${name}`] = t.base.toFixed(2);
     if (t.rate) Totales[`TotalTrasladosImpuesto${name}`] = t.amount.toFixed(2);
   }
-  Totales.MontoTotalPagos = amount.toFixed(2);
+  Totales.MontoTotalPagos = total.toFixed(2);
 
   const taxed = transfers.length > 0 || withholdings.length > 0;
   const reference = input.reference.replace(/[|\s]+/g, " ").trim();
@@ -157,32 +173,33 @@ export function buildPaymentCfdi(input: Input): { cfdi: Cfdi; missing: string[] 
                 FormaDePagoP: input.paymentForm,
                 MonedaP: "MXN",
                 TipoCambioP: "1",
-                Monto: amount.toFixed(2),
+                Monto: total.toFixed(2),
                 ...(reference && { NumOperacion: reference.slice(0, 100) }),
-                DoctoRelacionado: [
-                  {
-                    IdDocumento: invoice.uuid,
-                    Serie: invoice.cfdi.Serie,
-                    Folio: invoice.cfdi.Folio,
+                DoctoRelacionado: documents.map((d) => {
+                  const taxed = d.transfers.length > 0 || d.withholdings.length > 0;
+                  return {
+                    IdDocumento: d.invoice.uuid,
+                    Serie: d.invoice.cfdi.Serie,
+                    Folio: d.invoice.cfdi.Folio,
                     MonedaDR: "MXN",
                     EquivalenciaDR: "1",
-                    NumParcialidad: String(input.installment),
-                    ImpSaldoAnt: previousBalance.toFixed(2),
-                    ImpPagado: amount.toFixed(2),
-                    ImpSaldoInsoluto: previousBalance.minus(amount).toFixed(2),
+                    NumParcialidad: String(d.installment),
+                    ImpSaldoAnt: d.previousBalance.toFixed(2),
+                    ImpPagado: d.amount.toFixed(2),
+                    ImpSaldoInsoluto: d.previousBalance.minus(d.amount).toFixed(2),
                     ObjetoImpDR: taxed ? "02" : "01",
                     ...(taxed && {
                       ImpuestosDR: {
-                        ...(withholdings.length && {
-                          RetencionesDR: withholdings.map((t) => row(t, "DR")),
+                        ...(d.withholdings.length && {
+                          RetencionesDR: d.withholdings.map((t) => row(t, "DR")),
                         }),
-                        ...(transfers.length && {
-                          TrasladosDR: transfers.map((t) => row(t, "DR")),
+                        ...(d.transfers.length && {
+                          TrasladosDR: d.transfers.map((t) => row(t, "DR")),
                         }),
                       },
                     }),
-                  },
-                ],
+                  };
+                }),
                 ...(taxed && {
                   ImpuestosP: {
                     ...(withheld.length && {
@@ -201,7 +218,7 @@ export function buildPaymentCfdi(input: Input): { cfdi: Cfdi; missing: string[] 
       ],
     },
   };
-  return { cfdi, missing };
+  return { cfdi, missing, total };
 }
 
 /** Impuestos incluidos en un cobro, para imprimirlos. */

@@ -44,7 +44,7 @@ model Sale {
   createdAt       DateTime            @default(now())
   updatedAt       DateTime            @updatedAt
   lines           SaleLine[]
-  payments        Payment[]
+  payments        PaymentLine[]
   returns         SaleReturn[]
   invoices        SaleInvoice[]
   globals         GlobalInvoiceSale[]
@@ -98,23 +98,41 @@ enum PaymentMethod {
   OTHER
 }
 
+/// Cobro de un cliente: cubre una o varias de sus ventas.
 model Payment {
-  id          String        @id @default(uuid())
-  companyId   String
-  saleId      String
-  sale        Sale          @relation(fields: [saleId, companyId], references: [id, companyId])
-  folio       String
-  date        DateTime      @db.Date
-  method      PaymentMethod
-  reference   String        @default("")
-  /// Negativo es reembolso.
-  amount      Decimal       @db.Decimal(18, 2)
-  cancelledAt DateTime?
-  createdAt   DateTime      @default(now())
-  invoices    SaleInvoice[]
+  id           String        @id @default(uuid())
+  companyId    String
+  company      Company       @relation(fields: [companyId], references: [id])
+  folio        String
+  customerId   String
+  customer     Contact       @relation(fields: [customerId, companyId], references: [id, companyId])
+  customerName String
+  date         DateTime      @db.Date
+  method       PaymentMethod
+  reference    String        @default("")
+  /// Suma de sus líneas. Negativo es reembolso.
+  amount       Decimal       @db.Decimal(18, 2)
+  cancelledAt  DateTime?
+  createdAt    DateTime      @default(now())
+  lines        PaymentLine[]
+  invoices     SaleInvoice[]
 
   @@unique([companyId, folio])
   @@unique([id, companyId])
+  @@index([companyId, date])
+  @@index([companyId, customerId])
+}
+
+model PaymentLine {
+  paymentId String
+  companyId String
+  payment   Payment @relation(fields: [paymentId, companyId], references: [id, companyId])
+  saleId    String
+  sale      Sale    @relation(fields: [saleId, companyId], references: [id, companyId])
+  /// Con el signo del cobro.
+  amount    Decimal @db.Decimal(18, 2)
+
+  @@id([paymentId, saleId])
   @@index([saleId])
 }
 

@@ -1,5 +1,6 @@
 import { pageContext } from "@/core/context";
 import { listParams } from "@/core/list";
+import { can } from "@/core/permissions";
 import { listSales, receivableSummary } from "@/modules/sales";
 import { DataTable } from "@/ui/data-table";
 import { Sheet } from "@/ui/sheet";
@@ -20,6 +21,9 @@ export default async function ReceivablePage({ searchParams }: PageProps<"/por-c
     <Sheet
       fill
       title="Por cobrar"
+      action={
+        can(ctx.permissions, "sale.collect") && { href: "/cobros/nuevo", label: "Nuevo cobro" }
+      }
       status={
         <dl className="flex flex-wrap gap-x-10 gap-y-2">
           {summary.map((s) => (

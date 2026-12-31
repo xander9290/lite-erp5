@@ -33,9 +33,12 @@ export const isLive = (i: { status: SaleInvoiceStatus }) =>
 export const isStamped = (i: { status: SaleInvoiceStatus }) =>
   i.status === "STAMPED" || i.status === "CANCELLING";
 
-/** Qué se timbra de una venta; con `replacesId`, para sustituir otro del mismo tipo. */
-export type Target = { saleId: string; replacesId: string | null } & (
-  { kind: "SALE" } | { kind: "PAYMENT"; paymentId: string } | { kind: "CREDIT"; returnId: string }
+/** Qué se timbra; con `replacesId`, para sustituir otro del mismo tipo. */
+export type Target = { replacesId: string | null } & (
+  | { kind: "SALE"; saleId: string }
+  /** Un cobro puede cubrir varias ventas. */
+  | { kind: "PAYMENT"; paymentId: string }
+  | { kind: "CREDIT"; saleId: string; returnId: string }
 );
 
 /** Los comprobantes de lo mismo, vigentes o no. */
@@ -53,7 +56,11 @@ export const saleInclude = {
   },
   invoices: true,
   globals: { include: { invoice: true } },
-  payments: { where: { cancelledAt: null }, orderBy: { createdAt: "asc" } },
+  payments: {
+    where: { payment: { cancelledAt: null } },
+    orderBy: { payment: { createdAt: "asc" } },
+    include: { payment: { include: { invoices: true } } },
+  },
   returns: {
     where: { cancelledAt: null },
     orderBy: { createdAt: "asc" },
@@ -93,6 +100,20 @@ export const mainInvoice = (sale: Pick<SaleData, "invoices">) =>
 export const globalInvoice = (sale: Pick<SaleData, "globals">) =>
   sale.globals.find((g) => g.invoice.status === "STAMPED");
 
+/** Lo que un complemento dice de una factura. */
+const documentOf = (complement: { payload: string }, uuid: string) =>
+  paymentOf(read(complement))?.DoctoRelacionado.find((d) => d.IdDocumento === uuid);
+
+/** El complemento vigente de una factura entre los de un cobro. */
+export const complementOf = <T extends SaleInvoice>(invoices: T[], uuid: string) =>
+  invoices.findLast((i) => isLive(i) && documentOf(i, uuid));
+
+/** La factura de la venta, si cada cobro necesita complemento. */
+export function creditInvoice(sale: Pick<SaleData, "invoices">) {
+  const invoice = mainInvoice(sale);
+  return invoice && read(invoice).MetodoPago === "PPD" ? invoice : undefined;
+}
+
 export type Draft = {
   cfdi: Cfdi;
   missing: string[];
@@ -108,6 +129,7 @@ export async function draft(
   target: Target,
   input: DraftInput,
 ): Promise<Draft> {
+  if (target.kind === "PAYMENT") return draftPayment(tx, companyId, target, input);
   const sale = await tx.sale.findFirstOrThrow({
     where: { id: target.saleId, companyId },
     include: saleInclude,
@@ -147,23 +169,22 @@ export async function draft(
       }),
     };
   }
-  return target.kind === "PAYMENT"
-    ? draftPayment(sale, target.paymentId, replaced, shared)
-    : draftCredit(sale, target.returnId, replaced, shared, await taxReader(tx, companyId));
+  return draftCredit(sale, target.returnId, replaced, shared, await taxReader(tx, companyId));
 }
 
 type Shared = Omit<DraftInput, "cfdiUse"> & { issuedAt: string; company: SaleData["company"] };
 
-/** Lo que cambió el saldo antes: el SAT pide que los comprobantes vayan en ese orden. */
-function unstampedBefore(sale: SaleData, createdAt: Date) {
-  const done = (key: "paymentId" | "returnId", id: string) =>
-    sale.invoices.some((i) => i[key] === id && isStamped(i));
+const stampedFor = (complements: SaleInvoice[], invoice: SaleInvoice) =>
+  complements.some((i) => isStamped(i) && documentOf(i, invoice.uuid!));
+
+/** Lo que cambió antes el saldo de `invoice`: el SAT pide los comprobantes en ese orden. */
+function unstampedBefore(sale: SaleData, invoice: SaleInvoice, createdAt: Date) {
   return [
     ...sale.payments
-      .filter((p) => p.amount.isPositive() && !done("paymentId", p.id))
-      .map((p) => ({ ...p, what: "el complemento de" })),
+      .filter((l) => l.amount.isPositive() && !stampedFor(l.payment.invoices, invoice))
+      .map(({ payment }) => ({ ...payment, what: "el complemento de" })),
     ...sale.returns
-      .filter((r) => !done("returnId", r.id))
+      .filter((r) => !sale.invoices.some((i) => i.returnId === r.id && isStamped(i)))
       .map((r) => ({ ...r, what: "la nota de crédito de" })),
   ]
     .filter((e) => e.createdAt < createdAt)
@@ -181,56 +202,87 @@ function checkRelated(invoice: SaleInvoice, cfdi: Cfdi) {
   ].filter((m) => m !== false);
 }
 
-function draftPayment(
-  sale: SaleData,
-  paymentId: string,
-  replaced: SaleInvoice | undefined,
-  shared: Shared,
-): Draft {
-  const payment = sale.payments.find((p) => p.id === paymentId);
-  if (!payment?.amount.isPositive()) throw new UserError("El cobro no existe o está anulado.");
-  const invoice = mainInvoice(sale);
-  if (!invoice || read(invoice).MetodoPago !== "PPD")
-    throw new UserError("El cobro no necesita complemento: su venta no tiene factura a crédito.");
+async function draftPayment(
+  tx: Tx,
+  companyId: string,
+  { paymentId, replacesId }: Extract<Target, { kind: "PAYMENT" }>,
+  { folio, paymentForm }: DraftInput,
+): Promise<Draft> {
+  const payment = await tx.payment.findFirst({
+    where: { id: paymentId, companyId, cancelledAt: null, amount: { gt: 0 } },
+    include: {
+      invoices: true,
+      lines: { include: { sale: { include: saleInclude } }, orderBy: { sale: { folio: "asc" } } },
+    },
+  });
+  if (!payment) throw new UserError("El cobro no existe o está anulado.");
+  const replaced = payment.invoices.find((i) => i.id === replacesId);
+  const onCredit = payment.lines.flatMap(({ sale, amount }) => {
+    const invoice = creditInvoice(sale);
+    return invoice ? { sale, amount, invoice } : [];
+  });
+  if (!onCredit.length)
+    throw new UserError("El cobro no necesita complemento: no cubre facturas a crédito.");
+  // Una venta que se facturó después de timbrar el complemento lleva el suyo aparte.
+  const lines = onCredit.filter(({ invoice }) =>
+    replaced ? documentOf(replaced, invoice.uuid!) : !complementOf(payment.invoices, invoice.uuid!),
+  );
+  if (!lines.length)
+    throw new UserError(
+      `Ya existe ${complementOf(payment.invoices, onCredit[0].invoice.uuid!)?.folio}.`,
+    );
 
-  const stamped = sale.invoices.filter(isStamped);
-  const paid = sale.payments.filter((p) => stamped.some((i) => i.paymentId === p.id));
-  const credited = sale.returns.filter((r) => stamped.some((i) => i.returnId === r.id));
-  const nodes = stamped.flatMap((i) => paymentOf(read(i))?.DoctoRelacionado[0] ?? []);
-  // Una sustitución repite la parcialidad y el saldo de la que reemplaza.
-  const old = replaced && paymentOf(read(replaced))?.DoctoRelacionado[0];
-  const previousBalance = old
-    ? new Decimal(old.ImpSaldoAnt)
-    : [...paid.map((p) => p.amount), ...credited.map((r) => r.total)].reduce(
-        (left, amount) => left.minus(amount),
-        invoice.total,
-      );
-  const installment = old
-    ? Number(old.NumParcialidad)
-    : Math.max(0, ...nodes.map((n) => Number(n.NumParcialidad))) + 1;
+  const documents = lines.map(({ sale, amount, invoice }) => {
+    // Una sustitución repite la parcialidad y el saldo de la que reemplaza.
+    const old = replaced && documentOf(replaced, invoice.uuid!);
+    const paid = sale.payments.filter((l) => stampedFor(l.payment.invoices, invoice));
+    const credited = sale.returns.filter((r) =>
+      sale.invoices.some((i) => i.returnId === r.id && isStamped(i)),
+    );
+    const numbers = paid.flatMap((l) =>
+      l.payment.invoices
+        .filter(isStamped)
+        .map((i) => Number(documentOf(i, invoice.uuid!)?.NumParcialidad ?? 0)),
+    );
+    return {
+      invoice: { uuid: invoice.uuid!, cfdi: read(invoice) },
+      amount,
+      installment: old ? Number(old.NumParcialidad) : Math.max(0, ...numbers) + 1,
+      previousBalance: old
+        ? new Decimal(old.ImpSaldoAnt)
+        : [...paid.map((l) => l.amount), ...credited.map((r) => r.total)].reduce(
+            (left, a) => left.minus(a),
+            invoice.total,
+          ),
+    };
+  });
+  const issuedAt = local(new Date());
   const day = dateText(payment.date);
   const recorded = local(payment.createdAt);
-  const { cfdi, missing } = buildPaymentCfdi({
-    ...shared,
+  const { cfdi, missing, total } = buildPaymentCfdi({
+    folio,
+    issuedAt,
+    paymentForm,
     // La hora solo se conoce si se registró el mismo día; si no, el SAT pide las 12.
     paidAt: recorded.startsWith(day) ? recorded : `${day}T12:00:00`,
     reference: payment.reference,
-    amount: payment.amount,
-    customer: customerOf(sale),
-    invoice: { uuid: invoice.uuid!, cfdi: read(invoice) },
-    installment,
-    previousBalance,
+    company: lines[0].sale.company,
+    customer: customerOf(lines[0].sale),
+    documents,
     replacedUuid: replaced?.uuid ?? undefined,
   });
-  if (day > shared.issuedAt.slice(0, 10)) missing.push("Una fecha de cobro que no sea futura");
-  const before = old ? [] : unstampedBefore(sale, payment.createdAt);
-  if (!before.length && previousBalance.lessThan(payment.amount))
-    missing.push(`Un cobro que no pase de lo que se debe de ${invoice.folio} ante el SAT`);
-  return {
-    cfdi,
-    total: payment.amount,
-    missing: [...checkRelated(invoice, cfdi), ...before, ...missing],
-  };
+  if (day > issuedAt.slice(0, 10)) missing.push("Una fecha de cobro que no sea futura");
+  const problems = lines.flatMap(({ sale, amount, invoice }, i) => {
+    const before = replaced ? [] : unstampedBefore(sale, invoice, payment.createdAt);
+    return [
+      ...checkRelated(invoice, cfdi),
+      ...before,
+      ...(!before.length && documents[i].previousBalance.lessThan(amount)
+        ? [`Un cobro que no pase de lo que se debe de ${invoice.folio} ante el SAT`]
+        : []),
+    ];
+  });
+  return { cfdi, total, missing: [...new Set([...problems, ...missing])] };
 }
 
 /** Regímenes cuyos clientes pueden usar G02; los demás reciben la nota sin efectos fiscales. */
@@ -293,7 +345,9 @@ function draftCredit(
       }),
   });
   const before =
-    replaced || read(invoice).MetodoPago !== "PPD" ? [] : unstampedBefore(sale, done.createdAt);
+    replaced || read(invoice).MetodoPago !== "PPD"
+      ? []
+      : unstampedBefore(sale, invoice, done.createdAt);
   return {
     cfdi,
     total: done.total,

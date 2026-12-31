@@ -85,21 +85,36 @@ async function store(tx: Tx, ctx: Ctx, { kind, rejected, data, log, build }: Sto
 const lockSales = (tx: Tx, ids: string[]) =>
   tx.$queryRaw`SELECT 1 FROM "Sale" WHERE "id" = ANY(${ids}) ORDER BY "id" FOR UPDATE`;
 
+/** Las ventas de un cobro. */
+const paidSales = async (tx: Tx, paymentId: string) =>
+  (await tx.paymentLine.findMany({ where: { paymentId } })).map((l) => l.saleId);
+
 async function prepare(tx: Tx, ctx: Ctx, target: Target, input: StampInput) {
   const { companyId } = ctx;
-  const { kind, saleId, replacesId } = target;
-  await lockSales(tx, [saleId]);
-  const sale = await tx.sale.findFirst({
-    where: { id: saleId, companyId },
+  const { kind, replacesId } = target;
+  const isPayment = kind === "PAYMENT";
+  const ids = isPayment ? await paidSales(tx, target.paymentId) : [target.saleId];
+  await lockSales(tx, ids);
+  const sales = await tx.sale.findMany({
+    where: { id: { in: ids }, companyId, status: "CONFIRMED" },
     include: { invoices: true, globals: { include: { invoice: true } } },
   });
-  if (sale?.status !== "CONFIRMED") throw new UserError("La venta no está confirmada.");
-  const same = sale.invoices.filter((i) => sameTarget(target, i));
+  const [sale] = sales;
+  if (!sale) throw new UserError("La venta no está confirmada.");
+  const issued = isPayment
+    ? await tx.saleInvoice.findMany({ where: { companyId, paymentId: target.paymentId } })
+    : sale.invoices;
+  const same = issued.filter((i) => sameTarget(target, i));
   const live = same.filter(isLive);
   const replaced = live.find((i) => i.id === replacesId);
   if (replacesId && replaced?.status !== "STAMPED")
     throw new UserError("Solo se sustituye un comprobante timbrado y vigente.");
-  const other = live.find((i) => i.id !== replacesId);
+  // Un cobro sí puede tener varios complementos, de facturas distintas: lo revisa `draft`.
+  const other = live.find(
+    (i) =>
+      i.id !== replacesId &&
+      (!isPayment || i.status === "PENDING" || (replacesId && i.replacesId === replacesId)),
+  );
   if (other)
     throw new UserError(
       other.status === "PENDING"
@@ -110,7 +125,7 @@ async function prepare(tx: Tx, ctx: Ctx, target: Target, input: StampInput) {
     const inGlobal = sale.globals.find((g) => isLive(g.invoice));
     if (inGlobal)
       throw new UserError(`La venta está en la factura global ${inGlobal.invoice.folio}.`);
-    if (replacesId) await checkDependents(tx, companyId, [saleId]);
+    if (replaced) await checkDependents(tx, companyId, ids, replaced.uuid!);
   }
   if ((kind !== "SALE" || !sale.balance.greaterThan(0)) && !input.paymentForm)
     throw new UserError("Elige la forma de pago.");
@@ -118,24 +133,27 @@ async function prepare(tx: Tx, ctx: Ctx, target: Target, input: StampInput) {
     kind,
     rejected: same.find((i) => i.status === "REJECTED" && i.replacesId === replacesId),
     data: {
-      saleId,
+      saleId: isPayment ? null : sale.id,
       replacesId,
-      paymentId: kind === "PAYMENT" ? target.paymentId : null,
+      paymentId: isPayment ? target.paymentId : null,
       returnId: kind === "CREDIT" ? target.returnId : null,
     },
-    log: { ...input, sale: sale.folio, customerId: sale.customerId },
+    log: { ...input, sales: sales.map((s) => s.folio), customerId: sale.customerId },
     build: (folio) => draft(tx, companyId, target, { ...input, folio }),
   });
 }
 
 /** Los complementos y notas dependen de su factura: van primero. */
-async function checkDependents(tx: Tx, companyId: string, saleIds: string[]) {
+async function checkDependents(tx: Tx, companyId: string, saleIds: string[], uuid: string) {
+  const ofSales = { saleId: { in: saleIds } };
   const dependent = await tx.saleInvoice.findFirst({
     where: {
       companyId,
-      saleId: { in: saleIds },
       kind: { in: ["PAYMENT", "CREDIT"] },
       status: { notIn: ["REJECTED", "CANCELLED"] },
+      // Un cobro puede cubrir la venta sin que su complemento mencione esta factura.
+      payload: { contains: uuid },
+      OR: [ofSales, { payment: { lines: { some: ofSales } } }],
     },
   });
   if (dependent) throw new UserError(`Cancela primero ${dependent.folio}, que depende de esta.`);
@@ -272,7 +290,9 @@ export async function cancelSaleInvoice(ctx: Ctx, id: string, input: CancelInput
     // Timbrar bloquea las mismas ventas: no puede aparecer una sustituta mientras tanto.
     const saleIds = found.saleId
       ? [found.saleId]
-      : (await tx.globalInvoiceSale.findMany({ where: { invoiceId: id } })).map((s) => s.saleId);
+      : found.paymentId
+        ? await paidSales(tx, found.paymentId)
+        : (await tx.globalInvoiceSale.findMany({ where: { invoiceId: id } })).map((s) => s.saleId);
     await lockSales(tx, saleIds);
     const { status, replaces, replacements } = await tx.saleInvoice.findUniqueOrThrow({
       where: { id },
@@ -282,7 +302,7 @@ export async function cancelSaleInvoice(ctx: Ctx, id: string, input: CancelInput
     if (replaces?.status === "CANCELLING")
       throw new UserError(`Espera a que el SAT cancele ${replaces.folio}, al que sustituye.`);
     if (found.kind === "SALE" || found.kind === "GLOBAL")
-      await checkDependents(tx, ctx.companyId, saleIds);
+      await checkDependents(tx, ctx.companyId, saleIds, found.uuid!);
     if (input.cancelReason === "04" && found.kind !== "GLOBAL")
       throw new UserError("El motivo 04 es solo para la factura global.");
     const replacement = replacements.find(isLive);

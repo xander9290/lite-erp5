@@ -6,7 +6,7 @@ import { can } from "@/core/permissions";
 import { searchContacts } from "@/modules/contacts";
 import { searchProducts } from "@/modules/products";
 import * as queries from "./queries";
-import { paymentSchema, returnSchema, saleSchema } from "./schemas";
+import { collectSchema, paymentSchema, returnSchema, saleSchema } from "./schemas";
 import * as service from "./service";
 
 const id = z.string().min(1);
@@ -31,6 +31,12 @@ export const addPayment = action(
   "sale.collect",
   z.object({ saleId: id, values: paymentSchema, refund: z.boolean() }),
   (ctx, { saleId, values, refund }) => service.addPayment(ctx, saleId, values, refund),
+);
+
+export const collectPayment = action(
+  "sale.collect",
+  z.object({ customerId: id, values: collectSchema }),
+  (ctx, { customerId, values }) => service.collectPayment(ctx, customerId, values),
 );
 
 export const cancelPayment = action("sale.collect", confirmable, (ctx, { id, confirmed }) =>

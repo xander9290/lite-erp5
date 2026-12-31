@@ -29,6 +29,7 @@ model Company {
   sales            Sale[]
   supplierInvoices SupplierInvoice[]
   supplierPayments SupplierPayment[]
+  payments         Payment[]
   saleInvoices     SaleInvoice[]
   paymentTerms     PaymentTerm[]
 }

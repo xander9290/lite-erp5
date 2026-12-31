@@ -11,7 +11,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import { cancelStock, postStock } from "@/modules/inventory";
 import { priceOptions } from "@/modules/price-lists";
 import { priceLines } from "./pricing";
-import type { PaymentInput, ReturnValues, SaleInput } from "./schemas";
+import type { CollectInput, PaymentInput, ReturnValues, SaleInput } from "./schemas";
 
 const LONG = { timeout: 30_000 };
 
@@ -318,7 +318,9 @@ export function cancelSale(ctx: Ctx, id: string, confirmed = false) {
     if (!can(ctx.permissions, isDraft ? "sale.write" : "sale.confirm"))
       throw new UserError("No tienes permiso.");
     const active = { where: { saleId: id, companyId, cancelledAt: null } };
-    if (await tx.payment.count(active)) throw new UserError("Anula primero sus cobros.");
+    const paid = { saleId: id, companyId, payment: { cancelledAt: null } };
+    if (await tx.paymentLine.count({ where: paid }))
+      throw new UserError("Anula primero sus cobros.");
     if (await tx.saleReturn.count(active)) throw new UserError("Anula primero sus devoluciones.");
     const invoice = await tx.saleInvoice.findFirst({
       where: { companyId, ...LIVE, OR: [{ saleId: id }, { sales: { some: { saleId: id } } }] },
@@ -354,12 +356,56 @@ const LIVE = {
 } satisfies Prisma.SaleInvoiceWhereInput;
 const mustCancel = (folio: string) => new UserError(`Cancela primero ${folio} ante el SAT.`);
 
+type Paid = { sale: { id: string; folio: string }; amount: Decimal }[];
+
+/** Guarda el cobro y baja el saldo de sus ventas, que ya deben estar bloqueadas. */
+async function savePayment(
+  tx: Tx,
+  ctx: Ctx,
+  { customerId, customerName }: { customerId: string; customerName: string },
+  { date, method, reference }: Pick<PaymentInput, "date" | "method" | "reference">,
+  lines: Paid,
+) {
+  const { companyId } = ctx;
+  const amount = lines.reduce((sum, l) => sum.plus(l.amount), new Decimal(0));
+  const payment = await tx.payment.create({
+    data: {
+      companyId,
+      customerId,
+      customerName,
+      date: new Date(date),
+      method,
+      reference,
+      amount,
+      folio: await documentFolio(tx, companyId, "payment", "COB-"),
+    },
+  });
+  await tx.paymentLine.createMany({
+    data: lines.map(({ sale, amount }) => ({
+      paymentId: payment.id,
+      companyId,
+      saleId: sale.id,
+      amount,
+    })),
+  });
+  for (const { sale, amount } of lines) await addToBalance(tx, sale.id, amount.negated());
+  await audit(tx, ctx, "create", "payment", payment.id, {
+    folio: payment.folio,
+    customerId,
+    date,
+    method,
+    reference,
+    amount: amount.toFixed(2),
+    sales: Object.fromEntries(lines.map((l) => [l.sale.folio, l.amount.toFixed(2)])),
+  });
+  return payment;
+}
+
 /** `refund` registra el reembolso de un saldo a favor. */
 export function addPayment(ctx: Ctx, saleId: string, input: PaymentInput, refund: boolean) {
-  const { companyId } = ctx;
   return db.$transaction(async (tx) => {
-    const { balance, folio: sale } = await lockConfirmed(tx, companyId, saleId);
-    const pending = refund ? balance.negated() : balance;
+    const sale = await lockConfirmed(tx, ctx.companyId, saleId);
+    const pending = refund ? sale.balance.negated() : sale.balance;
     if (pending.lessThanOrEqualTo(0))
       throw new UserError(refund ? "La venta no tiene saldo a favor." : "La venta ya está pagada.");
     if (pending.lessThan(input.amount))
@@ -367,43 +413,68 @@ export function addPayment(ctx: Ctx, saleId: string, input: PaymentInput, refund
         `El importe pasa del saldo ${refund ? "a favor" : "pendiente"}: ${formatMoney(pending)}.`,
       );
     const amount = refund ? new Decimal(input.amount).negated() : new Decimal(input.amount);
-    const payment = await tx.payment.create({
-      data: {
-        ...input,
-        amount,
-        date: new Date(input.date),
-        companyId,
-        saleId,
-        folio: await documentFolio(tx, companyId, "payment", "COB-"),
-      },
+    return savePayment(tx, ctx, sale, input, [{ sale, amount }]);
+  });
+}
+
+/** Siempre en el mismo orden, para que dos cobros simultáneos no se esperen uno al otro. */
+const lockSales = (tx: Tx, ids: string[]) =>
+  tx.$queryRaw`SELECT 1 FROM "Sale" WHERE "id" = ANY(${ids}) ORDER BY "id" FOR UPDATE`;
+
+/** Un cobro para varias ventas del cliente. */
+export function collectPayment(ctx: Ctx, customerId: string, input: CollectInput) {
+  const { companyId } = ctx;
+  const wanted = Object.entries(input.amounts).filter(([, a]) => Number(a) > 0);
+  return db.$transaction(async (tx) => {
+    const ids = wanted.map(([id]) => id);
+    await lockSales(tx, ids);
+    const sales = await tx.sale.findMany({
+      where: { id: { in: ids }, companyId, customerId, status: "CONFIRMED" },
     });
-    await addToBalance(tx, saleId, amount.negated());
-    await audit(tx, ctx, "create", "payment", payment.id, {
-      folio: payment.folio,
-      sale,
-      ...input,
-      amount: amount.toFixed(2),
+    const lines = wanted.map(([id, text]) => {
+      const sale = sales.find((s) => s.id === id);
+      if (!sale) throw new UserError("Una venta no es de este cliente o no está confirmada.");
+      if (sale.balance.lessThan(text))
+        throw new UserError(
+          `${sale.folio}: el importe pasa del saldo pendiente, ${formatMoney(Decimal.max(sale.balance, 0))}.`,
+        );
+      return { sale, amount: new Decimal(text) };
     });
-    return payment;
+    const total = lines.reduce((sum, l) => sum.plus(l.amount), new Decimal(0));
+    if (!total.equals(input.amount))
+      throw new UserError(
+        `Repartiste ${formatMoney(total)} y el cobro es de ${formatMoney(input.amount)}.`,
+      );
+    return savePayment(tx, ctx, lines[0].sale, input, lines);
   });
 }
 
 export function cancelPayment(ctx: Ctx, id: string, confirmed = false) {
   const { companyId } = ctx;
   return db.$transaction(async (tx) => {
-    const found = await tx.payment.findFirst({ where: { id, companyId } });
+    const found = await tx.payment.findFirst({
+      where: { id, companyId },
+      include: { lines: true },
+    });
     if (!found) throw new UserError("El cobro no existe.");
-    await lockConfirmed(tx, companyId, found.saleId);
-    // Se vuelve a leer con la venta bloqueada, por si otro lo anuló mientras tanto.
+    await lockSales(
+      tx,
+      found.lines.map((l) => l.saleId),
+    );
+    // Se vuelve a leer con las ventas bloqueadas, por si otro lo anuló mientras tanto.
     const { folio, amount, cancelledAt } = await tx.payment.findUniqueOrThrow({ where: { id } });
     if (cancelledAt) throw new UserError("Ya está anulado.");
     const invoice = await tx.saleInvoice.findFirst({
       where: { companyId, paymentId: id, ...LIVE },
     });
     if (invoice) throw mustCancel(invoice.folio);
-    if (!confirmed) throw new ConfirmError(`Se anulará ${folio} por ${formatMoney(amount.abs())}.`);
+    const { length } = found.lines;
+    if (!confirmed)
+      throw new ConfirmError(
+        `Se anulará ${folio} por ${formatMoney(amount.abs())}${length > 1 ? `, que cubre ${length} ventas` : ""}.`,
+      );
     await tx.payment.update({ where: { id }, data: { cancelledAt: new Date() } });
-    await addToBalance(tx, found.saleId, amount);
+    for (const l of found.lines) await addToBalance(tx, l.saleId, l.amount);
     await audit(tx, ctx, "update", "payment", id, { folio, status: "CANCELLED" });
   });
 }

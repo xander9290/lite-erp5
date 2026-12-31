@@ -16,6 +16,7 @@ import {
   getSaleInvoice,
   globalPreview,
   invoicePreview,
+  missingComplements,
   saleInvoices,
 } from "@/modules/invoicing/sale-queries";
 import {
@@ -28,7 +29,7 @@ import {
 } from "@/modules/invoicing/stamping";
 import { globalPeriod } from "@/modules/invoicing/drafts";
 import { taxSchema } from "@/modules/products/schemas";
-import { paymentSchema, saleSchema } from "@/modules/sales/schemas";
+import { collectSchema, paymentSchema, saleSchema } from "@/modules/sales/schemas";
 import * as sales from "@/modules/sales/service";
 import { newCompany } from "./helpers";
 
@@ -192,12 +193,8 @@ async function giveBack(saleId: string, quantity: string) {
     quantities: { [line.id]: quantity },
   });
 }
-const complement = (saleId: string, paymentId: string, replacesId: string | null = null) =>
-  stampSale(
-    a,
-    { kind: "PAYMENT", saleId, paymentId, replacesId },
-    { cfdiUse: "", paymentForm: "03" },
-  );
+const complement = (paymentId: string, replacesId: string | null = null) =>
+  stampSale(a, { kind: "PAYMENT", paymentId, replacesId }, { cfdiUse: "", paymentForm: "03" });
 const credit = (saleId: string, returnId: string, paymentForm = "15") =>
   stampSale(
     a,
@@ -523,17 +520,17 @@ test("no arma un comprobante que no cuadra con la venta", () => {
 test("cada cobro de una factura a crédito lleva su complemento, en orden", async () => {
   const saleId = await sell();
   const before = await collect(saleId, "100");
-  await expect(complement(saleId, before.id)).rejects.toThrow("no tiene factura a crédito");
+  await expect(complement(before.id)).rejects.toThrow("no cubre facturas a crédito");
   const { id: invoice } = await stamp(saleId);
   const next = await collect(saleId, "213.20");
-  await expect(complement(saleId, next.id)).rejects.toThrow(`Timbrar antes el complemento de`);
+  await expect(complement(next.id)).rejects.toThrow(`Timbrar antes el complemento de`);
   const docs = await saleInvoices(a, saleId);
   expect(docs.payment(next.id)).toMatchObject({
     invoice: undefined,
-    stampHref: expect.stringContaining("/complemento/"),
+    stampHref: `/cobros/${next.id}/complemento`,
   });
 
-  const { id: first } = await complement(saleId, before.id);
+  const { id: first } = await complement(before.id);
   expect(await read(first)).toMatchObject({ kind: "PAYMENT", status: "STAMPED" });
   expect(last()).toMatchObject({
     TipoDeComprobante: "P",
@@ -559,7 +556,7 @@ test("cada cobro de una factura a crédito lleva su complemento, en orden", asyn
       },
     ],
   });
-  const { id: second } = await complement(saleId, next.id);
+  const { id: second } = await complement(next.id);
   expect(paymentOf(last())!.DoctoRelacionado[0]).toMatchObject({
     NumParcialidad: "2",
     ImpSaldoAnt: "213.20",
@@ -570,13 +567,13 @@ test("cada cobro de una factura a crédito lleva su complemento, en orden", asyn
     TotalTrasladosImpuestoIVA16: "29.41",
     MontoTotalPagos: "213.20",
   });
-  await expect(complement(saleId, next.id)).rejects.toThrow("Ya existe");
+  await expect(complement(next.id)).rejects.toThrow("Ya existe");
   await expect(sales.cancelPayment(a, next.id, true)).rejects.toThrow("Cancela primero");
   await expect(cancelSaleInvoice(a, invoice, reason("02"))).rejects.toThrow("depende de esta");
   await expect(stamp(saleId, invoice)).rejects.toThrow("depende de esta");
 
   // Uno con errores se sustituye con la misma parcialidad y el mismo saldo.
-  const { id: fixed } = await complement(saleId, before.id, first);
+  const { id: fixed } = await complement(before.id, first);
   expect(last().CfdiRelacionados).toEqual([
     { TipoRelacion: "04", CfdiRelacionado: [{ UUID: uuidOf(2) }] },
   ]);
@@ -593,21 +590,77 @@ test("cada cobro de una factura a crédito lleva su complemento, en orden", asyn
   expect((await read(fixed)).status).toBe("STAMPED");
 });
 
+test("un cobro de varias facturas lleva un solo complemento", async () => {
+  const [one, two, plain] = [await sell(), await sell(), await sell()];
+  await stamp(one);
+  await stamp(two);
+  const paid = await sales.collectPayment(
+    a,
+    customer,
+    collectSchema.parse({
+      amount: "513.20",
+      date: "2026-12-29",
+      method: "TRANSFER",
+      reference: "",
+      amounts: { [one]: "313.20", [two]: "100", [plain]: "100" },
+    }),
+  );
+  expect((await missingComplements(a)).has(paid.id)).toBe(true);
+  const { id } = await complement(paid.id);
+  expect(await read(id)).toMatchObject({ status: "STAMPED", saleId: null, paymentId: paid.id });
+  const node = paymentOf(last())!;
+  // La venta sin factura no entra.
+  expect(node).toMatchObject({
+    Monto: "413.20",
+    DoctoRelacionado: [
+      { IdDocumento: uuidOf(1), ImpSaldoAnt: "313.20", ImpPagado: "313.20", NumParcialidad: "1" },
+      { IdDocumento: uuidOf(2), ImpSaldoAnt: "313.20", ImpSaldoInsoluto: "213.20" },
+    ],
+  });
+  const [total] = node.ImpuestosP!.TrasladosP!;
+  const parts = node.DoctoRelacionado.map((d) => d.ImpuestosDR!.TrasladosDR![0]);
+  expect(total.BaseP).toBe(parts.reduce((sum, t) => sum.plus(t.BaseDR), new Decimal(0)).toFixed(6));
+  expect(last().Complemento!.Any[0]["Pago20:Pagos"].Totales.MontoTotalPagos).toBe("413.20");
+  expect((await missingComplements(a)).has(paid.id)).toBe(false);
+  await expect(complement(paid.id)).rejects.toThrow("Ya existe");
+  await expect(sales.cancelPayment(a, paid.id, true)).rejects.toThrow("Cancela primero");
+  for (const saleId of [one, two]) {
+    const [main] = await db.saleInvoice.findMany({ where: { saleId } });
+    await expect(cancelSaleInvoice(a, main.id, reason("02"))).rejects.toThrow("depende de esta");
+    expect((await saleInvoices(a, saleId)).payment(paid.id).invoice).toBeDefined();
+  }
+
+  // Facturada después, la tercera lleva el suyo aparte.
+  const { id: late } = await stamp(plain);
+  expect((await missingComplements(a)).has(paid.id)).toBe(true);
+  await complement(paid.id);
+  expect(paymentOf(last())).toMatchObject({
+    Monto: "100.00",
+    DoctoRelacionado: [{ ImpSaldoAnt: "313.20", ImpSaldoInsoluto: "213.20" }],
+  });
+  await expect(cancelSaleInvoice(a, late, reason("02"))).rejects.toThrow("depende de esta");
+
+  // Sustituir el primero repite sus dos facturas.
+  await complement(paid.id, id);
+  expect(paymentOf(last())!.DoctoRelacionado.map((d) => d.NumParcialidad)).toEqual(["1", "1"]);
+  await expect(complement(paid.id, id)).rejects.toThrow("Ya existe");
+});
+
 test("un cobro de otro día va a las 12 y uno futuro no se timbra", async () => {
   const saleId = await sell();
   await stamp(saleId);
   const old = await collect(saleId, "10", "CASH", "2026-12-01");
-  await complement(saleId, old.id);
+  await complement(old.id);
   expect(paymentOf(last())!.FechaPago).toBe("2026-12-01T12:00:00");
   const future = await collect(saleId, "10", "CASH", "2100-01-01");
-  await expect(complement(saleId, future.id)).rejects.toThrow("no sea futura");
+  await expect(complement(future.id)).rejects.toThrow("no sea futura");
 });
 
 test("una venta de contado no lleva complemento", async () => {
   const saleId = await sell({ paid: true });
   await stamp(saleId, null, { ...FORM, paymentForm: "04" });
-  const { id } = await db.payment.findFirstOrThrow({ where: { saleId } });
-  await expect(complement(saleId, id)).rejects.toThrow("no necesita complemento");
+  const { id } = await db.payment.findFirstOrThrow({ where: { lines: { some: { saleId } } } });
+  await expect(complement(id)).rejects.toThrow("no necesita complemento");
   expect((await saleInvoices(a, saleId)).payment(id).stampHref).toBeUndefined();
 });
 
@@ -620,7 +673,7 @@ test("una devolución de una venta facturada lleva nota de crédito", async () =
   ).toMatchObject({ missing: [], values: { paymentForm: "15" } });
   const paid = await collect(saleId, "50");
   // La devolución fue antes: el saldo del complemento la descuenta.
-  await expect(complement(saleId, paid.id)).rejects.toThrow("Timbrar antes la nota de crédito");
+  await expect(complement(paid.id)).rejects.toThrow("Timbrar antes la nota de crédito");
   const { id } = await credit(saleId, back.id);
   expect(last()).toMatchObject({
     TipoDeComprobante: "E",
@@ -632,7 +685,7 @@ test("una devolución de una venta facturada lleva nota de crédito", async () =
     Conceptos: [{ Cantidad: "1", ValorUnitario: "90", Importe: "90.00" }],
     Impuestos: { TotalImpuestosTrasladados: "14.40" },
   });
-  await complement(saleId, paid.id);
+  await complement(paid.id);
   expect(paymentOf(last())!.DoctoRelacionado[0]).toMatchObject({
     NumParcialidad: "1",
     ImpSaldoAnt: "208.80",
