@@ -3,13 +3,15 @@ import { CFDI_USES, TAX_REGIMES } from "@/core/sat";
 import {
   customValues,
   decimal,
+  oneOf,
   optionalEmail,
+  optionalPhone,
+  optionalRfc,
   optionalText,
   requiredText,
   satKey,
 } from "@/core/fields";
 
-const oneOf = (keys: object) => new RegExp(`^(${Object.keys(keys).join("|")})$`);
 const lineId = z.string().optional();
 
 export const ADDRESS_KINDS = {
@@ -50,27 +52,20 @@ const personSchema = z.object({
   id: lineId,
   name: requiredText("Escribe un nombre"),
   jobTitle: optionalText(),
-  phone: optionalText(30),
+  phone: optionalPhone,
   email: optionalEmail,
 });
 
 /** Nacional y extranjero: los únicos RFC que se pueden repetir. */
 export const GENERIC_TAX_IDS = ["XAXX010101000", "XEXX010101000"];
 
-const RFC = /^[A-ZÑ&]{3,4}\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])[A-Z\d]{3}$/;
-
 export const contactSchema = z
   .object({
     name: requiredText("Escribe un nombre"),
     legalName: optionalText(250),
-    taxId: z
-      .string()
-      .trim()
-      .toUpperCase()
-      .refine((v) => !v || RFC.test(v), "El RFC no tiene un formato válido")
-      .transform((v) => v || null),
+    taxId: optionalRfc,
     email: optionalEmail,
-    phone: optionalText(30),
+    phone: optionalPhone,
     isCustomer: z.boolean(),
     isSupplier: z.boolean(),
     salespersonId: z.string().transform((v) => v || null),

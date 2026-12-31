@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { parsePhone } from "./phone";
 
 export const requiredText = (message: string, max = 120) =>
   z.string().trim().min(1, message).max(max);
@@ -14,6 +15,27 @@ export const optionalText = (max = 120) =>
 export const optionalEmail = z
   .union([z.literal(""), z.email("Correo no válido")], "Correo no válido")
   .transform((v) => v.toLowerCase() || null);
+
+/** Teléfono opcional, guardado como "+523312345678"; vacío, como null. */
+export const optionalPhone = z.string().transform((text, ctx) => {
+  const phone = parsePhone(text);
+  if ("value" in phone) return phone.value || null;
+  ctx.addIssue({ code: "custom", message: phone.error });
+  return z.NEVER;
+});
+
+const RFC = /^[A-ZÑ&]{3,4}\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])[A-Z\d]{3}$/;
+
+/** RFC opcional: vacío se guarda como null. */
+export const optionalRfc = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .refine((v) => !v || RFC.test(v), "El RFC no tiene un formato válido")
+  .transform((v) => v || null);
+
+/** Patrón para `satKey` con las claves de un catálogo. */
+export const oneOf = (keys: object) => new RegExp(`^(${Object.keys(keys).join("|")})$`);
 
 /** Clave de un catálogo del SAT; vacía se guarda como null. */
 export const satKey = (pattern: RegExp, message: string) =>

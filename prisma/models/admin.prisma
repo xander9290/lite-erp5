@@ -33,6 +33,9 @@ model Company {
   saleInvoices     SaleInvoice[]
   paymentTerms     PaymentTerm[]
   shippingMethods  ShippingMethod[]
+  vehicles         Vehicle[]
+  drivers          Driver[]
+  vehicleServices  VehicleService[]
 }
 
 model Role {
@@ -67,6 +70,7 @@ model Membership {
   attendedSales Sale[]     @relation("attendedBy")
   purchases     Purchase[]
   receipts      Receipt[]
+  driver        Driver?
 
   @@unique([userId, companyId])
   @@unique([id, companyId])

@@ -97,9 +97,9 @@ test("sin permiso de crédito, el crédito no cambia", async () => {
   await saveContact(
     limited,
     contact.id,
-    input({ phone: "555", creditLimit: "9", paymentTermId: "" }),
+    input({ phone: "33 1234 5678", creditLimit: "9", paymentTermId: "" }),
   );
-  expect(await getContact(a, contact.id)).toMatchObject({ phone: "555", ...credit });
+  expect(await getContact(a, contact.id)).toMatchObject({ phone: "+523312345678", ...credit });
   const created = await saveContact(limited, null, input({ name: "Nueva", ...credit }));
   expect(await getContact(a, created.id)).toMatchObject({ creditLimit: "0.00", paymentTermId: "" });
 });

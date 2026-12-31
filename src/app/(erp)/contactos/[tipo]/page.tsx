@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { pageContext } from "@/core/context";
 import { listParams } from "@/core/list";
 import { can } from "@/core/permissions";
+import { formatPhone } from "@/core/phone";
 import { CONTACT_LISTS, isContactList, listContacts } from "@/modules/contacts";
 import { DataTable } from "@/ui/data-table";
 import { Sheet } from "@/ui/sheet";
@@ -46,7 +47,7 @@ export default async function ContactsPage(props: PageProps<"/contactos/[tipo]">
             render: (c) =>
               [c.isCustomer && "Cliente", c.isSupplier && "Proveedor"].filter(Boolean).join(" y "),
           },
-          { label: "Teléfono", render: (c) => c.phone },
+          { label: "Teléfono", render: (c) => formatPhone(c.phone ?? "") },
           { label: "Correo", sort: "correo", render: (c) => c.email },
         ]}
         rowHref={(c) => `${path}/${c.id}`}

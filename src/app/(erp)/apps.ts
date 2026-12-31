@@ -5,6 +5,7 @@ import {
   Truck,
   Settings,
   Users,
+  Van,
   Warehouse,
   type LucideIcon,
 } from "lucide-react";
@@ -140,6 +141,15 @@ const APPS: { name: string; icon: LucideIcon; items: (MenuItem & { permission: P
         { href: "/existencias", label: "Existencias", permission: "stock.read" },
         { href: "/movimientos", label: "Movimientos", permission: "stock.read" },
         { href: "/almacenes", label: "Almacenes", permission: "warehouse.read" },
+      ],
+    },
+    {
+      name: "Flota",
+      icon: Van,
+      items: [
+        { href: "/vehiculos", label: "Vehículos", permission: "fleet.read" },
+        { href: "/choferes", label: "Choferes", permission: "fleet.read" },
+        { href: "/servicios", label: "Servicios", permission: "fleet.read" },
       ],
     },
     {

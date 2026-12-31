@@ -69,7 +69,7 @@ export function ContactForm({
         { name: "legalName", label: "Razón social" },
         { name: "taxId", label: "RFC" },
         { name: "email", label: "Correo", type: "email" },
-        { name: "phone", label: "Teléfono" },
+        { name: "phone", label: "Teléfono", type: "phone" },
         {
           name: "salespersonId",
           label: "Vendedor",
@@ -176,7 +176,7 @@ export function ContactForm({
           columns: [
             { name: "name", label: "Nombre" },
             { name: "jobTitle", label: "Puesto" },
-            { name: "phone", label: "Teléfono" },
+            { name: "phone", label: "Teléfono", type: "phone", width: "min-w-40" },
             { name: "email", label: "Correo", type: "email" },
           ],
         },

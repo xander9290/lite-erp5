@@ -5,6 +5,7 @@ import { focusSubmit } from "./focus";
 import type { Option } from "./form";
 import { DateField } from "./date-field";
 import { isNumberKind, NumberField, type NumberKind } from "./number-field";
+import { PhoneField } from "./phone-field";
 import { SearchField } from "./search-field";
 import {
   get,
@@ -19,7 +20,7 @@ import {
 export type LineColumn<T extends FieldValues> = {
   name: string;
   label: string;
-  type?: "text" | "email" | "date" | "checkbox" | NumberKind;
+  type?: "text" | "email" | "date" | "phone" | "checkbox" | NumberKind;
   /** Decimales que admite un número, si no son los de su tipo. */
   places?: number | ((row: number, form: UseFormReturn<T>) => number);
   /** Lo convierte en un menú con estas opciones. */
@@ -157,6 +158,13 @@ export function LinesField<T extends FieldValues>({
                           </select>
                         ) : c.type === "date" ? (
                           <DateField
+                            form={form}
+                            name={path}
+                            accessibleLabel={`${c.label}, fila ${i + 1}`}
+                            invalid={!!error}
+                          />
+                        ) : c.type === "phone" ? (
+                          <PhoneField
                             form={form}
                             name={path}
                             accessibleLabel={`${c.label}, fila ${i + 1}`}

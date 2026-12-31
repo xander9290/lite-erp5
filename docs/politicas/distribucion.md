@@ -13,7 +13,7 @@ Aprobado el 2026-12-31. Programada la primera etapa.
 
 ## Por definir
 2. **Paquetería:** tipo fletera, con número de guía y rastreo.
-3. **Flota:** vehículos y choferes, con lo que pide la Carta Porte.
+3. **Flota:** programada; ver `flota.md`.
 4. **Distribución:** trazabilidad del pedido (confirmado, surtido, facturado, entregado), viajes y bitácora de choferes (quién lleva qué, hora de salida, hora de cada entrega).
 5. **Carta Porte**, con lo anterior.
 

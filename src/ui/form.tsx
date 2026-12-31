@@ -19,6 +19,7 @@ import { LinesField, type LineColumn } from "./lines-field";
 import { isNumberKind, NumberField, type NumberKind } from "./number-field";
 import { SheetActions, useInSheet } from "./sheet";
 import { focusNext, focusSubmit } from "./focus";
+import { PhoneField } from "./phone-field";
 import { SearchField } from "./search-field";
 import { LeaveWarning } from "./leave-warning";
 import { TagsField } from "./tags-field";
@@ -38,7 +39,7 @@ export type Field<T extends FieldValues> = {
   disabled?: boolean;
 } & (
   | { type?: "text" | "email" | "password" | "checkbox"; autoComplete?: string }
-  | { type: "date" }
+  | { type: "date" | "phone" }
   /** `tab` lo pone en su propia pestaña, junto a las líneas. */
   | { type: "textarea"; tab?: boolean }
   /** `places` cambia los decimales que admite el tipo. */
@@ -244,6 +245,16 @@ export function Form<T extends FieldValues>({
           invalid={!!message}
           describedBy={describe["aria-describedby"]}
           disabled={field.disabled}
+        />
+      ) : field.type === "phone" ? (
+        <PhoneField
+          form={form}
+          name={name}
+          id={fieldId}
+          invalid={!!message}
+          describedBy={describe["aria-describedby"]}
+          disabled={field.disabled}
+          className={inputClass}
         />
       ) : isNumberKind(field.type) ? (
         <NumberField

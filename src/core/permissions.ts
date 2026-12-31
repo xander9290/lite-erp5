@@ -14,6 +14,7 @@ export const MODULES = [
   },
   { key: "stock", label: "Inventario", actions: ["read", "write", "confirm"] },
   { key: "warehouse", label: "Almacenes", actions: ["read", "write"] },
+  { key: "fleet", label: "Flota", actions: ["read", "write"] },
   {
     key: "catalog",
     label: "Unidades, categorías, impuestos, plazos y envíos",

@@ -1,6 +1,7 @@
 import "server-only";
 import type { Ctx } from "@/core/context";
 import { db } from "@/core/db";
+import { phoneContains } from "@/core/phone";
 import type { Prisma } from "@/generated/prisma/client";
 import type { CustomValues } from "@/ui/custom-fields";
 import { contains, pageArgs, sortBy, type ListParams } from "@/core/list";
@@ -19,7 +20,7 @@ export async function listContacts({ companyId }: Ctx, params: ListParams) {
         { legalName: contains(q) },
         { taxId: contains(q) },
         { email: contains(q) },
-        { phone: contains(q) },
+        ...phoneContains(q),
       ],
     }),
   };

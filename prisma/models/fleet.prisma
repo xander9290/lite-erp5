@@ -1,0 +1,90 @@
+model Vehicle {
+  id              String           @id @default(uuid())
+  companyId       String
+  company         Company          @relation(fields: [companyId], references: [id])
+  /// Nombre o número económico.
+  name            String
+  /// Sin guiones ni espacios.
+  plates          String
+  brand           String?
+  model           String?
+  year            Int?
+  maxLoadKg       Int?
+  /// Kilometraje actual.
+  odometer        Int?
+  driverId        String?
+  driver          Driver?          @relation(fields: [driverId, companyId], references: [id, companyId], onDelete: Restrict)
+  /// Para Carta Porte. Claves del SAT.
+  satConfig       String?
+  grossTons       Decimal?         @db.Decimal(8, 2)
+  permitType      String?
+  permitNumber    String?
+  insurer         String?
+  policyNumber    String?
+  policyExpiresAt DateTime?        @db.Date
+  active          Boolean          @default(true)
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  services        VehicleService[]
+
+  @@unique([companyId, plates])
+  @@unique([id, companyId])
+}
+
+model Driver {
+  id               String      @id @default(uuid())
+  companyId        String
+  company          Company     @relation(fields: [companyId], references: [id])
+  name             String
+  phone            String?
+  taxId            String?
+  licenseNumber    String?
+  licenseType      String?
+  licenseExpiresAt DateTime?   @db.Date
+  /// Solo si usa el sistema.
+  membershipId     String?
+  membership       Membership? @relation(fields: [membershipId, companyId], references: [id, companyId], onDelete: Restrict)
+  active           Boolean     @default(true)
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
+  vehicles         Vehicle[]
+
+  @@unique([membershipId, companyId])
+  @@unique([id, companyId])
+  @@index([companyId, name])
+}
+
+enum VehicleServiceType {
+  PREVENTIVE
+  CORRECTIVE
+  TIRES
+  INSPECTION
+  OTHER
+}
+
+model VehicleService {
+  id           String             @id @default(uuid())
+  companyId    String
+  company      Company            @relation(fields: [companyId], references: [id])
+  vehicleId    String
+  vehicle      Vehicle            @relation(fields: [vehicleId, companyId], references: [id, companyId], onDelete: Restrict)
+  date         DateTime           @db.Date
+  type         VehicleServiceType
+  description  String
+  odometer     Int?
+  /// Taller.
+  supplierId   String?
+  supplier     Contact?           @relation(fields: [supplierId, companyId], references: [id, companyId], onDelete: Restrict)
+  /// Factura o nota del taller.
+  reference    String?
+  /// Informativo: la deuda nace en la factura de proveedor.
+  cost         Decimal?           @db.Decimal(18, 2)
+  nextDate     DateTime?          @db.Date
+  nextOdometer Int?
+  cancelled    Boolean            @default(false)
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+
+  @@index([companyId, date])
+  @@index([vehicleId, type, date])
+}

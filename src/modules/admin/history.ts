@@ -1,4 +1,6 @@
 import { showDate } from "@/core/dates";
+import { SERVICE_TYPES } from "@/core/fleet";
+import { formatPhone } from "@/core/phone";
 import { SHIPPING_TYPES } from "@/core/shipping";
 
 type Data = Record<string, unknown>;
@@ -13,12 +15,15 @@ const LABELS: Record<string, string> = {
   amount: "Importe",
   attendedById: "Atendió",
   barcode: "Código de barras",
+  brand: "Marca",
   buyerId: "Comprador",
+  cancelled: "Anulado",
   categoryId: "Categoría",
   cancelNote: "Explicación",
   cancelReason: "Motivo del SAT",
   cfdiUse: "Uso de CFDI",
   code: "Código",
+  cost: "Costo",
   creditDays: "Días de crédito",
   creditLimit: "Límite de crédito",
   customerId: "Cliente",
@@ -27,10 +32,14 @@ const LABELS: Record<string, string> = {
   dateTo: "Hasta",
   days: "Días",
   deliverTo: "Entregar en",
+  description: "Descripción",
   differenceReason: "Motivo de la diferencia",
   discount: "Descuento general",
+  driverId: "Chofer habitual",
   email: "Correo",
   fiscalZip: "Código postal fiscal",
+  grossTons: "Peso bruto",
+  insurer: "Aseguradora",
   isCustomer: "Es cliente",
   isDefault: "Agregar a los productos nuevos",
   isPurchased: "Se compra",
@@ -39,16 +48,30 @@ const LABELS: Record<string, string> = {
   kind: "Tipo",
   label: "Nombre",
   legalName: "Razón social",
+  licenseExpiresAt: "Vence la licencia",
+  licenseNumber: "Número de licencia",
+  licenseType: "Tipo de licencia",
   lines: "Líneas",
+  maxLoadKg: "Capacidad de carga",
+  membershipId: "Usuario",
+  model: "Modelo",
   name: "Nombre",
+  nextDate: "Próximo servicio",
+  nextOdometer: "Próximo kilometraje",
   notes: "Notas",
+  odometer: "Kilometraje",
   options: "Opciones",
   parentId: "Dentro de",
   paymentForm: "Forma de pago",
   paymentTermId: "Plazo de pago",
   people: "Personas de contacto",
   permissions: "Permisos",
+  permitNumber: "Número de permiso",
+  permitType: "Permiso SICT",
   phone: "Teléfono",
+  plates: "Placas",
+  policyExpiresAt: "Vence la póliza",
+  policyNumber: "Número de póliza",
   position: "Posición",
   price: "Precio",
   priceListId: "Lista de precios",
@@ -60,6 +83,7 @@ const LABELS: Record<string, string> = {
   roleId: "Rol",
   salespersonId: "Vendedor",
   satCode: "Clave SAT",
+  satConfig: "Configuración del SAT",
   satTax: "Impuesto del SAT",
   shippingMethodId: "Distribución",
   sku: "SKU",
@@ -76,7 +100,9 @@ const LABELS: Record<string, string> = {
   unitId: "Unidad",
   uuid: "Folio fiscal",
   units: "Otras unidades",
+  vehicleId: "Vehículo",
   warehouseId: "Almacén",
+  year: "Año",
 };
 const VALUES: Record<string, string> = {
   GOOD: "Bien",
@@ -87,6 +113,7 @@ const VALUES: Record<string, string> = {
   TRANSFER: "Traslado",
   WITHHOLDING: "Retención",
   IVA_EXEMPT: "IVA exento",
+  ...SERVICE_TYPES,
   ...Object.fromEntries(Object.entries(SHIPPING_TYPES).map(([type, { label }]) => [type, label])),
 };
 
@@ -118,6 +145,7 @@ export function history(entries: HistoryEntry[], names: Record<string, string> =
     if (typeof v === "boolean") return v ? "Sí" : "No";
     if (isEmpty(v)) return "vacío";
     const text = String(v);
+    if (/^\+\d{8,15}$/.test(text)) return formatPhone(text);
     return names[text] ?? VALUES[text] ?? showDate(text);
   };
   return entries.map(({ action, data: raw }) => {

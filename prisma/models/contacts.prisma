@@ -39,6 +39,7 @@ model Contact {
   supplierInvoices SupplierInvoice[]
   supplierPayments SupplierPayment[]
   payments         Payment[]
+  vehicleServices  VehicleService[]
 
   @@unique([id, companyId])
   @@index([companyId, name])

@@ -7,6 +7,7 @@ Aprobado el 2026-12-29. Programado, salvo lo que aplica en ventas.
 - **Nombre repetido:** se permite, con aviso.
 - **Listas:** clientes y proveedores se ven por separado; quien es ambos aparece en las dos.
 - **Direcciones:** varias por contacto; una es la principal. Cada una es fiscal, de entrega o ambas, y solo una puede ser fiscal.
+- **Teléfonos:** se guardan limpios y se muestran como `+52 33 1234 5678`. Sin clave de país son de México, con 10 dígitos. Se comprueba que existan la lada y la clave de país, no que el número esté en servicio. No admiten extensión.
 - **Personas de contacto:** varias, con nombre, puesto, teléfono y correo.
 - **Baja:** se archiva, nunca se borra. Archivado no aparece en documentos nuevos, pero sí en los anteriores.
 - **Vendedor asignado:** opcional. Todos los que pueden ver contactos ven todos.

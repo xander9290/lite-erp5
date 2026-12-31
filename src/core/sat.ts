@@ -74,6 +74,38 @@ export const CANCEL_REASONS: Record<string, string> = {
   "04": "Una venta de la factura global se facturará a su cliente",
 };
 
+/** Configuraciones de vehículo de la Carta Porte que no llevan remolque. */
+export const VEHICLE_CONFIGS = {
+  VL: "Ligero de carga: 2 llantas adelante y 2 atrás",
+  C2: "Camión de 2 ejes: 6 llantas",
+  C3: "Camión de 3 ejes: 8 o 10 llantas",
+};
+
+/** Permisos SICT de la Carta Porte para autotransporte. */
+export const TRANSPORT_PERMITS = {
+  TPAF01: "Autotransporte federal de carga general",
+  TPAF02: "Transporte privado de carga",
+  TPAF03: "Carga especializada de materiales y residuos peligrosos",
+  TPAF04: "Automóviles sin rodar en vehículo tipo góndola",
+  TPAF05: "Carga de gran peso o volumen, hasta 90 toneladas",
+  TPAF06: "Carga de gran peso o volumen, más de 90 toneladas",
+  TPAF07: "Transporte privado de materiales y residuos peligrosos",
+  TPAF08: "Internacional de carga de largo recorrido",
+  TPAF09: "Internacional de materiales y residuos peligrosos de largo recorrido",
+  TPAF10: "Carga general en la franja fronteriza con Estados Unidos",
+  TPAF11: "Carga especializada en la franja fronteriza con Estados Unidos",
+  TPAF12: "Servicio auxiliar de arrastre",
+  TPAF13: "Arrastre y salvamento, y depósito de vehículos",
+  TPAF14: "Paquetería y mensajería",
+  TPAF15: "Tránsito de grúas industriales de hasta 90 toneladas",
+  TPAF16: "Empresas arrendadoras, servicio público federal",
+  TPAF17: "Empresas trasladistas de vehículos nuevos",
+  TPAF18: "Fabricantes o distribuidoras de vehículos nuevos",
+  TPAF19: "Tractocamión doblemente articulado",
+  TPAF20: "Fondos y valores",
+  TPXX00: "Permiso no contemplado en el catálogo",
+};
+
 /** Periodos de la factura global. */
 export const PERIODICITIES = { "01": "Diaria", "02": "Semanal", "04": "Mensual" } as const;
 export type Periodicity = keyof typeof PERIODICITIES;
@@ -88,3 +120,5 @@ export const SAT_TAXES = {
 export const regimeOptions = options(TAX_REGIMES);
 export const cfdiUseOptions = options(CFDI_USES);
 export const paymentFormOptions = options(PAYMENT_FORMS);
+export const vehicleConfigOptions = options(VEHICLE_CONFIGS);
+export const transportPermitOptions = options(TRANSPORT_PERMITS);
