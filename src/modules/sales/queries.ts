@@ -7,11 +7,58 @@ import type { Prisma } from "@/generated/prisma/client";
 import { contains, inDates, pageArgs, sortBy, type ListParams } from "@/core/list";
 import { decimalText, Decimal, formatMoney } from "@/core/money";
 import { can } from "@/core/permissions";
+import { CFDI_USES } from "@/core/sat";
+import { GENERIC_TAX_IDS } from "@/modules/contacts";
 import { availableStock } from "@/modules/inventory";
 import { priceOptions } from "@/modules/price-lists";
 import { PAYMENT_METHODS } from "@/core/payment-methods";
 import { type SaleValues } from "./schemas";
-import { customerBalance } from "./service";
+import { customerBalance, getsInvoice, LIVE } from "./service";
+
+/** El público va en la factura global; los extranjeros todavía no se facturan. */
+const [PUBLIC, FOREIGN] = GENERIC_TAX_IDS;
+
+const billing = {
+  customer: { select: { taxId: true } },
+  invoices: { where: { kind: "SALE" }, orderBy: { createdAt: "asc" } },
+  globals: { where: { invoice: LIVE }, include: { invoice: true } },
+} satisfies Prisma.SaleInclude;
+
+/** En qué va la factura de una venta. */
+function invoiceState(
+  sale: Prisma.SaleGetPayload<{ include: typeof billing }>,
+  fullyReturned: boolean,
+) {
+  if (sale.status !== "CONFIRMED") return null;
+  const last = sale.invoices.at(-1);
+  const found =
+    sale.invoices.find((i) => i.status === "STAMPED") ??
+    sale.invoices.find((i) => i.status === "CANCELLING" || i.status === "PENDING") ??
+    sale.globals[0]?.invoice;
+  if (found) {
+    const { folio, status } = found;
+    if (status === "PENDING") return { label: `${folio}: sin respuesta`, alert: true };
+    return {
+      label: status === "CANCELLING" ? `${folio}: cancelación en proceso` : folio,
+      alert: false,
+    };
+  }
+  if (fullyReturned) return null;
+  const { taxId } = sale.customer;
+  if (!taxId || taxId === PUBLIC) return { label: "Va en la global", alert: false };
+  if (taxId === FOREIGN) return null;
+  return { label: last?.status === "REJECTED" ? "Rechazada" : "Por facturar", alert: true };
+}
+
+/** Ventas devueltas por completo: ya no hay qué facturar. */
+async function fullyReturned(companyId: string) {
+  const rows = await db.$queryRaw<{ id: string }[]>`
+    SELECT s."id" FROM "Sale" s
+    JOIN "SaleReturn" r ON r."saleId" = s."id" AND r."cancelledAt" IS NULL
+    WHERE s."companyId" = ${companyId}
+    GROUP BY s."id" HAVING SUM(r."total") >= s."total"`;
+  return rows.map((r) => r.id);
+}
 
 const paymentType = (amount: Decimal) => (amount.isNegative() ? "Reembolso" : "Cobro");
 const person = { include: { user: { select: { name: true } } } };
@@ -19,6 +66,7 @@ const person = { include: { user: { select: { name: true } } } };
 /** `open` deja solo lo que deben o está a favor, primero lo que vence antes. */
 export async function listSales({ companyId }: Ctx, params: ListParams, open = false) {
   const { q, filters } = params;
+  const returned = await fullyReturned(companyId);
   const pending = { status: "CONFIRMED" as const, balance: { gt: 0 } };
   const status = {
     borrador: { status: "DRAFT" as const },
@@ -26,6 +74,13 @@ export async function listSales({ companyId }: Ctx, params: ListParams, open = f
     cancelada: { status: "CANCELLED" as const },
     "por-cobrar": pending,
     vencida: { ...pending, dueDate: { lt: new Date(today()) } },
+    "por-facturar": {
+      status: "CONFIRMED" as const,
+      id: { notIn: returned },
+      customer: { taxId: { not: null, notIn: GENERIC_TAX_IDS } },
+      invoices: { none: { kind: "SALE" as const, ...LIVE } },
+      globals: { none: { invoice: LIVE } },
+    },
     "a-favor": { status: "CONFIRMED" as const, balance: { lt: 0 } },
   }[filters.estado];
   const where = {
@@ -50,7 +105,7 @@ export async function listSales({ companyId }: Ctx, params: ListParams, open = f
   const [rows, total] = await Promise.all([
     db.sale.findMany({
       where,
-      include: { salesperson: person, attendedBy: person },
+      include: { salesperson: person, attendedBy: person, ...billing },
       orderBy: sortBy<Prisma.SaleOrderByWithRelationInput>(
         params,
         {
@@ -79,6 +134,7 @@ export async function listSales({ companyId }: Ctx, params: ListParams, open = f
       salesperson: s.salesperson.user.name,
       attendedBy: s.attendedBy.user.name,
       status: s.status,
+      invoice: invoiceState(s, returned.includes(s.id)),
       total: formatMoney(s.total),
       balance: s.status === "CONFIRMED" ? formatMoney(s.balance) : undefined,
       overdue: s.balance.greaterThan(0) && dateText(s.dueDate) < today(),
@@ -302,6 +358,8 @@ export async function saleCustomer({ companyId }: Ctx, id: string) {
   return {
     priceListId: c.priceListId,
     priceListName: c.priceList?.name,
+    getsInvoice: getsInvoice(c.taxId),
+    cfdiUse: c.cfdiUse ?? "",
     salespersonId: c.salesperson?.active ? c.salesperson.id : null,
     credit: c.creditLimit.greaterThan(0)
       ? [formatMoney(c.creditLimit), c.paymentTerm?.name].filter(Boolean).join(", ")
@@ -326,6 +384,7 @@ export async function getSaleValues({ companyId }: Ctx, id: string): Promise<Sal
       salespersonId: s.salespersonId,
       attendedById: s.attendedById,
       date: dateText(s.date),
+      cfdiUse: s.cfdiUse ?? "",
       notes: s.notes,
       lines: s.lines.map((l) => ({
         productId: l.productId,
@@ -359,6 +418,7 @@ export async function getSale(ctx: Ctx, id: string) {
       },
       payments: { include: { payment: true }, orderBy: { payment: { createdAt: "asc" } } },
       returns: { orderBy: { createdAt: "asc" } },
+      ...billing,
     },
   });
   if (!s) return null;
@@ -394,6 +454,11 @@ export async function getSale(ctx: Ctx, id: string) {
     dueDate: dateLabel(s.dueDate),
     overdue: s.balance.greaterThan(0) && dateText(s.dueDate) < today(),
     notes: s.notes,
+    cfdiUse: s.cfdiUse && `${s.cfdiUse} · ${CFDI_USES[s.cfdiUse]}`,
+    invoice: invoiceState(
+      s,
+      s.lines.every((l) => l.returns.reduce((n, r) => n.minus(r.quantity), l.quantity).isZero()),
+    ),
     lines: s.lines.map((l) => {
       const returned = l.returns.reduce((sum, r) => sum.plus(r.quantity), zero);
       return {

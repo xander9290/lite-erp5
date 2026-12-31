@@ -28,6 +28,7 @@ export default async function SalesPage({ searchParams }: PageProps<"/ventas">) 
               { value: "", label: "Todas" },
               { value: "borrador", label: "Borradores" },
               { value: "confirmada", label: "Confirmadas" },
+              { value: "por-facturar", label: "Por facturar" },
               { value: "por-cobrar", label: "Por cobrar" },
               { value: "vencida", label: "Vencidas" },
               { value: "cancelada", label: "Canceladas" },
@@ -39,6 +40,14 @@ export default async function SalesPage({ searchParams }: PageProps<"/ventas">) 
           { label: "Folio", sort: "folio", render: (s) => s.folio },
           { label: "Fecha", sort: "fecha", render: (s) => s.date },
           { label: "Cliente", sort: "cliente", render: (s) => s.customer },
+          {
+            label: "Factura",
+            render: (s) => (
+              <span className={s.invoice?.alert ? "font-semibold text-warning" : ""}>
+                {s.invoice?.label}
+              </span>
+            ),
+          },
           { label: "Vendedor", sort: "vendedor", render: (s) => s.salesperson },
           { label: "Atendió", sort: "atendio", render: (s) => s.attendedBy },
           {

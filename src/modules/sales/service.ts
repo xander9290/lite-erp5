@@ -8,6 +8,7 @@ import { Decimal, formatMoney } from "@/core/money";
 import { can } from "@/core/permissions";
 import { documentFolio } from "@/core/sequence";
 import type { Prisma } from "@/generated/prisma/client";
+import { GENERIC_TAX_IDS } from "@/modules/contacts";
 import { cancelStock, postStock } from "@/modules/inventory";
 import { priceOptions } from "@/modules/price-lists";
 import { priceLines } from "./pricing";
@@ -135,6 +136,9 @@ function checkFreePrices(
   }
 }
 
+/** Con RFC propio la venta lleva su factura; las demás van en la global. */
+export const getsInvoice = (taxId: string | null) => !!taxId && !GENERIC_TAX_IDS.includes(taxId);
+
 export function saveSale(ctx: Ctx, id: string | null, input: SaleInput) {
   const { companyId } = ctx;
   const { customerId, warehouseId, salespersonId, attendedById, notes } = input;
@@ -147,6 +151,7 @@ export function saveSale(ctx: Ctx, id: string | null, input: SaleInput) {
       where: { id: customerId, companyId, active: true, isCustomer: true },
     });
     if (!customer) throw new UserError("El cliente no existe o está archivado.");
+    const cfdiUse = getsInvoice(customer.taxId) ? input.cfdiUse : null;
     if (!(await tx.warehouse.count({ where: { id: warehouseId, companyId, active: true } })))
       throw new UserError("El almacén no existe o está archivado.");
     for (const [field, label] of [
@@ -169,6 +174,7 @@ export function saveSale(ctx: Ctx, id: string | null, input: SaleInput) {
       salespersonId,
       attendedById,
       date: new Date(input.date),
+      cfdiUse,
       notes,
       subtotal,
       total,
@@ -185,6 +191,7 @@ export function saveSale(ctx: Ctx, id: string | null, input: SaleInput) {
       warehouseId,
       salespersonId,
       attendedById,
+      cfdiUse,
       total: total.toFixed(2),
       lines: rows.map((r) => ({
         productId: r.productId,
@@ -351,7 +358,8 @@ const addToBalance = (tx: Tx, id: string, amount: Decimal) =>
   tx.sale.update({ where: { id }, data: { balance: { increment: amount } } });
 
 /** Comprobantes que el SAT aún da por buenos o de los que falta respuesta. */
-const LIVE = {
+/** Comprobantes que siguen contando. */
+export const LIVE = {
   status: { notIn: ["REJECTED", "CANCELLED"] },
 } satisfies Prisma.SaleInvoiceWhereInput;
 const mustCancel = (folio: string) => new UserError(`Cancela primero ${folio} ante el SAT.`);

@@ -139,7 +139,6 @@ export function PurchaseForm(props: Props) {
           type: "search",
           options: members,
         },
-        { name: "notes", label: "Notas", type: "textarea" },
         {
           name: "warehouseId",
           label: "Almacén",
@@ -206,6 +205,7 @@ export function PurchaseForm(props: Props) {
           ],
           help: (form) => <PurchaseTotals form={form} products={products} />,
         },
+        { name: "notes", label: "Notas", type: "textarea", tab: true },
       ]}
       onSubmit={(values) => savePurchase({ id: purchase?.id ?? null, values })}
       successHref={purchase ? undefined : (id) => `/compras/${id}`}

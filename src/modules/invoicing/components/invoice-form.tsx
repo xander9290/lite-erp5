@@ -92,7 +92,7 @@ export function InvoiceForm({ id, purchaseId, values, receipts, canConfirm }: In
         { name: "reference", label: "Folio", section: "Datos de la factura" },
         { name: "date", label: "Fecha", type: "date" },
         { name: "uuid", label: "Folio fiscal", help: "Opcional" },
-        { name: "notes", label: "Notas", type: "textarea" },
+        { name: "notes", label: "Notas", type: "textarea", tab: true },
       ]}
       submitClean={!id}
       onSubmit={(values) => saveInvoice({ id: id ?? null, purchaseId, values })}

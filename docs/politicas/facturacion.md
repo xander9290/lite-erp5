@@ -15,6 +15,7 @@ Aprobado el 2026-12-30. Programados los tres pasos del final.
 ## Facturas de venta (CFDI 4.0)
 - La deuda del cliente nace en la venta. Facturar no cambia su saldo.
 - Una factura por venta, completa y ya confirmada. Se timbra con un botón, nunca sola al confirmar.
+- **En la lista de Ventas** se ve en qué va la factura de cada una, y el filtro "Por facturar" junta las que faltan y las rechazadas. No incluye las que van en la global ni las devueltas por completo.
 - **Forma de pago:** ya cobrada sale en una exhibición (PUE). Si debe algo sale en parcialidades (PPD) y cada cobro posterior lleva su complemento.
 - **Datos fiscales:** empresa y cliente llevan régimen y código postal fiscal; el cliente, también uso de CFDI. Productos, unidades, impuestos y formas de pago llevan su clave del SAT. Si falta algo se avisa todo junto antes de enviar. El código postal del cliente es el de su dirección fiscal. Con tarjeta u otra forma de cobro se elige la clave al timbrar.
 - **Estados (`EMP-FAC-00001`):** sin respuesta, rechazada, timbrada, cancelación en proceso y cancelada. Una rechazada se corrige y se timbra con el mismo folio.

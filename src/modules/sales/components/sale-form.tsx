@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useWatch, type UseFormReturn } from "react-hook-form";
 import { showDate } from "@/core/dates";
 import { Decimal, decimalText, formatMoney } from "@/core/money";
+import { cfdiUseOptions } from "@/core/sat";
 import { Form, type Option } from "@/ui/form";
 import { NumberField } from "@/ui/number-field";
 import { Totals } from "@/ui/totals";
@@ -231,6 +232,7 @@ export function SaleForm(props: Props) {
     form.setValue("salespersonId", next.salespersonId ?? me, {
       shouldDirty: true,
     });
+    form.setValue("cfdiUse", next.getsInvoice ? next.cfdiUse : "", { shouldDirty: true });
     // Las líneas que seguían la lista del cliente anterior toman la del nuevo.
     form.getValues("lines").forEach((l, i) => {
       if (l.source === defaultSource)
@@ -259,6 +261,7 @@ export function SaleForm(props: Props) {
           salespersonId: me,
           attendedById: me,
           date: props.today,
+          cfdiUse: "",
           notes: "",
           lines: [emptyRow],
         }
@@ -288,15 +291,25 @@ export function SaleForm(props: Props) {
           options: members,
           help: "Quien atendió esta venta.",
         },
+        { name: "warehouseId", label: "Almacén", type: "search", options: warehouses },
+        ...(customer?.getsInvoice
+          ? [
+              {
+                name: "cfdiUse" as const,
+                label: "Uso de CFDI",
+                section: "Venta",
+                type: "search" as const,
+                options: cfdiUseOptions,
+                help: "Nace con el habitual del cliente. Cámbialo si pidió otro para esta venta.",
+              },
+            ]
+          : []),
         {
-          name: "warehouseId",
-          label: "Almacén",
-          section: "Venta",
-          type: "search",
-          options: warehouses,
+          name: "date",
+          label: "Fecha",
+          section: customer?.getsInvoice ? undefined : "Venta",
+          type: "date",
         },
-        { name: "date", label: "Fecha", type: "date" },
-        { name: "notes", label: "Notas", type: "textarea" },
         {
           name: "lines",
           label: "Productos",
@@ -371,6 +384,7 @@ export function SaleForm(props: Props) {
           ],
           help: (form) => <SaleTotals form={form} products={products} />,
         },
+        { name: "notes", label: "Notas", type: "textarea", tab: true },
       ]}
       onSubmit={(values) => saveSale({ id: sale?.id ?? null, values })}
       successHref={sale ? undefined : (id) => `/ventas/${id}`}

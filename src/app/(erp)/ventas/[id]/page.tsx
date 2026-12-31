@@ -111,6 +111,8 @@ export default async function SalePage({ params }: PageProps<"/ventas/[id]">) {
     ["Almacén", sale.warehouse],
     ["Fecha", sale.date],
     ["Vence", sale.dueDate && `${sale.dueDate}${sale.overdue ? " (vencida)" : ""}`],
+    ["Factura", sale.invoice?.label],
+    ["Uso de CFDI", sale.cfdiUse],
     ["Costo", sale.margin?.cost],
     ["Margen", sale.margin && `${sale.margin.amount} (${sale.margin.percent})`],
   ];

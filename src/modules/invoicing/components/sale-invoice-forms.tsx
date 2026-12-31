@@ -37,7 +37,7 @@ export function StampForm({ saleId, replacesId, values, owed }: StampFormProps) 
           label: "Uso de CFDI",
           type: "search",
           options: cfdiUseOptions,
-          help: "Se propone el del cliente.",
+          help: "Se propone el que pidió en la venta o, si no hay, el habitual del cliente.",
         },
         ...(owed
           ? []

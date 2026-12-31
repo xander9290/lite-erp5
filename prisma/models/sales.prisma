@@ -32,6 +32,8 @@ model Sale {
   date            DateTime            @db.Date
   dueDate         DateTime?           @db.Date
   notes           String              @default("")
+  /// El que pidió el cliente; se propone al facturar.
+  cfdiUse         String?
   subtotal        Decimal             @db.Decimal(18, 2)
   total           Decimal             @db.Decimal(18, 2)
   /// Total menos devoluciones y cobros vigentes; negativo es saldo a favor. Cero si no está confirmada.

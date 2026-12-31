@@ -93,9 +93,9 @@ async function post(environment: Environment, path: string, init: RequestInit) {
   }
 }
 
-/** Un 401 no siempre es el token: AU2001 es que la cuenta no tiene timbres. */
+/** Un 401 no siempre es el token: también llega cuando la cuenta no tiene timbres. */
 const deniedMessage = (message: string) =>
-  message.includes("AU2001")
+  /AU2001|S2000|saldo/i.test(message)
     ? "La cuenta de SW sapien se quedó sin timbres. Agrega saldo y vuelve a timbrar."
     : `SW sapien rechazó el token del servidor. Revisa que sea del ambiente correcto. ${message}`.trim();
 

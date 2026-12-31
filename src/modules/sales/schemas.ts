@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { decimal } from "@/core/fields";
+import { CFDI_USES } from "@/core/sat";
 
 export const STATUSES = {
   DRAFT: "Borrador",
@@ -39,6 +40,10 @@ export const saleSchema = z.object({
   salespersonId: z.string().min(1, "Elige quién es el vendedor"),
   attendedById: z.string().min(1, "Elige quién atendió"),
   date,
+  cfdiUse: z
+    .string()
+    .refine((v) => !v || Object.hasOwn(CFDI_USES, v), "Elige un uso de la lista")
+    .transform((v) => v || null),
   notes: z.string().trim().max(1000),
   lines: z.array(lineSchema).min(1, "Agrega al menos un producto").max(500),
 });

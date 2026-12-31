@@ -30,6 +30,7 @@ import {
 import { globalPeriod } from "@/modules/invoicing/drafts";
 import { taxSchema } from "@/modules/products/schemas";
 import { collectSchema, paymentSchema, saleSchema } from "@/modules/sales/schemas";
+import { getSale, listSales } from "@/modules/sales/queries";
 import * as sales from "@/modules/sales/service";
 import { newCompany } from "./helpers";
 
@@ -144,7 +145,7 @@ afterEach(() => {
 });
 
 /** Venta confirmada de 3 servicios de $90: $270 más $43.20 de IVA. */
-async function sell({ paid = false } = {}) {
+async function sell({ paid = false, cfdiUse = "" } = {}) {
   const { id } = await sales.saveSale(
     a,
     null,
@@ -155,6 +156,7 @@ async function sell({ paid = false } = {}) {
       salespersonId: me,
       attendedById: me,
       date: "2026-12-29",
+      cfdiUse,
       notes: "",
       lines: [
         {
@@ -360,6 +362,12 @@ test("un token rechazado no descarta un envío que pudo timbrarse", async () => 
   stampReply = () =>
     Response.json(
       { status: "error", message: "AU2001 - El usuario no tiene saldo en timbres." },
+      { status: 401 },
+    );
+  await expect(resendInvoice(a, id)).rejects.toThrow("se quedó sin timbres");
+  stampReply = () =>
+    Response.json(
+      { status: "error", message: "S2000 - El saldo del cliente se ha agotado" },
       { status: 401 },
     );
   await expect(resendInvoice(a, id)).rejects.toThrow("se quedó sin timbres");
@@ -703,6 +711,75 @@ test("la nota no se timbra si la factura es de otro RFC", async () => {
   const back = await giveBack(saleId, "1");
   await db.contact.update({ where: { id: customer }, data: { taxId: "AAA010101AAA" } });
   await expect(credit(saleId, back.id)).rejects.toThrow("el mismo RFC");
+});
+
+test("al facturar se propone el uso que pidió en la venta", async () => {
+  const proposed = async (saleId: string, replacesId: string | null = null) =>
+    (await invoicePreview(a, { kind: "SALE", saleId, replacesId }))!.values.cfdiUse;
+  await db.contact.update({ where: { id: customer }, data: { cfdiUse: "G03" } });
+  expect(await proposed(await sell())).toBe("G03");
+  const saleId = await sell({ cfdiUse: "I04" });
+  expect((await getSale(a, saleId))!.cfdiUse).toMatch(/^I04 · /);
+  expect(await proposed(saleId)).toBe("I04");
+  // Una sustitución repite el que se timbró.
+  const { id } = await stamp(saleId, null, { ...FORM, cfdiUse: "G01" });
+  expect(await proposed(saleId, id)).toBe("G01");
+  await expect(sell({ cfdiUse: "X99" })).rejects.toThrow("Elige un uso");
+
+  await anonymous();
+  const open = await sell({ cfdiUse: "I04" });
+  expect((await db.sale.findUniqueOrThrow({ where: { id: open } })).cfdiUse).toBeNull();
+});
+
+test("la venta dice en qué va su factura y el filtro junta las que faltan", async () => {
+  const label = async (id: string) => {
+    const { rows } = await listSales(a, { q: "", page: 1, filters: {} });
+    const row = rows.find((s) => s.id === id)!;
+    expect((await getSale(a, id))!.invoice).toEqual(row.invoice);
+    return row.invoice?.label;
+  };
+  const pending = async () =>
+    (await listSales(a, { q: "", page: 1, filters: { estado: "por-facturar" } })).rows.map(
+      (s) => s.id,
+    );
+  const saleId = await sell();
+  expect(await label(saleId)).toBe("Por facturar");
+  expect(await pending()).toEqual([saleId]);
+
+  const reply = stampReply;
+  stampReply = () => Response.json({ status: "error", message: "CFDI40100" }, { status: 400 });
+  await expect(stamp(saleId)).rejects.toThrow("No se timbró");
+  const { id } = await db.saleInvoice.findFirstOrThrow({ where: { saleId } });
+  expect(await label(saleId)).toBe("Rechazada");
+  expect(await pending()).toEqual([saleId]);
+
+  stampReply = () => new Response("", { status: 500 });
+  await stamp(saleId);
+  const { folio } = await read(id);
+  expect(await label(saleId)).toBe(`${folio}: sin respuesta`);
+  expect(await pending()).toEqual([]);
+
+  stampReply = reply;
+  await resendInvoice(a, id);
+  expect(await label(saleId)).toBe(folio);
+  await cancelSaleInvoice(a, id, reason("02"));
+  expect(await label(saleId)).toBe(`${folio}: cancelación en proceso`);
+  await db.saleInvoice.update({ where: { id }, data: { status: "CANCELLED" } });
+  expect(await label(saleId)).toBe("Por facturar");
+
+  // Devuelta en parte todavía se factura; completa, ya no.
+  await giveBack(saleId, "1");
+  expect(await pending()).toEqual([saleId]);
+  await giveBack(saleId, "2");
+  expect(await label(saleId)).toBeUndefined();
+  expect(await pending()).toEqual([]);
+
+  await anonymous();
+  const open = await sell({ paid: true });
+  expect(await label(open)).toBe("Va en la global");
+  expect(await pending()).toEqual([]);
+  const global = await stampGlobal(a, { ...DAY, paymentForm: "28", expected: "313.20" });
+  expect(await label(open)).toBe((await read(global.id)).folio);
 });
 
 test("la factura global reúne ventas cobradas sin RFC, menos lo devuelto", async () => {

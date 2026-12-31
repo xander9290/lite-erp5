@@ -36,7 +36,8 @@ export type Field<T extends FieldValues> = {
 } & (
   | { type?: "text" | "email" | "password" | "checkbox"; autoComplete?: string }
   | { type: "date" }
-  | { type: "textarea" }
+  /** `tab` lo pone en su propia pestaña, junto a las líneas. */
+  | { type: "textarea"; tab?: boolean }
   /** `places` cambia los decimales que admite el tipo. */
   | { type: NumberKind; places?: number }
   /** Pocas opciones fijas. Para elegir un registro, `search`. */
@@ -73,6 +74,10 @@ type Props<T extends FieldValues> = {
   /** Botones extra en el encabezado. Recibe si hay cambios sin guardar. */
   actions?: (isDirty: boolean) => ReactNode;
 };
+
+type TabField<T extends FieldValues> = Extract<Field<T>, { type: "lines" | "textarea" }>;
+const isTab = <T extends FieldValues>(field: Field<T>): field is TabField<T> =>
+  field.type === "lines" || (field.type === "textarea" && !!field.tab);
 
 const isInvalid = (errors: FieldErrors, name: string) => !!get(errors, name);
 
@@ -117,11 +122,11 @@ export function Form<T extends FieldValues>({
     form.reset(JSON.parse(shown) as DefaultValues<T>);
   }, [shown, form]);
 
-  const tabs = fields.filter((f) => f.type === "lines");
+  const tabs = fields.filter(isTab);
   const [tab, setTab] = useState(tabs[0]?.name);
   const groups: Field<T>[][] = [];
   for (const field of fields) {
-    if (field.type === "lines") continue;
+    if (isTab(field)) continue;
     if (!groups.length || field.section || field.type === "custom") groups.push([field]);
     else groups[groups.length - 1].push(field);
   }
@@ -399,14 +404,18 @@ export function Form<T extends FieldValues>({
                 aria-labelledby={`${id}-${t.name}-tab`}
                 hidden={t.name !== tab}
               >
-                <LinesField
-                  form={form}
-                  name={t.name}
-                  columns={t.columns}
-                  emptyRow={t.emptyRow}
-                  help={typeof t.help === "function" ? t.help(form) : t.help}
-                  readOnly={readOnly}
-                />
+                {t.type === "lines" ? (
+                  <LinesField
+                    form={form}
+                    name={t.name}
+                    columns={t.columns}
+                    emptyRow={t.emptyRow}
+                    help={typeof t.help === "function" ? t.help(form) : t.help}
+                    readOnly={readOnly}
+                  />
+                ) : (
+                  <div className="p-3">{renderField(t)}</div>
+                )}
               </div>
             ))}
           </section>

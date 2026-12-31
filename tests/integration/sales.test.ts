@@ -91,6 +91,7 @@ const parse = (lines: LineInput[], changes = {}) =>
     salespersonId: me,
     attendedById: me,
     date: "2026-12-29",
+    cfdiUse: "",
     notes: "",
     lines: lines.map((l) => ({
       productId: product,

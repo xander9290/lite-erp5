@@ -194,6 +194,7 @@ async function subject(companyId: string, target: Target) {
           { href: `/cobros/${payment.id}`, label: payment.folio },
         ],
         owed: false,
+        cfdiUse: null,
         paymentForm: FORMS[payment.method],
       }
     );
@@ -259,7 +260,8 @@ export async function invoicePreview({ companyId }: Ctx, target: Target) {
     documents: failed ? [] : documentRows(result.cfdi),
     total: failed ? "" : formatMoney(result.total),
     values: {
-      cfdiUse: from.customer.cfdiUse ?? previous?.Receptor.UsoCFDI ?? "",
+      // Una sustitución repite el que se timbró; para lo demás, el que pidió en la venta.
+      cfdiUse: previous?.Receptor.UsoCFDI ?? from.cfdiUse ?? from.customer.cfdiUse ?? "",
       paymentForm: from.paymentForm,
     },
   };
