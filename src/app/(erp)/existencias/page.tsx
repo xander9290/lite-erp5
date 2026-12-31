@@ -33,11 +33,12 @@ export default async function StockPage({ searchParams }: PageProps<"/existencia
         ]}
         {...stock}
         columns={[
-          { label: "Producto", render: (s) => s.name },
-          { label: "SKU", render: (s) => s.sku },
-          { label: "Almacén", render: (s) => s.warehouse },
+          { label: "Producto", sort: "producto", render: (s) => s.name },
+          { label: "SKU", sort: "sku", render: (s) => s.sku },
+          { label: "Almacén", sort: "almacen", render: (s) => s.warehouse },
           {
             label: "Existencia",
+            sort: "existencia",
             numeric: true,
             render: (s) => (
               <span
@@ -48,16 +49,18 @@ export default async function StockPage({ searchParams }: PageProps<"/existencia
               </span>
             ),
           },
-          { label: "Mínimo", render: (s) => s.minimum, numeric: true },
+          { label: "Mínimo", sort: "minimo", render: (s) => s.minimum, numeric: true },
           ...(can(ctx.permissions, "stock.cost")
             ? [
                 {
                   label: "Costo promedio",
+                  sort: "costo",
                   render: (s: (typeof stock.rows)[number]) => s.cost,
                   numeric: true,
                 },
                 {
                   label: "Valor",
+                  sort: "valor",
                   render: (s: (typeof stock.rows)[number]) => s.value,
                   numeric: true,
                 },

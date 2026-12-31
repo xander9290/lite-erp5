@@ -46,6 +46,7 @@ export default async function StockDocumentsPage({ searchParams }: PageProps<"/m
       <DataTable
         path="/movimientos"
         params={params}
+        dates
         filters={[
           {
             name: "tipo",
@@ -66,10 +67,10 @@ export default async function StockDocumentsPage({ searchParams }: PageProps<"/m
         ]}
         {...await listDocuments(ctx, params)}
         columns={[
-          { label: "Folio", render: (d) => d.folio },
+          { label: "Folio", sort: "folio", render: (d) => d.folio },
           { label: "Tipo", render: (d) => d.type },
-          { label: "Fecha", render: (d) => d.date },
-          { label: "Almacén", render: (d) => d.warehouse },
+          { label: "Fecha", sort: "fecha", render: (d) => d.date },
+          { label: "Almacén", sort: "almacen", render: (d) => d.warehouse },
           { label: "Motivo", render: (d) => d.reason },
           {
             label: "Estado",

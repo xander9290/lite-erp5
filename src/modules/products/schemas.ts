@@ -9,7 +9,14 @@ export const unitSchema = z.object({
 });
 
 export const categorySchema = z.object({
-  name: requiredText("Escribe un nombre", 60),
+  name: requiredText("Escribe un nombre", 60).refine(
+    (v) => !v.includes("/"),
+    "No uses diagonales: separan los niveles",
+  ),
+  parentId: z
+    .string()
+    .transform((v) => v || null)
+    .default(null),
   active: z.boolean(),
 });
 
@@ -24,11 +31,22 @@ export const taxSchema = z.object({
   active: z.boolean(),
 });
 
-/** Los catálogos sencillos comparten pantallas; la clave es su URL. */
+export const paymentTermSchema = z.object({
+  name: requiredText("Escribe un nombre", 60),
+  days: z
+    .string()
+    .trim()
+    .regex(/^\d{1,3}$/, "Escribe los días, de 0 a 999")
+    .transform(Number),
+  active: z.boolean(),
+});
+
+/** Los catálogos sencillos comparten pantallas; la clave es su URL y `entity`, su nombre en auditoría. */
 export const CATALOGS = {
-  unidades: { title: "Unidades", create: "Nueva unidad" },
-  categorias: { title: "Categorías", create: "Nueva categoría" },
-  impuestos: { title: "Impuestos", create: "Nuevo impuesto" },
+  unidades: { title: "Unidades", create: "Nueva unidad", entity: "unit" },
+  categorias: { title: "Categorías", create: "Nueva categoría", entity: "category" },
+  impuestos: { title: "Impuestos", create: "Nuevo impuesto", entity: "tax" },
+  plazos: { title: "Plazos de pago", create: "Nuevo plazo", entity: "paymentTerm" },
 } as const;
 
 export type CatalogKind = keyof typeof CATALOGS;
@@ -39,6 +57,7 @@ export const catalogSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("unidades"), values: unitSchema }),
   z.object({ kind: z.literal("categorias"), values: categorySchema }),
   z.object({ kind: z.literal("impuestos"), values: taxSchema }),
+  z.object({ kind: z.literal("plazos"), values: paymentTermSchema }),
 ]);
 
 export const productSchema = z

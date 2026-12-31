@@ -1,6 +1,7 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useTransition } from "react";
+import { leave } from "@/ui/leave-warning";
 import { switchCompany } from "../actions";
 
 type Props = { companies: { id: string; name: string }[]; current: string };
@@ -16,10 +17,12 @@ export function CompanySwitcher({ companies, current }: Props) {
       disabled={pending}
       onChange={(e) => {
         const id = e.target.value;
-        start(async () => {
-          await switchCompany(id);
-          router.push("/");
-        });
+        leave(() =>
+          start(async () => {
+            await switchCompany(id);
+            router.push("/");
+          }),
+        );
       }}
     >
       {companies.map((c) => (

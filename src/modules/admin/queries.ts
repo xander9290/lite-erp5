@@ -1,7 +1,9 @@
 import "server-only";
 import type { Ctx } from "@/core/context";
 import { db } from "@/core/db";
-import { contains, pageArgs, type ListParams } from "@/core/list";
+import { contains, inDays, pageArgs, type ListParams } from "@/core/list";
+import { formatDateTime } from "@/core/dates";
+import { history } from "./history";
 import type { CustomFieldValues } from "./schemas";
 
 export async function listMembers({ companyId }: Ctx, params: ListParams) {
@@ -73,11 +75,13 @@ export const memberOptions = async ({ companyId }: Ctx, ...current: string[]) =>
 
 /** El acceso de quien usa el sistema, para proponerlo como vendedor y como quien atendió. */
 export const myMembershipId = async ({ companyId, userId }: Ctx) =>
-  (await db.membership.findUniqueOrThrow({ where: { userId_companyId: { userId, companyId } } })).id;
+  (await db.membership.findUniqueOrThrow({ where: { userId_companyId: { userId, companyId } } }))
+    .id;
 
 export async function listAudit({ companyId }: Ctx, params: ListParams) {
   const where = {
     companyId,
+    createdAt: inDays(params),
     OR: [{ entity: contains(params.q) }, { user: { name: contains(params.q) } }],
   };
   const [rows, total] = await Promise.all([
@@ -91,6 +95,51 @@ export async function listAudit({ companyId }: Ctx, params: ListParams) {
   ]);
   return { rows, total };
 }
+
+/** Qué se hizo con un registro, de lo más reciente a lo más antiguo. */
+export async function recordHistory({ companyId }: Ctx, entity: string, entityId: string) {
+  const rows = await db.auditLog.findMany({
+    where: { companyId, entity, entityId },
+    include: { user: { select: { name: true } } },
+    orderBy: { createdAt: "desc" },
+    take: 200,
+  });
+  rows.reverse();
+  // Los datos guardan ids: se busca el nombre de cada uno.
+  const text = JSON.stringify(rows.map((r) => r.data));
+  const ids = [...new Set(text.match(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/g))];
+  const query = { where: { companyId, id: { in: ids } }, select: { id: true, name: true } };
+  const [members, fields, ...named] = await Promise.all([
+    db.membership.findMany({
+      where: query.where,
+      select: { id: true, user: { select: { name: true } } },
+    }),
+    db.customField.findMany({ where: query.where, select: { id: true, label: true } }),
+    db.contact.findMany(query),
+    db.warehouse.findMany(query),
+    db.category.findMany(query),
+    db.unit.findMany(query),
+    db.priceList.findMany(query),
+    db.paymentTerm.findMany(query),
+    db.product.findMany(query),
+    db.role.findMany(query),
+  ]);
+  const names = Object.fromEntries([
+    ...members.map((m) => [m.id, m.user.name]),
+    ...fields.map((f) => [f.id, f.label]),
+    ...named.flat().map((n) => [n.id, n.name]),
+  ]);
+  return history(rows, names)
+    .map((h, i) => ({
+      ...h,
+      id: rows[i].id,
+      user: rows[i].user.name,
+      date: formatDateTime(rows[i].createdAt),
+    }))
+    .reverse();
+}
+
+export type RecordHistory = Awaited<ReturnType<typeof recordHistory>>;
 
 export async function listCustomFields({ companyId }: Ctx, params: ListParams) {
   const { q, filters } = params;

@@ -7,6 +7,7 @@ import { Sheet } from "@/ui/sheet";
 const ACTIONS: Record<string, string> = { create: "Creó", update: "Modificó" };
 const ENTITIES: Record<string, string> = {
   category: "Categoría",
+  paymentTerm: "Plazo de pago",
   company: "Empresa",
   contact: "Contacto",
   customField: "Campo personalizado",
@@ -40,6 +41,7 @@ export default async function AuditPage({ searchParams }: PageProps<"/auditoria"
       <DataTable
         path="/auditoria"
         params={params}
+        dates
         {...await listAudit(ctx, params)}
         columns={[
           { label: "Fecha", render: (a) => date.format(a.createdAt) },

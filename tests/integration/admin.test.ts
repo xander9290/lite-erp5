@@ -24,9 +24,9 @@ test("solo un administrador del sistema crea empresas", async () => {
   const user = await db.user.create({
     data: { name: "Ana", email: `${randomUUID()}@example.test` },
   });
-  await expect(service.createCompany(user.id, { name: "X", code: "X1", taxId: "" })).rejects.toThrow(
-    "administrador del sistema",
-  );
+  await expect(
+    service.createCompany(user.id, { name: "X", code: "X1", taxId: "" }),
+  ).rejects.toThrow("administrador del sistema");
 });
 
 test("una empresa no ve ni modifica datos de otra", async () => {

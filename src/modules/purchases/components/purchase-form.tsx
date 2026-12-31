@@ -4,12 +4,7 @@ import { useWatch, type UseFormReturn } from "react-hook-form";
 import { formatMoney } from "@/core/money";
 import { Form, type Option } from "@/ui/form";
 import { Totals } from "@/ui/totals";
-import {
-  findPurchaseProducts,
-  findSuppliers,
-  getPurchaseProducts,
-  savePurchase,
-} from "../actions";
+import { findPurchaseProducts, findSuppliers, getPurchaseProducts, savePurchase } from "../actions";
 import { proposedCost, purchaseAmounts, type PurchasedProduct } from "../pricing";
 import { purchaseSchema, type PurchaseValues } from "../schemas";
 import { PurchaseActions } from "./purchase-actions";
@@ -67,7 +62,7 @@ function PurchaseTotals({ form, products }: Omit<CellProps, "row">) {
 }
 
 type Props = {
-  purchase?: { id: string; values: PurchaseValues };
+  purchase?: { id: string; folio: string; values: PurchaseValues };
   /** Líneas propuestas para una compra nueva. */
   suggested?: { warehouseId: string; lines: PurchaseValues["lines"] };
   /** Productos ya elegidos en las líneas. */
@@ -138,17 +133,27 @@ export function PurchaseForm(props: Props) {
             if (ids.length) void load(ids, form);
           },
         },
-        { name: "buyerId", label: "Comprador", type: "select", options: members },
-        { name: "notes", label: "Notas" },
+        {
+          name: "buyerId",
+          label: "Comprador",
+          type: "search",
+          options: members,
+        },
+        { name: "notes", label: "Notas", type: "textarea" },
         {
           name: "warehouseId",
           label: "Almacén",
           section: "Compra",
-          type: "select",
+          type: "search",
           options: warehouses,
         },
         { name: "date", label: "Fecha", type: "date" },
-        { name: "expectedDate", label: "Se espera", type: "date", help: "Opcional" },
+        {
+          name: "expectedDate",
+          label: "Se espera",
+          type: "date",
+          help: "Opcional",
+        },
         {
           name: "lines",
           label: "Productos",
@@ -175,12 +180,27 @@ export function PurchaseForm(props: Props) {
               width: "min-w-36",
               render: (row, form) => <UnitCell form={form} row={row} products={products} />,
             },
-            { name: "quantity", label: "Cantidad" },
-            { name: "unitCost", label: "Costo" },
-            { name: "discount", label: "Desc. %", width: "min-w-16" },
+            {
+              name: "quantity",
+              label: "Cantidad",
+              type: "quantity",
+              places: (row, form) => {
+                const { productId, unitName } = form.getValues(`lines.${row}`);
+                // Media caja puede ser un número entero de piezas.
+                return products.get(productId)?.decimals === false && !unitName ? 0 : 4;
+              },
+            },
+            { name: "unitCost", label: "Costo", type: "money", places: 4 },
+            {
+              name: "discount",
+              label: "Desc.",
+              type: "percent",
+              width: "min-w-16",
+            },
             {
               name: "amount",
               label: "Importe",
+              numeric: true,
               render: (row, form) => <AmountCell form={form} row={row} products={products} />,
             },
           ],
@@ -194,6 +214,7 @@ export function PurchaseForm(props: Props) {
         ((isDirty) => (
           <PurchaseActions
             id={purchase.id}
+            folio={purchase.folio}
             canConfirm={props.canConfirm}
             canCancel
             disabled={isDirty}

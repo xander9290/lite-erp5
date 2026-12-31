@@ -2,14 +2,16 @@
 
 Aprobado el 2026-12-29. Programado, salvo lo que aplica en ventas.
 
-- **Obligatorio:** nombre y al menos un tipo (cliente, proveedor o ambos).
+- **Obligatorio:** nombre y al menos un tipo (cliente, proveedor o ambos); al crearlo se enciende el de la lista desde la que se abrió.
 - **RFC:** opcional. Si se captura, se valida el formato y no se repite en la empresa, salvo los RFC genéricos.
 - **Nombre repetido:** se permite, con aviso.
-- **Direcciones:** varias por contacto; una es la principal.
+- **Listas:** clientes y proveedores se ven por separado; quien es ambos aparece en las dos.
+- **Direcciones:** varias por contacto; una es la principal. Cada una es fiscal, de entrega o ambas, y solo una puede ser fiscal.
 - **Personas de contacto:** varias, con nombre, puesto, teléfono y correo.
 - **Baja:** se archiva, nunca se borra. Archivado no aparece en documentos nuevos, pero sí en los anteriores.
 - **Vendedor asignado:** opcional. Todos los que pueden ver contactos ven todos.
-- **Crédito:** límite y días de plazo por cliente; sin crédito, es de contado. Se captura desde la fase 1 y se aplica desde ventas.
+- **Crédito:** límite y plazo de pago por cliente; sin crédito, es de contado. Se captura desde la fase 1 y se aplica desde ventas.
+- **Plazos de pago:** catálogo de la empresa (Contado, 15 días, 30 días…). Se archivan, no se borran; usan el permiso de catálogos.
 - **Crédito superado:** la venta requiere autorización de alguien con el permiso especial.
 - **Público en general:** un contacto genérico por empresa.
 - **Permisos:** ver, editar y, aparte, cambiar crédito y lista de precios.

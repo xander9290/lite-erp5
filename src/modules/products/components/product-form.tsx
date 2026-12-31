@@ -24,7 +24,10 @@ function PriceWithTaxes({
   form: UseFormReturn<ProductValues>;
   taxes: ProductOptions["taxes"];
 }) {
-  const [price, taxIds] = useWatch({ control: form.control, name: ["price", "taxIds"] });
+  const [price, taxIds] = useWatch({
+    control: form.control,
+    name: ["price", "taxIds"],
+  });
   if (!productSchema.shape.price.safeParse(price).success) return "Sin impuestos.";
   const chosen = taxes.filter((t) => taxIds.includes(t.value));
   return `Sin impuestos. Con impuestos: ${formatMoney(priceWithTaxes(price.trim(), chosen))}`;
@@ -51,7 +54,10 @@ export function ProductForm({ id, product, options, customFields, canPrice, read
     <Form
       readOnly={readOnly}
       schema={productSchema}
-      defaultValues={{ ...values, custom: customDefaults(customFields, values.custom) }}
+      defaultValues={{
+        ...values,
+        custom: customDefaults(customFields, values.custom),
+      }}
       fields={[
         { name: "name", label: "Nombre", section: "Datos generales" },
         {
@@ -63,9 +69,18 @@ export function ProductForm({ id, product, options, customFields, canPrice, read
             { value: "SERVICE", label: "Servicio" },
           ],
         },
-        { name: "sku", label: "SKU", help: "Si lo dejas vacío, se asigna un folio." },
+        {
+          name: "sku",
+          label: "SKU",
+          help: "Si lo dejas vacío, se asigna un folio.",
+        },
         { name: "barcode", label: "Código de barras" },
-        { name: "unitId", label: "Unidad", type: "select", options: options.units },
+        {
+          name: "unitId",
+          label: "Unidad",
+          type: "search",
+          options: options.units,
+        },
         {
           name: "tracking",
           label: "Seguimiento",
@@ -77,7 +92,12 @@ export function ProductForm({ id, product, options, customFields, canPrice, read
           ],
           help: "Tipo, unidad y seguimiento no cambian cuando ya tiene movimientos o compras.",
         },
-        { name: "categoryId", label: "Categoría", type: "select", options: options.categories },
+        {
+          name: "categoryId",
+          label: "Categoría",
+          type: "search",
+          options: options.categories,
+        },
         { name: "isSold", label: "Se vende", type: "checkbox" },
         { name: "isPurchased", label: "Se compra", type: "checkbox" },
         ...(product
@@ -94,11 +114,17 @@ export function ProductForm({ id, product, options, customFields, canPrice, read
           name: "price",
           label: "Precio base",
           section: "Precio e impuestos",
-          inputMode: "decimal",
+          type: "money",
+          places: 4,
           disabled: !canPrice,
           help: (form) => <PriceWithTaxes form={form} taxes={options.taxes} />,
         },
-        { name: "taxIds", label: "Impuestos", type: "tags", options: options.taxes },
+        {
+          name: "taxIds",
+          label: "Impuestos",
+          type: "tags",
+          options: options.taxes,
+        },
         {
           name: "units",
           label: "Unidades de compra",
@@ -106,14 +132,18 @@ export function ProductForm({ id, product, options, customFields, canPrice, read
           emptyRow: { name: "", factor: "" },
           columns: [
             { name: "name", label: "Nombre, como Caja" },
-            { name: "factor", label: "Cuántas unidades contiene" },
+            {
+              name: "factor",
+              label: "Cuántas unidades contiene",
+              type: "quantity",
+            },
           ],
           help: "Opcional. Para comprar en cajas o bultos y que entre en la unidad del producto.",
         },
         ...customFormFields<ProductValues>(customFields, values.custom),
       ]}
       onSubmit={(values, confirmed) => saveProduct({ id: id ?? null, values, confirmed })}
-      successHref="/productos"
+      successHref={(savedId) => (id ? undefined : `/productos/${savedId}`)}
     />
   );
 }

@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { pageContext } from "@/core/context";
 import { can } from "@/core/permissions";
 import { getWarehouse, WarehouseForm } from "@/modules/inventory";
+import { HistoryButton } from "@/modules/admin";
 import { Sheet } from "@/ui/sheet";
 
 export default async function WarehousePage({ params }: PageProps<"/almacenes/[id]">) {
@@ -10,7 +11,11 @@ export default async function WarehousePage({ params }: PageProps<"/almacenes/[i
   const warehouse = await getWarehouse(ctx, id);
   if (!warehouse) notFound();
   return (
-    <Sheet trail={[{ href: "/almacenes", label: "Almacenes" }]} title={warehouse.name}>
+    <Sheet
+      trail={[{ href: "/almacenes", label: "Almacenes" }]}
+      tools={can(ctx.permissions, "audit.read") && <HistoryButton entity="warehouse" id={id} />}
+      title={warehouse.name}
+    >
       <WarehouseForm
         id={id}
         warehouse={warehouse}

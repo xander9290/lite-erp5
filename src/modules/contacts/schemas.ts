@@ -3,8 +3,30 @@ import { customValues, decimal, optionalEmail, optionalText, requiredText } from
 
 const lineId = z.string().optional();
 
+export const ADDRESS_KINDS = {
+  FISCAL: "Fiscal",
+  DELIVERY: "Entrega",
+  BOTH: "Fiscal y entrega",
+} as const;
+
+export type AddressKind = keyof typeof ADDRESS_KINDS;
+
+/** Listas en que se dividen los contactos. */
+export const CONTACT_LISTS = {
+  clientes: { title: "Clientes", create: "Nuevo cliente", role: "isCustomer" },
+  proveedores: { title: "Proveedores", create: "Nuevo proveedor", role: "isSupplier" },
+} as const;
+
+export type ContactList = keyof typeof CONTACT_LISTS;
+
+export const isContactList = (list: string): list is ContactList =>
+  Object.hasOwn(CONTACT_LISTS, list);
+
 const addressSchema = z.object({
   id: lineId,
+  kind: z
+    .string()
+    .refine((v): v is AddressKind => Object.hasOwn(ADDRESS_KINDS, v), "Elige el tipo"),
   label: requiredText("Escribe una etiqueta", 60),
   street: requiredText("Escribe la calle", 200),
   neighborhood: optionalText(),
@@ -45,11 +67,7 @@ export const contactSchema = z
     salespersonId: z.string().transform((v) => v || null),
     priceListId: z.string().transform((v) => v || null),
     creditLimit: decimal(2, "Escribe un importe válido, como 1500.50"),
-    creditDays: z
-      .string()
-      .trim()
-      .regex(/^\d{1,3}$/, "Escribe los días, de 0 a 999")
-      .transform(Number),
+    paymentTermId: z.string().transform((v) => v || null),
     active: z.boolean(),
     custom: customValues,
     addresses: z
@@ -58,11 +76,12 @@ export const contactSchema = z
       .refine((rows) => rows.filter((r) => r.isPrimary).length <= 1, {
         message: "Marca solo una dirección como principal",
       })
+      .refine((rows) => rows.filter((r) => r.kind !== "DELIVERY").length <= 1, {
+        message: "Solo una dirección puede ser fiscal",
+      })
       // Si no se marcó ninguna, la primera es la principal.
       .transform((rows) =>
-        rows.some((r) => r.isPrimary)
-          ? rows
-          : rows.map((r, i) => ({ ...r, isPrimary: i === 0 })),
+        rows.some((r) => r.isPrimary) ? rows : rows.map((r, i) => ({ ...r, isPrimary: i === 0 })),
       ),
     people: z.array(personSchema).max(50),
   })

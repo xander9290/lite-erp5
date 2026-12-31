@@ -15,7 +15,8 @@ export function PermissionMatrix({ form }: { form: UseFormReturn<Values> }) {
       aria-label={label}
       {...form.register("permissions", {
         // Marcar "Editar" marca también "Ver".
-        onChange: () => form.setValue("permissions", withImplied(form.getValues("permissions")), {
+        onChange: () =>
+          form.setValue("permissions", withImplied(form.getValues("permissions")), {
             shouldDirty: true,
           }),
       })}

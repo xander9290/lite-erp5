@@ -1,11 +1,8 @@
-import type { Metadata } from "next";
 import { Inter } from "next/font/google";
 import { cookies } from "next/headers";
 import "./globals.css";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
-
-export const metadata: Metadata = { title: "Lite ERP" };
 
 export default async function RootLayout({ children }: LayoutProps<"/">) {
   // Lo guarda ThemeToggle; sin valor, decide el modo del sistema.

@@ -1,7 +1,7 @@
 import { hashPassword } from "better-auth/crypto";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../src/generated/prisma/client.ts";
-import { createGenericContact } from "../src/modules/contacts/defaults.ts";
+import { createContactDefaults } from "../src/modules/contacts/defaults.ts";
 import { createDefaultWarehouse } from "../src/modules/inventory/defaults.ts";
 import { createProductDefaults } from "../src/modules/products/defaults.ts";
 
@@ -20,7 +20,7 @@ if (await db.user.findUnique({ where: { email: SEED_EMAIL } })) {
     const role = await tx.role.create({
       data: { companyId: company.id, name: "Administrador", permissions: ["*"] },
     });
-    await createGenericContact(tx, company.id);
+    await createContactDefaults(tx, company.id);
     await createProductDefaults(tx, company.id);
     await createDefaultWarehouse(tx, company.id);
     const user = await tx.user.create({

@@ -16,7 +16,9 @@ model Contact {
   priceListId   String?
   priceList     PriceList?       @relation(fields: [priceListId, companyId], references: [id, companyId], onDelete: Restrict)
   creditLimit   Decimal          @default(0) @db.Decimal(18, 2)
-  creditDays    Int              @default(0)
+  /// Días para pagar las ventas a crédito.
+  paymentTermId String?
+  paymentTerm   PaymentTerm?     @relation(fields: [paymentTermId, companyId], references: [id, companyId], onDelete: Restrict)
   /// Campos personalizados: { id del campo: valor }.
   custom        Json             @default("{}")
   /// "Público en general": uno por empresa, no se archiva.
@@ -34,10 +36,17 @@ model Contact {
   @@index([priceListId])
 }
 
+enum AddressKind {
+  FISCAL
+  DELIVERY
+  BOTH
+}
+
 model ContactAddress {
-  id           String  @id @default(uuid())
+  id           String      @id @default(uuid())
+  kind         AddressKind
   contactId    String
-  contact      Contact @relation(fields: [contactId], references: [id])
+  contact      Contact     @relation(fields: [contactId], references: [id])
   position     Int
   label        String
   street       String
@@ -46,7 +55,7 @@ model ContactAddress {
   state        String?
   zip          String?
   country      String
-  isPrimary    Boolean @default(false)
+  isPrimary    Boolean     @default(false)
 
   @@index([contactId])
 }
@@ -62,4 +71,20 @@ model ContactPerson {
   email     String?
 
   @@index([contactId])
+}
+
+/// Plazo de pago, como "30 días".
+model PaymentTerm {
+  id        String    @id @default(uuid())
+  companyId String
+  company   Company   @relation(fields: [companyId], references: [id])
+  name      String
+  days      Int
+  active    Boolean   @default(true)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  contacts  Contact[]
+
+  @@unique([companyId, name])
+  @@unique([id, companyId])
 }

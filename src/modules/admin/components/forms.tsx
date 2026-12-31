@@ -30,10 +30,14 @@ export function CompanyForm({ company }: { company?: CompanyValues }) {
           label: "Código",
           help: "Encabeza los folios de sus documentos, como DEMO-VTA-00001. Un cambio solo afecta folios nuevos.",
         },
-        { name: "taxId", label: "RFC o identificación fiscal", help: "Opcional" },
+        {
+          name: "taxId",
+          label: "RFC o identificación fiscal",
+          help: "Opcional",
+        },
       ]}
       onSubmit={company ? updateCompany : createCompany}
-      successHref={company ? undefined : "/"}
+      successHref={company ? undefined : "/empresa"}
     />
   );
 }
@@ -53,7 +57,7 @@ export function RoleForm({ id, role }: { id?: string; role?: RoleValues }) {
         },
       ]}
       onSubmit={(values) => (id ? updateRole({ id, ...values }) : createRole(values))}
-      successHref="/roles"
+      successHref={(savedId) => (id ? undefined : `/roles/${savedId}`)}
     />
   );
 }
@@ -73,10 +77,10 @@ export function NewUserForm({ roles }: { roles: Option[] }) {
           autoComplete: "new-password",
           help: "Si el correo ya tiene cuenta, conserva su nombre y contraseña actuales.",
         },
-        { name: "roleId", label: "Rol", type: "select", options: roles },
+        { name: "roleId", label: "Rol", type: "search", options: roles },
       ]}
       onSubmit={createUser}
-      successHref="/usuarios"
+      successHref={(id) => `/usuarios/${id}`}
     />
   );
 }
@@ -95,11 +99,14 @@ export function MemberForm({
       schema={memberSchema}
       defaultValues={member}
       fields={[
-        { name: "roleId", label: "Rol", type: "select", options: roles },
-        { name: "active", label: "Puede entrar a esta empresa", type: "checkbox" },
+        { name: "roleId", label: "Rol", type: "search", options: roles },
+        {
+          name: "active",
+          label: "Puede entrar a esta empresa",
+          type: "checkbox",
+        },
       ]}
       onSubmit={(values) => updateMember({ id, ...values })}
-      successHref="/usuarios"
     />
   );
 }
@@ -129,7 +136,10 @@ export function PasswordForm() {
         },
       ]}
       onSubmit={async (values) => {
-        const { error } = await authClient.changePassword({ ...values, revokeOtherSessions: true });
+        const { error } = await authClient.changePassword({
+          ...values,
+          revokeOtherSessions: true,
+        });
         return error ? { error: "La contraseña actual no es correcta." } : {};
       }}
     />
@@ -147,7 +157,12 @@ export function LoginForm() {
       schema={loginSchema}
       defaultValues={{ email: "", password: "" }}
       fields={[
-        { name: "email", label: "Correo", type: "email", autoComplete: "username" },
+        {
+          name: "email",
+          label: "Correo",
+          type: "email",
+          autoComplete: "username",
+        },
         {
           name: "password",
           label: "Contraseña",

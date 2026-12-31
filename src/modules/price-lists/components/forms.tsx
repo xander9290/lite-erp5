@@ -18,6 +18,8 @@ type PriceListFormProps = {
   /** Otras listas activas a las que pueden pasar los clientes. */
   others?: Option[];
   readOnly?: boolean;
+  /** Al guardar, en lugar de abrir la lista. */
+  onSaved?: () => void;
 };
 
 export function PriceListForm({
@@ -26,6 +28,7 @@ export function PriceListForm({
   customers = 0,
   others = [],
   readOnly,
+  onSaved,
 }: PriceListFormProps) {
   return (
     <Form
@@ -36,8 +39,9 @@ export function PriceListForm({
         { name: "name", label: "Nombre" },
         {
           name: "discount",
-          label: "Descuento general (%)",
-          inputMode: "decimal",
+          label: "Descuento general",
+          type: "percent",
+          places: 4,
           help: "Sobre el precio base, para los productos sin precio fijo.",
         },
         ...(list
@@ -55,7 +59,7 @@ export function PriceListForm({
               {
                 name: "replacementId" as const,
                 label: "Al archivar, pasar sus clientes a",
-                type: "select" as const,
+                type: "search" as const,
                 options: others,
                 help: `Clientes que la usan: ${customers}.`,
               },
@@ -63,7 +67,8 @@ export function PriceListForm({
           : []),
       ]}
       onSubmit={(values) => savePriceList({ id: id ?? null, values })}
-      successHref="/listas"
+      onSaved={onSaved}
+      successHref={(savedId) => (id || onSaved ? undefined : `/listas/${savedId}`)}
     />
   );
 }
@@ -73,10 +78,18 @@ type ProductTiersFormProps = {
   tiers?: ProductTiersValues;
   search?: (q: string) => Promise<Option[]>;
   readOnly?: boolean;
+  /** Al guardar, en lugar de quedarse en la página. */
+  onSaved?: () => void;
 };
 
 /** Con `search` y sin `tiers`, agrega un producto a la lista. */
-export function ProductTiersForm({ priceListId, tiers, search, readOnly }: ProductTiersFormProps) {
+export function ProductTiersForm({
+  priceListId,
+  tiers,
+  search,
+  readOnly,
+  onSaved,
+}: ProductTiersFormProps) {
   return (
     <Form
       readOnly={readOnly}
@@ -99,14 +112,24 @@ export function ProductTiersForm({ priceListId, tiers, search, readOnly }: Produ
           type: "lines",
           emptyRow: { minQuantity: "", price: "" },
           columns: [
-            { name: "minQuantity", label: "Desde (cantidad)" },
-            { name: "price", label: "Precio" },
+            {
+              name: "minQuantity",
+              label: "Desde (cantidad)",
+              type: "quantity",
+            },
+            { name: "price", label: "Precio", type: "money", places: 4 },
           ],
           help: tiers && "Quita todas las filas para sacar el producto de la lista.",
         },
       ]}
       onSubmit={(values) => saveProductTiers({ priceListId, values, isNew: !tiers })}
-      successHref={`/listas/${priceListId}`}
+      onSaved={onSaved}
+      successHref={(_, { productId, tiers: rows }) => {
+        if (onSaved) return undefined;
+        // Sin precios, el producto sale de la lista y su página deja de existir.
+        if (!rows.length) return `/listas/${priceListId}`;
+        return tiers ? undefined : `/listas/${priceListId}/precios/${productId}`;
+      }}
     />
   );
 }

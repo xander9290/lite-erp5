@@ -104,7 +104,13 @@ async function writeLines(
 /** Un precio libre o descuento ya autorizado se conserva si no cambió nada de su línea. */
 function checkFreePrices(
   lines: InputLine[],
-  current: { source: string; productId: string; quantity: Decimal; unitPrice: Decimal; discount: Decimal }[],
+  current: {
+    source: string;
+    productId: string;
+    quantity: Decimal;
+    unitPrice: Decimal;
+    discount: Decimal;
+  }[],
 ) {
   const kept = [...current];
   for (const line of lines) {
@@ -115,7 +121,9 @@ function checkFreePrices(
         k.productId === line.productId &&
         k.quantity.equals(line.quantity) &&
         k.discount.equals(line.discount) &&
-        (manual ? k.source === "MANUAL" && k.unitPrice.equals(line.unitPrice) : k.source !== "MANUAL"),
+        (manual
+          ? k.source === "MANUAL" && k.unitPrice.equals(line.unitPrice)
+          : k.source !== "MANUAL"),
     );
     if (i < 0) throw new UserError("No tienes permiso para escribir precios ni descuentos.");
     kept.splice(i, 1);
@@ -136,7 +144,10 @@ export function saveSale(ctx: Ctx, id: string | null, input: SaleInput) {
     if (!customer) throw new UserError("El cliente no existe o está archivado.");
     if (!(await tx.warehouse.count({ where: { id: warehouseId, companyId, active: true } })))
       throw new UserError("El almacén no existe o está archivado.");
-    for (const [field, label] of [["salespersonId", "vendedor"], ["attendedById", "usuario que atendió"]] as const) {
+    for (const [field, label] of [
+      ["salespersonId", "vendedor"],
+      ["attendedById", "usuario que atendió"],
+    ] as const) {
       const active = current?.[field] === input[field] ? undefined : true;
       if (!(await tx.membership.count({ where: { id: input[field], companyId, active } })))
         throw new UserError(`El ${label} no existe o ya no tiene acceso.`);
@@ -199,7 +210,10 @@ export function confirmSale(ctx: Ctx, id: string, confirmed = false) {
     if (sale.status !== "DRAFT") throw new UserError("Esta venta ya no es un borrador.");
     // Bloquea al cliente: dos ventas simultáneas no deben pasar juntas el límite de crédito.
     await tx.$queryRaw`SELECT 1 FROM "Contact" WHERE "id" = ${sale.customerId} FOR UPDATE`;
-    const customer = await tx.contact.findUniqueOrThrow({ where: { id: sale.customerId } });
+    const customer = await tx.contact.findUniqueOrThrow({
+      where: { id: sale.customerId },
+      include: { paymentTerm: true },
+    });
     if (!customer.active || !customer.isCustomer)
       throw new UserError(`${customer.name} está archivado o ya no es cliente.`);
     if (!customer.priceListId)
@@ -226,7 +240,11 @@ export function confirmSale(ctx: Ctx, id: string, confirmed = false) {
           type: "OUT",
           warehouseId: sale.warehouseId,
           reason: `Venta ${sale.folio}`,
-          lines: goods.map(({ productId, quantity, lotCode }) => ({ productId, quantity, lotCode })),
+          lines: goods.map(({ productId, quantity, lotCode }) => ({
+            productId,
+            quantity,
+            lotCode,
+          })),
         })
       : null;
 
@@ -261,7 +279,7 @@ export function confirmSale(ctx: Ctx, id: string, confirmed = false) {
     if (warnings.length && !confirmed) throw new ConfirmError(warnings.join(" "));
 
     const dueDate = new Date(sale.date);
-    if (onCredit) dueDate.setUTCDate(dueDate.getUTCDate() + customer.creditDays);
+    if (onCredit) dueDate.setUTCDate(dueDate.getUTCDate() + (customer.paymentTerm?.days ?? 0));
     await writeLines(tx, companyId, id, rows, stock?.costs);
     await tx.sale.update({
       where: { id },

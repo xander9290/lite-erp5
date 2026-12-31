@@ -1,14 +1,20 @@
 import { pageContext } from "@/core/context";
-import { CompanyForm } from "@/modules/admin";
+import { can } from "@/core/permissions";
+import { CompanyForm, HistoryButton } from "@/modules/admin";
 import { Sheet } from "@/ui/sheet";
 
 export default async function CompanyPage() {
-  const { company, user } = await pageContext("company.write");
+  const { company, user, permissions } = await pageContext("company.write");
   return (
-    <Sheet title="Empresa"
+    <Sheet
+      title="Empresa"
+      tools={can(permissions, "audit.read") && <HistoryButton entity="company" id={company.id} />}
       action={user.isAdmin && { href: "/empresa/nueva", label: "Nueva empresa" }}
     >
-      <CompanyForm key={company.id} company={{ name: company.name, code: company.code, taxId: company.taxId ?? "" }} />
+      <CompanyForm
+        key={company.id}
+        company={{ name: company.name, code: company.code, taxId: company.taxId ?? "" }}
+      />
     </Sheet>
   );
 }

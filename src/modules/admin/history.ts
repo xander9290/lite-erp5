@@ -1,0 +1,154 @@
+import { showDate } from "@/core/dates";
+
+type Data = Record<string, unknown>;
+export type HistoryEntry = { action: string; data: unknown };
+export type Change = { label: string; from?: string; to?: string };
+
+/** Los que no están aquí, como folios y datos internos, no se muestran. */
+const LABELS: Record<string, string> = {
+  active: "Activo",
+  allowsDecimals: "Admite decimales",
+  addresses: "Direcciones",
+  attendedById: "Atendió",
+  barcode: "Código de barras",
+  buyerId: "Comprador",
+  categoryId: "Categoría",
+  code: "Código",
+  creditDays: "Días de crédito",
+  creditLimit: "Límite de crédito",
+  customerId: "Cliente",
+  days: "Días",
+  discount: "Descuento general",
+  email: "Correo",
+  isCustomer: "Es cliente",
+  isDefault: "Agregar a los productos nuevos",
+  isPurchased: "Se compra",
+  isSold: "Se vende",
+  isSupplier: "Es proveedor",
+  kind: "Tipo",
+  label: "Nombre",
+  legalName: "Razón social",
+  lines: "Líneas",
+  name: "Nombre",
+  notes: "Notas",
+  options: "Opciones",
+  parentId: "Dentro de",
+  paymentTermId: "Plazo de pago",
+  people: "Personas de contacto",
+  permissions: "Permisos",
+  phone: "Teléfono",
+  position: "Posición",
+  price: "Precio",
+  priceListId: "Lista de precios",
+  rate: "Tasa",
+  reason: "Motivo",
+  required: "Obligatorio",
+  roleId: "Rol",
+  salespersonId: "Vendedor",
+  sku: "SKU",
+  supplierId: "Proveedor",
+  symbol: "Símbolo",
+  taxId: "RFC",
+  taxIds: "Impuestos",
+  toWarehouseId: "Entra a",
+  total: "Total",
+  tracking: "Seguimiento",
+  type: "Tipo",
+  unitId: "Unidad",
+  units: "Otras unidades",
+  warehouseId: "Almacén",
+};
+const VALUES: Record<string, string> = {
+  GOOD: "Bien",
+  SERVICE: "Servicio",
+  NONE: "Ninguno",
+  LOT: "Por lote y caducidad",
+  SERIAL: "Por número de serie",
+  TRANSFER: "Traslado",
+  WITHHOLDING: "Retención",
+};
+
+const isObject = (v: unknown): v is Data => !!v && typeof v === "object" && !Array.isArray(v);
+/** "10" y "10.00" son iguales; "0123" es un texto, como un teléfono. */
+const isNumber = (v: unknown) => /^-?(0|[1-9]\d{0,14})(\.\d+)?$/.test(String(v));
+const isEmpty = (v: unknown) =>
+  v === null || v === undefined || v === "" || (Array.isArray(v) && !v.length);
+/** PostgreSQL no conserva el orden de las propiedades de un JSON. */
+const stable = (v: unknown): string =>
+  Array.isArray(v)
+    ? `[${v.map(stable)}]`
+    : isObject(v)
+      ? `{${Object.keys(v)
+          .sort()
+          .filter((k) => k !== "id")
+          .map((k) => `${k}:${stable(v[k])}`)}}`
+      : isEmpty(v)
+        ? ""
+        : isNumber(v)
+          ? String(Number(v))
+          : JSON.stringify(v);
+const same = (a: unknown, b: unknown) => stable(a) === stable(b);
+
+/** Lo que cambió en cada registro de auditoría de un mismo documento, del primero al último. */
+export function history(entries: HistoryEntry[], names: Record<string, string> = {}) {
+  let known: Data = {};
+  const show = (v: unknown) => {
+    if (typeof v === "boolean") return v ? "Sí" : "No";
+    if (isEmpty(v)) return "vacío";
+    const text = String(v);
+    return names[text] ?? VALUES[text] ?? showDate(text);
+  };
+  return entries.map(({ action, data: raw }) => {
+    const data = isObject(raw) ? raw : {};
+    const { status, closed, accepted, tiers, previous, percent } = data;
+    const changes: Change[] = [];
+    if (Array.isArray(accepted))
+      changes.push({ label: "Avisos aceptados", to: accepted.map(String).join(" ") });
+    // Precios fijos de una lista: no son datos de la lista, sino de uno de sus productos.
+    if (tiers !== undefined || percent !== undefined) {
+      const prices = (v: unknown) =>
+        Array.isArray(v) && v.length
+          ? v.map((t: Data) => `$${t.price} desde ${t.minQuantity}`).join(", ")
+          : "sin precio fijo";
+      changes.push(
+        percent === undefined
+          ? {
+              label: `Precio de ${show(data.productId)}`,
+              from: prices(previous),
+              to: prices(tiers),
+            }
+          : { label: "Precios fijos", to: `${percent} %` },
+      );
+      return { did: "Modificó", changes };
+    }
+    const { custom, ...fields } = data;
+    const next: Data = { ...fields };
+    if (isObject(custom))
+      for (const [id, value] of Object.entries(custom)) next[`custom.${id}`] = value;
+    // Sin una foto anterior no se sabe qué cambió.
+    if (action !== "create" && Object.keys(known).length)
+      for (const [key, value] of Object.entries(next)) {
+        const label = key.startsWith("custom.") ? names[key.slice(7)] : LABELS[key];
+        if (!label || same(known[key], value)) continue;
+        changes.push(
+          isObject(value) || Array.isArray(value) || Array.isArray(known[key])
+            ? { label }
+            : { label, ...(key in known && { from: show(known[key]) }), to: show(value) },
+        );
+      }
+    known = { ...known, ...next };
+    const did =
+      action === "create"
+        ? "Creó"
+        : status === "CONFIRMED"
+          ? "Confirmó"
+          : status === "CANCELLED"
+            ? "Canceló"
+            : closed === undefined
+              ? "Modificó"
+              : closed
+                ? "Cerró"
+                : "Reabrió";
+    return { did, changes };
+  });
+}

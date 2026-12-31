@@ -2,9 +2,13 @@ import { notFound } from "next/navigation";
 import { pageContext } from "@/core/context";
 import { getCustomFields } from "@/core/custom-fields";
 import { can } from "@/core/permissions";
-import { formatMoney } from "@/core/money";
-import { productPrices } from "@/modules/price-lists";
+import { getProductStock } from "@/modules/inventory";
+import { ProductPricesButton, productPrices } from "@/modules/price-lists";
 import { getProduct, ProductForm, productOptions } from "@/modules/products";
+import { countPurchases } from "@/modules/purchases";
+import { countSales } from "@/modules/sales";
+import { Related } from "@/ui/related";
+import { HistoryButton } from "@/modules/admin";
 import { Sheet } from "@/ui/sheet";
 
 export default async function ProductPage({ params }: PageProps<"/productos/[id]">) {
@@ -12,37 +16,51 @@ export default async function ProductPage({ params }: PageProps<"/productos/[id]
   const { id } = await params;
   const product = await getProduct(ctx, id);
   if (!product) notFound();
-  const prices = can(ctx.permissions, "priceList.read") ? await productPrices(ctx, id) : [];
+  const canPrice = can(ctx.permissions, "product.price");
+  const stock = can(ctx.permissions, "stock.read") ? await getProductStock(ctx, id) : null;
   return (
-    <>
-    <Sheet trail={[{ href: "/productos", label: "Productos" }]} title={product.name}
-      action={
-        product.type === "GOOD" &&
-        can(ctx.permissions, "stock.read") && { href: `/existencias/${id}`, label: "Existencias" }
-      }>
+    <Sheet
+      trail={[{ href: "/productos", label: "Productos" }]}
+      title={product.name}
+      tools={
+        <>
+          {can(ctx.permissions, "audit.read") && <HistoryButton entity="product" id={id} />}
+          {can(ctx.permissions, "priceList.read") && (
+            <ProductPricesButton
+              productId={id}
+              name={product.name}
+              prices={await productPrices(ctx, id)}
+              canEdit={canPrice}
+            />
+          )}
+        </>
+      }
+      status={
+        <Related
+          items={[
+            stock && { href: `/existencias/${id}`, label: "Existencias", count: stock.total },
+            can(ctx.permissions, "sale.read") && {
+              href: `/ventas?producto=${id}`,
+              label: "Ventas",
+              count: await countSales(ctx, { productId: id }),
+            },
+            can(ctx.permissions, "purchase.read") && {
+              href: `/compras?producto=${id}`,
+              label: "Compras",
+              count: await countPurchases(ctx, { productId: id }),
+            },
+          ]}
+        />
+      }
+    >
       <ProductForm
         id={id}
         product={product}
         options={await productOptions(ctx, product)}
         customFields={await getCustomFields(ctx, "PRODUCT")}
-        canPrice={can(ctx.permissions, "product.price")}
+        canPrice={canPrice}
         readOnly={!can(ctx.permissions, "product.write")}
       />
     </Sheet>
-      {prices.length > 1 && (
-        <Sheet title="Precio en cada lista, por una unidad">
-          <table className="table table-sm">
-            <tbody>
-              {prices.map((p) => (
-                <tr key={p.name}>
-                  <td className="px-4">{p.name}</td>
-                  <td className="px-4 text-right tabular-nums">{formatMoney(p.price)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </Sheet>
-      )}
-    </>
   );
 }

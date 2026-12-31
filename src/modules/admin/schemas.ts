@@ -16,7 +16,10 @@ export const companySchema = z.object({
 
 export const roleSchema = z.object({
   name,
-  permissions: z.array(z.enum(permissionKeys)).min(1, "Elige al menos un permiso").transform(withImplied),
+  permissions: z
+    .array(z.enum(permissionKeys))
+    .min(1, "Elige al menos un permiso")
+    .transform(withImplied),
 });
 
 export const newUserSchema = z.object({

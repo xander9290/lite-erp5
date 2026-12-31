@@ -14,9 +14,11 @@ export default async function CatalogPage(props: PageProps<"/catalogos/[tipo]">)
   const path = `/catalogos/${tipo}`;
   const params = await listParams(props.searchParams, ["estado"]);
   return (
-    <Sheet fill
-        title={title}
-        action={can(ctx.permissions, "catalog.write") && { href: `${path}/nuevo`, label: create }}>
+    <Sheet
+      fill
+      title={title}
+      action={can(ctx.permissions, "catalog.write") && { href: `${path}/nuevo`, label: create }}
+    >
       <DataTable
         path={path}
         params={params}

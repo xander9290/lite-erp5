@@ -7,11 +7,36 @@ import { ConfirmError, UserError } from "@/core/errors";
 import { Decimal } from "@/core/money";
 import { can } from "@/core/permissions";
 import { nextFolio } from "@/core/sequence";
-import type { CatalogInput, ProductInput } from "./schemas";
+import { categoryTree, MAX_LEVELS } from "./category-tree";
+import { CATALOGS, type CatalogInput, type ProductInput } from "./schemas";
+
+/** Que quepa en cuatro niveles, sin ciclos y sin activas debajo de archivadas. */
+async function checkCategory(
+  tx: Tx,
+  companyId: string,
+  id: string | null,
+  { parentId, active }: { parentId: string | null; active: boolean },
+) {
+  // De una en una: dos cambios simultáneos podrían meter cada categoría dentro de la otra.
+  await tx.$queryRaw`SELECT 1 FROM "Company" WHERE "id" = ${companyId} FOR NO KEY UPDATE`;
+  const tree = categoryTree(await tx.category.findMany({ where: { companyId } }));
+  const current = tree.find((c) => c.id === id);
+  const parent = tree.find((c) => c.id === parentId);
+  if (parentId && !parent) throw new UserError("La categoría superior no existe.");
+  if (parent && current && (parent.id === id || current.below.includes(parent.id)))
+    throw new UserError("Una categoría no puede quedar dentro de sí misma.");
+  if ((parent?.level ?? 0) + (current?.height ?? 1) > MAX_LEVELS)
+    throw new UserError(`Las categorías admiten hasta ${MAX_LEVELS} niveles.`);
+  if (active && parent && !parent.active)
+    throw new UserError("La categoría superior está archivada.");
+  if (!active && tree.some((c) => c.active && current?.below.includes(c.id)))
+    throw new UserError("Archiva primero sus subcategorías.");
+}
 
 export function saveCatalog({ companyId, ...ctx }: Ctx, id: string | null, input: CatalogInput) {
   const where = { id: id ?? "", companyId };
   return db.$transaction(async (tx) => {
+    if (input.kind === "categorias") await checkCategory(tx, companyId, id, input.values);
     const save = () => {
       switch (input.kind) {
         case "unidades":
@@ -26,9 +51,13 @@ export function saveCatalog({ companyId, ...ctx }: Ctx, id: string | null, input
           return id
             ? tx.tax.update({ where, data: input.values })
             : tx.tax.create({ data: { ...input.values, companyId } });
+        case "plazos":
+          return id
+            ? tx.paymentTerm.update({ where, data: input.values })
+            : tx.paymentTerm.create({ data: { ...input.values, companyId } });
       }
     };
-    const entity = { unidades: "unit", categorias: "category", impuestos: "tax" }[input.kind];
+    const { entity } = CATALOGS[input.kind];
     const row = await save();
     await audit(tx, { ...ctx, companyId }, id ? "update" : "create", entity, row.id, input.values);
     return row;
@@ -83,7 +112,9 @@ export function saveProduct(ctx: Ctx, id: string | null, input: ProductInput, co
       if (name.toLowerCase() === unit.name.toLowerCase())
         throw new UserError(`"${name}" ya es la unidad del producto.`);
       if (!unit.allowsDecimals && !new Decimal(factor).isInteger())
-        throw new UserError(`"${name}" debe contener un número entero: ${unit.name} no usa decimales.`);
+        throw new UserError(
+          `"${name}" debe contener un número entero: ${unit.name} no usa decimales.`,
+        );
     }
     const newTaxes = [...new Set(taxIds)].filter(
       (taxId) => !before?.taxes.some((t) => t.taxId === taxId),
@@ -91,7 +122,10 @@ export function saveProduct(ctx: Ctx, id: string | null, input: ProductInput, co
     const found = await tx.tax.count({ where: { companyId, active: true, id: { in: newTaxes } } });
     if (found !== newTaxes.length) throw new UserError("Un impuesto no existe o está archivado.");
 
-    for (const [field, label] of [["sku", "SKU"], ["barcode", "código de barras"]] as const) {
+    for (const [field, label] of [
+      ["sku", "SKU"],
+      ["barcode", "código de barras"],
+    ] as const) {
       if (!input[field]) continue;
       const owner = await tx.product.findFirst({
         where: { companyId, [field]: input[field], NOT: { id: id ?? "" } },

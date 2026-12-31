@@ -1,9 +1,10 @@
 import "server-only";
 import { sumLines } from "@/core/amounts";
 import type { Ctx } from "@/core/context";
-import { dateText, formatDateTime, today } from "@/core/dates";
+import { dateLabel, dateText, formatDateTime, today } from "@/core/dates";
 import { db } from "@/core/db";
-import { contains, pageArgs, type ListParams } from "@/core/list";
+import type { Prisma } from "@/generated/prisma/client";
+import { contains, inDates, pageArgs, sortBy, type ListParams } from "@/core/list";
 import { Decimal, decimalText, formatMoney } from "@/core/money";
 import { belowMinimum } from "@/modules/inventory";
 import { proposedCost, type PurchasedProduct } from "./pricing";
@@ -25,6 +26,11 @@ export async function listPurchases(ctx: Ctx, params: ListParams) {
   const where = {
     companyId: ctx.companyId,
     ...status,
+    date: inDates(params),
+    ...(filters.proveedor && { supplierId: filters.proveedor }),
+    ...(filters.producto && {
+      lines: { some: { productId: filters.producto } },
+    }),
     ...(q && {
       OR: [
         { folio: contains(q) },
@@ -42,7 +48,19 @@ export async function listPurchases(ctx: Ctx, params: ListParams) {
         buyer: person,
         _count: { select: { receipts: { where: { cancelledAt: null } } } },
       },
-      orderBy: [{ date: "desc" }, { createdAt: "desc" }, { id: "asc" }],
+      orderBy: sortBy<Prisma.PurchaseOrderByWithRelationInput>(
+        params,
+        {
+          folio: (folio) => ({ folio }),
+          fecha: (date) => ({ date }),
+          proveedor: (supplierName) => ({ supplierName }),
+          comprador: (name) => ({ buyer: { user: { name } } }),
+          espera: (sort) => ({ expectedDate: { sort, nulls: "last" } }),
+          // Ordenar por total también revelaría los costos.
+          ...(seesCosts(ctx) && { total: (total) => ({ total }) }),
+        },
+        [{ date: "desc" }, { createdAt: "desc" }, { id: "asc" }],
+      ),
       ...pageArgs(params),
     }),
     db.purchase.count({ where }),
@@ -51,8 +69,8 @@ export async function listPurchases(ctx: Ctx, params: ListParams) {
     rows: rows.map((p) => ({
       id: p.id,
       folio: p.folio,
-      date: dateText(p.date),
-      expectedDate: dateText(p.expectedDate),
+      date: dateLabel(p.date),
+      expectedDate: dateLabel(p.expectedDate),
       late: p.pending && !!p.expectedDate && dateText(p.expectedDate) < today(),
       supplier: p.supplierName,
       buyer: p.buyer.user.name,
@@ -72,6 +90,18 @@ export async function listPurchases(ctx: Ctx, params: ListParams) {
     total,
   };
 }
+
+/** Cuántas compras tiene un proveedor o un producto. */
+export const countPurchases = (
+  { companyId }: Ctx,
+  of: { supplierId: string } | { productId: string },
+) =>
+  db.purchase.count({
+    where: {
+      companyId,
+      ...("supplierId" in of ? of : { lines: { some: { productId: of.productId } } }),
+    },
+  });
 
 /** Unidades, impuestos y último costo de los productos elegidos en una compra. */
 export async function purchaseProducts(
@@ -100,7 +130,11 @@ export async function purchaseProducts(
       distinct: ["purchaseLineId"],
     }),
     db.purchaseLine.findMany({
-      where: { companyId, productId: { in: ids }, purchase: { supplierId, status: "CONFIRMED" } },
+      where: {
+        companyId,
+        productId: { in: ids },
+        purchase: { supplierId, status: "CONFIRMED" },
+      },
       orderBy: [{ purchase: { confirmedAt: "desc" } }, { position: "asc" }],
       distinct: ["productId"],
     }),
@@ -114,6 +148,7 @@ export async function purchaseProducts(
     return {
       id: p.id,
       symbol: p.unit.symbol,
+      decimals: p.unit.allowsDecimals,
       unitName: p.unit.name,
       units: p.units.map((u) => ({ name: u.name, factor: u.factor.toFixed() })),
       taxes: p.taxes.map(({ tax }) => ({
@@ -145,7 +180,10 @@ export async function suggestedLines(ctx: Ctx, warehouseId: string) {
     orders
       .flatMap((o) => o.lines)
       .filter((l) => l.productId === productId)
-      .reduce((sum, l) => sum.plus(l.quantity.times(l.factor)).minus(received.get(l.id) ?? 0), zero);
+      .reduce(
+        (sum, l) => sum.plus(l.quantity.times(l.factor)).minus(received.get(l.id) ?? 0),
+        zero,
+      );
   const needed = missing
     .map((m) => ({ ...m, missing: m.missing.minus(onOrder(m.productId)) }))
     .filter((m) => m.missing.greaterThan(0))
@@ -181,7 +219,10 @@ export async function getPurchaseValues(
     where: { id, companyId },
     include: {
       supplier: true,
-      lines: { orderBy: { position: "asc" }, include: { product: { include: { unit: true } } } },
+      lines: {
+        orderBy: { position: "asc" },
+        include: { product: { include: { unit: true } } },
+      },
     },
   });
   return (
@@ -213,7 +254,10 @@ export async function getPurchase(ctx: Ctx, id: string) {
       company: true,
       warehouse: true,
       buyer: person,
-      lines: { orderBy: { position: "asc" }, include: { product: true } },
+      lines: {
+        orderBy: { position: "asc" },
+        include: { product: { include: { unit: true } } },
+      },
       receipts: {
         orderBy: { createdAt: "asc" },
         include: {
@@ -235,7 +279,10 @@ export async function getPurchase(ctx: Ctx, id: string) {
     .filter((r) => !r.cancelledAt)
     .flatMap((r) => r.lines.map((l) => ({ ...l, folio: r.folio })));
   const { taxes } = sumLines(
-    p.lines.map((l) => ({ ...l, taxes: l.taxes as { name: string; amount: string }[] })),
+    p.lines.map((l) => ({
+      ...l,
+      taxes: l.taxes as { name: string; amount: string }[],
+    })),
   );
   const left = (l: (typeof active)[number]) =>
     l.returns.reduce((sum, r) => sum.minus(r.quantity), l.quantity);
@@ -257,6 +304,7 @@ export async function getPurchase(ctx: Ctx, id: string) {
       equals: l.factor.equals(1) ? "" : `${ordered.toFixed()} ${l.symbol}`,
       received: `${received.toFixed()} ${l.symbol}`,
       left: ordered.minus(received).toFixed(),
+      decimals: l.product.unit.allowsDecimals,
       unitCost: money(l.unitCost),
       netCost: costs ? decimalText(net.toDecimalPlaces(4)) : "",
       discount: costs && !l.discount.isZero() ? `${l.discount.toFixed()} %` : "",
@@ -271,20 +319,24 @@ export async function getPurchase(ctx: Ctx, id: string) {
     closed: !!p.closedAt,
     showCosts: costs,
     company: { name: p.company.name, taxId: p.company.taxId },
+    supplierId: p.supplierId,
     supplier: p.supplierName,
     supplierTaxId: p.supplierTaxId,
     buyer: p.buyer.user.name,
     warehouseId: p.warehouseId,
     warehouse: p.warehouse.name,
-    date: dateText(p.date),
-    expectedDate: dateText(p.expectedDate),
+    date: dateLabel(p.date),
+    expectedDate: dateLabel(p.expectedDate),
     late: p.pending && !!p.expectedDate && dateText(p.expectedDate) < today(),
     notes: p.notes,
     lines,
     totals: costs
       ? [
           { name: "Subtotal", amount: formatMoney(p.subtotal) },
-          ...taxes.map((t) => ({ name: t.name, amount: formatMoney(t.amount) })),
+          ...taxes.map((t) => ({
+            name: t.name,
+            amount: formatMoney(t.amount),
+          })),
           { name: "Total", amount: formatMoney(p.total) },
         ]
       : [],
@@ -322,6 +374,7 @@ export async function getPurchase(ctx: Ctx, id: string) {
           id: l.id,
           label: [line.name, l.lotCode, l.folio].filter(Boolean).join(" · "),
           left: `${left(l).toFixed()} ${line.symbol}`,
+          decimals: line.product.unit.allowsDecimals,
         };
       }),
   };

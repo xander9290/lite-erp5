@@ -1,7 +1,8 @@
 import "server-only";
 import type { Ctx } from "@/core/context";
 import { db, type Tx } from "@/core/db";
-import { contains, pageArgs, type ListParams } from "@/core/list";
+import type { Prisma } from "@/generated/prisma/client";
+import { contains, pageArgs, sortBy, type ListParams } from "@/core/list";
 import { decimalText, formatMoney, type Decimal } from "@/core/money";
 import { adjustPrice, listPrice } from "./pricing";
 import type { PriceListValues, ProductTiersValues } from "./schemas";
@@ -16,7 +17,15 @@ export async function listPriceLists({ companyId }: Ctx, params: ListParams) {
     db.priceList.findMany({
       where,
       include: { _count: { select: { contacts: true } } },
-      orderBy: { name: "asc" },
+      orderBy: sortBy<Prisma.PriceListOrderByWithRelationInput>(
+        params,
+        {
+          nombre: (name) => ({ name }),
+          descuento: (discount) => ({ discount }),
+          clientes: (_count) => ({ contacts: { _count } }),
+        },
+        [{ name: "asc" }],
+      ),
       ...pageArgs(params),
     }),
     db.priceList.count({ where }),
@@ -32,19 +41,24 @@ export async function listPriceLists({ companyId }: Ctx, params: ListParams) {
   };
 }
 
+const priceListValues = (l: {
+  name: string;
+  discount: Decimal;
+  active: boolean;
+}): PriceListValues => ({
+  name: l.name,
+  discount: l.discount.toFixed(),
+  active: l.active,
+  replacementId: "",
+});
+
 export async function getPriceList({ companyId }: Ctx, id: string) {
   const list = await db.priceList.findFirst({
     where: { id, companyId },
     include: { _count: { select: { contacts: true } } },
   });
   if (!list) return null;
-  const values: PriceListValues = {
-    name: list.name,
-    discount: list.discount.toFixed(),
-    active: list.active,
-    replacementId: "",
-  };
-  return { values, customers: list._count.contacts };
+  return { values: priceListValues(list), customers: list._count.contacts };
 }
 
 /** Listas activas para elegir, más `current` aunque esté archivada. */
@@ -154,22 +168,42 @@ export async function priceOptions(
   );
 }
 
-/** Precio base y de cada lista activa para un producto y una cantidad. */
-export async function productPrices({ companyId }: Ctx, productId: string, quantity = 1) {
+/** Precio de un producto en cada lista activa, con lo necesario para cambiarlo. */
+export async function productPrices({ companyId }: Ctx, productId: string) {
   const [product, lists] = await Promise.all([
-    db.product.findFirstOrThrow({ where: { id: productId, companyId } }),
+    db.product.findFirstOrThrow({ where: { id: productId, companyId }, include: { unit: true } }),
     db.priceList.findMany({
       where: { companyId, active: true },
-      include: { items: { where: { productId } } },
+      include: {
+        items: { where: { productId }, orderBy: { minQuantity: "asc" } },
+        _count: { select: { contacts: true } },
+      },
       orderBy: { name: "asc" },
     }),
   ]);
-  return [
-    { priceListId: null, name: "Precio base", price: product.price },
-    ...lists.map((l) => ({
-      priceListId: l.id,
-      name: l.name,
-      price: listPrice(product.price, { discount: l.discount, tiers: l.items }, quantity),
+  const { symbol } = product.unit;
+  return {
+    base: formatMoney(product.price),
+    symbol,
+    lists: lists.map((l) => ({
+      id: l.id,
+      customers: l._count.contacts,
+      values: priceListValues(l),
+      price: formatMoney(listPrice(product.price, { discount: l.discount, tiers: l.items }, 1)),
+      discounted: formatMoney(listPrice(product.price, { discount: l.discount, tiers: [] }, 1)),
+      detail: l.items.length
+        ? l.items
+            .map((t) => `Desde ${t.minQuantity.toFixed()} ${symbol}: ${formatMoney(t.price)}`)
+            .join(" · ")
+        : l.discount.isZero()
+          ? "Igual al precio base"
+          : `Base menos ${l.discount.toFixed()} %`,
+      tiers: l.items.map((t) => ({
+        minQuantity: t.minQuantity.toFixed(),
+        price: decimalText(t.price),
+      })),
     })),
-  ];
+  };
 }
+
+export type ProductPrices = Awaited<ReturnType<typeof productPrices>>;

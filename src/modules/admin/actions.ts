@@ -1,10 +1,18 @@
 "use server";
 import { z } from "zod";
 import { action } from "@/core/action";
-import { getSession } from "@/core/context";
+import { getContext, getSession } from "@/core/context";
 import { db } from "@/core/db";
 import { UserError } from "@/core/errors";
-import { customFieldSchema, companySchema, memberSchema, newUserSchema, roleSchema } from "./schemas";
+import { can } from "@/core/permissions";
+import { recordHistory } from "./queries";
+import {
+  customFieldSchema,
+  companySchema,
+  memberSchema,
+  newUserSchema,
+  roleSchema,
+} from "./schemas";
 import * as service from "./service";
 
 const id = z.string().min(1);
@@ -46,3 +54,10 @@ export const saveCustomField = action(
   z.object({ id: id.nullable(), values: customFieldSchema }),
   (ctx, { id, values }) => service.saveCustomField(ctx, id, values),
 );
+
+export async function findHistory(entity: string, entityId: string) {
+  const ctx = await getContext();
+  return ctx && can(ctx.permissions, "audit.read")
+    ? recordHistory(ctx, String(entity), String(entityId))
+    : [];
+}

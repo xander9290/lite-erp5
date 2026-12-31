@@ -12,7 +12,7 @@ const BADGES = { DRAFT: "badge-ghost", CONFIRMED: "badge-success", CANCELLED: "b
 
 export default async function PurchasesPage({ searchParams }: PageProps<"/compras">) {
   const ctx = await pageContext("purchase.read");
-  const params = await listParams(searchParams, ["estado"]);
+  const params = await listParams(searchParams, ["estado", "proveedor", "producto"]);
   const canWrite = can(ctx.permissions, "purchase.write");
   const purchases = await listPurchases(ctx, params);
   return (
@@ -39,6 +39,7 @@ export default async function PurchasesPage({ searchParams }: PageProps<"/compra
       <DataTable
         path="/compras"
         params={params}
+        dates
         filters={[
           {
             name: "estado",
@@ -55,12 +56,13 @@ export default async function PurchasesPage({ searchParams }: PageProps<"/compra
         ]}
         {...purchases}
         columns={[
-          { label: "Folio", render: (p) => p.folio },
-          { label: "Fecha", render: (p) => p.date },
-          { label: "Proveedor", render: (p) => p.supplier },
-          { label: "Comprador", render: (p) => p.buyer },
+          { label: "Folio", sort: "folio", render: (p) => p.folio },
+          { label: "Fecha", sort: "fecha", render: (p) => p.date },
+          { label: "Proveedor", sort: "proveedor", render: (p) => p.supplier },
+          { label: "Comprador", sort: "comprador", render: (p) => p.buyer },
           {
             label: "Se espera",
+            sort: "espera",
             render: (p) => (
               <span
                 className={p.late ? "font-semibold text-error" : ""}
@@ -79,7 +81,7 @@ export default async function PurchasesPage({ searchParams }: PageProps<"/compra
             ),
           },
           { label: "Recepción", render: (p) => p.reception },
-          { label: "Total", render: (p) => p.total, numeric: true },
+          { label: "Total", sort: "total", render: (p) => p.total, numeric: true },
         ]}
         rowHref={(p) => `/compras/${p.id}`}
       />

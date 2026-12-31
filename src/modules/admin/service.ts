@@ -5,10 +5,16 @@ import type { Ctx } from "@/core/context";
 import { db, type Tx } from "@/core/db";
 import { UserError } from "@/core/errors";
 import { can } from "@/core/permissions";
-import { createGenericContact } from "@/modules/contacts";
+import { createContactDefaults } from "@/modules/contacts";
 import { createDefaultWarehouse } from "@/modules/inventory";
 import { createProductDefaults } from "@/modules/products";
-import type { CompanyInput, CustomFieldInput, MemberInput, NewUserInput, RoleInput } from "./schemas";
+import type {
+  CompanyInput,
+  CustomFieldInput,
+  MemberInput,
+  NewUserInput,
+  RoleInput,
+} from "./schemas";
 
 /** Nadie puede conceder ni modificar permisos que no tiene. */
 function assertCovers(ctx: Ctx, permissions: string[]) {
@@ -34,7 +40,7 @@ export function createCompany(userId: string, input: CompanyInput) {
       data: { companyId: company.id, name: "Administrador", permissions: ["*"] },
     });
     await tx.membership.create({ data: { userId, companyId: company.id, roleId: role.id } });
-    await createGenericContact(tx, company.id);
+    await createContactDefaults(tx, company.id);
     await createProductDefaults(tx, company.id);
     await createDefaultWarehouse(tx, company.id);
     await audit(tx, { userId, companyId: company.id }, "create", "company", company.id, input);

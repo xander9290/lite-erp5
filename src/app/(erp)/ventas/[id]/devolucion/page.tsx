@@ -27,6 +27,7 @@ export default async function SaleReturnPage({ params }: PageProps<"/ventas/[id]
             id: l.id,
             label: l.lotCode ? `${l.name} · ${l.lotCode}` : l.name,
             left: l.left,
+            decimals: l.decimals,
           }))}
       />
     </Sheet>

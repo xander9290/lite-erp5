@@ -7,17 +7,19 @@ import { contactSchema } from "@/modules/contacts/schemas";
 import { saveContact } from "@/modules/contacts/service";
 import { adjustPrice, listPrice } from "@/modules/price-lists/pricing";
 import { listItems, productPrices } from "@/modules/price-lists/queries";
-import {
-  percentSchema,
-  priceListSchema,
-  productTiersSchema,
-} from "@/modules/price-lists/schemas";
+import { percentSchema, priceListSchema, productTiersSchema } from "@/modules/price-lists/schemas";
 import * as service from "@/modules/price-lists/service";
 import { newCompany } from "./helpers";
 
 const d = (n: string | number) => new Decimal(n);
 const list = (changes = {}) =>
-  priceListSchema.parse({ name: "Mayoreo", discount: "5", active: true, replacementId: "", ...changes });
+  priceListSchema.parse({
+    name: "Mayoreo",
+    discount: "5",
+    active: true,
+    replacementId: "",
+    ...changes,
+  });
 const page = { q: "", page: 1, filters: {} };
 
 let a: Ctx;
@@ -62,7 +64,7 @@ const customer = (priceListId: string, name = "Cliente") =>
     salespersonId: "",
     priceListId,
     creditLimit: "0",
-    creditDays: "0",
+    paymentTermId: "",
     active: true,
     addresses: [],
     people: [],
@@ -121,7 +123,16 @@ test("guarda, reemplaza y quita los precios de un producto", async () => {
   ]);
   await expect(setTiers(a, id, product.id, [["1", "1"]])).rejects.toThrow("ya está en la lista");
   // Intercambiar cantidades no choca con la llave.
-  await setTiers(a, id, product.id, [["1", "90"], ["10", "80"]], false);
+  await setTiers(
+    a,
+    id,
+    product.id,
+    [
+      ["1", "90"],
+      ["10", "80"],
+    ],
+    false,
+  );
   const log = await db.auditLog.findFirstOrThrow({
     where: { entityId: id },
     orderBy: { createdAt: "desc" },
@@ -132,9 +143,10 @@ test("guarda, reemplaza y quita los precios de un producto", async () => {
       { minQuantity: "10", price: "90" },
     ],
   });
-  expect((await productPrices(a, product.id, 10)).map((p) => [p.name, p.price.toFixed()])).toEqual([
-    ["Precio base", "100"],
-    ["Mayoreo", "80"],
+  const prices = await productPrices(a, product.id);
+  expect(prices.base).toBe("$100.00");
+  expect(prices.lists).toMatchObject([
+    { values: { name: "Mayoreo" }, price: "$90.00", detail: expect.stringContaining("$80.00") },
   ]);
   await setTiers(a, id, product.id, [], false);
   expect((await listItems(a, id, page)).total).toBe(0);

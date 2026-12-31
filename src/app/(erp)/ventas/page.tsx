@@ -9,7 +9,7 @@ const BADGES = { DRAFT: "badge-ghost", CONFIRMED: "badge-success", CANCELLED: "b
 
 export default async function SalesPage({ searchParams }: PageProps<"/ventas">) {
   const ctx = await pageContext("sale.read");
-  const params = await listParams(searchParams, ["estado"]);
+  const params = await listParams(searchParams, ["estado", "cliente", "producto"]);
   return (
     <Sheet
       fill
@@ -19,6 +19,7 @@ export default async function SalesPage({ searchParams }: PageProps<"/ventas">) 
       <DataTable
         path="/ventas"
         params={params}
+        dates
         filters={[
           {
             name: "estado",
@@ -35,11 +36,11 @@ export default async function SalesPage({ searchParams }: PageProps<"/ventas">) 
         ]}
         {...await listSales(ctx, params)}
         columns={[
-          { label: "Folio", render: (s) => s.folio },
-          { label: "Fecha", render: (s) => s.date },
-          { label: "Cliente", render: (s) => s.customer },
-          { label: "Vendedor", render: (s) => s.salesperson },
-          { label: "Atendió", render: (s) => s.attendedBy },
+          { label: "Folio", sort: "folio", render: (s) => s.folio },
+          { label: "Fecha", sort: "fecha", render: (s) => s.date },
+          { label: "Cliente", sort: "cliente", render: (s) => s.customer },
+          { label: "Vendedor", sort: "vendedor", render: (s) => s.salesperson },
+          { label: "Atendió", sort: "atendio", render: (s) => s.attendedBy },
           {
             label: "Estado",
             render: (s) => (
@@ -48,9 +49,10 @@ export default async function SalesPage({ searchParams }: PageProps<"/ventas">) 
               </span>
             ),
           },
-          { label: "Total", render: (s) => s.total, numeric: true },
+          { label: "Total", sort: "total", render: (s) => s.total, numeric: true },
           {
             label: "Saldo",
+            sort: "saldo",
             numeric: true,
             render: (s) => (
               <span

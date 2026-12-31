@@ -2,6 +2,8 @@
 import { Plus, Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 import type { Option } from "./form";
+import { DateField } from "./date-field";
+import { isNumberKind, NumberField, type NumberKind } from "./number-field";
 import { SearchField } from "./search-field";
 import {
   get,
@@ -16,7 +18,11 @@ import {
 export type LineColumn<T extends FieldValues> = {
   name: string;
   label: string;
-  type?: "text" | "email" | "date" | "checkbox";
+  type?: "text" | "email" | "date" | "checkbox" | NumberKind;
+  /** Decimales que admite un número, si no son los de su tipo. */
+  places?: number | ((row: number, form: UseFormReturn<T>) => number);
+  /** Lo convierte en un menú con estas opciones. */
+  options?: Option[];
   /** Busca un registro; `labelName` es la columna que guarda su nombre. */
   search?: {
     find: (q: string) => Promise<Option[]>;
@@ -25,6 +31,8 @@ export type LineColumn<T extends FieldValues> = {
   };
   /** Celda propia, para lo calculado o con opciones distintas en cada fila. */
   render?: (row: number, form: UseFormReturn<T>) => ReactNode;
+  /** Alinea el título de una celda propia a la derecha. */
+  numeric?: boolean;
   /** Clase de ancho mínimo; por defecto "min-w-24". */
   width?: string;
 };
@@ -55,19 +63,23 @@ export function LinesField<T extends FieldValues>({
   });
   const errors = form.formState.errors;
   const listError = get(errors, name) as
-    | { message?: string; root?: { message?: string } }
-    | undefined;
+    { message?: string; root?: { message?: string } } | undefined;
   const message = listError?.root?.message ?? listError?.message;
   return (
-    <div className="flex min-w-0 flex-col gap-2">
+    <div className="flex min-w-0 flex-col">
       {fields.length > 0 && (
-        <div className="overflow-x-auto rounded-box border border-base-300">
+        <div className="overflow-x-auto">
           <table className="lines table">
             <thead>
               <tr>
                 <th className="w-10">#</th>
                 {columns.map((c) => (
-                  <th key={c.name}>{c.label}</th>
+                  <th
+                    key={c.name}
+                    className={isNumberKind(c.type) || c.numeric ? "text-right" : ""}
+                  >
+                    {c.label}
+                  </th>
                 ))}
                 <th className="w-10">
                   <span className="sr-only">Quitar</span>
@@ -98,13 +110,46 @@ export function LinesField<T extends FieldValues>({
                             accessibleLabel={`${c.label}, fila ${i + 1}`}
                             invalid={!!error}
                           />
+                        ) : c.options ? (
+                          <select
+                            aria-label={`${c.label}, fila ${i + 1}`}
+                            aria-invalid={!!error}
+                            className="select w-full select-sm"
+                            {...form.register(path)}
+                          >
+                            <option value="">Elige</option>
+                            {c.options.map((o) => (
+                              <option key={o.value} value={o.value}>
+                                {o.label}
+                              </option>
+                            ))}
+                          </select>
+                        ) : c.type === "date" ? (
+                          <DateField
+                            form={form}
+                            name={path}
+                            accessibleLabel={`${c.label}, fila ${i + 1}`}
+                            invalid={!!error}
+                          />
+                        ) : isNumberKind(c.type) ? (
+                          <NumberField
+                            form={form}
+                            name={path}
+                            kind={c.type}
+                            places={typeof c.places === "function" ? c.places(i, form) : c.places}
+                            accessibleLabel={`${c.label}, fila ${i + 1}`}
+                            invalid={!!error}
+                          />
                         ) : (
                           <input
+                            autoComplete="off"
                             type={c.type ?? "text"}
                             aria-label={`${c.label}, fila ${i + 1}`}
                             aria-invalid={!!error}
                             className={
-                              c.type === "checkbox" ? "checkbox checkbox-sm" : "input input-sm w-full"
+                              c.type === "checkbox"
+                                ? "checkbox checkbox-sm"
+                                : "input input-sm w-full"
                             }
                             {...form.register(path)}
                           />
@@ -131,19 +176,25 @@ export function LinesField<T extends FieldValues>({
           </table>
         </div>
       )}
-      {message && <p className="text-sm text-error">{message}</p>}
-      {help && <div className="text-sm">{help}</div>}
-      {!readOnly && (
-        <button
-          type="button"
-          className="btn btn-secondary btn-sm self-start"
-          onClick={() => append(emptyRow as FieldArray<T, ArrayPath<T>>)}
-        >
-          <Plus size={15} aria-hidden="true" />
-          Agregar línea
-        </button>
-      )}
-      {readOnly && !fields.length && <p className="text-sm">Sin registros.</p>}
+      <div className="flex flex-wrap items-start gap-3 p-3 empty:hidden">
+        {!readOnly && (
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => append(emptyRow as FieldArray<T, ArrayPath<T>>)}
+          >
+            <Plus size={15} aria-hidden="true" />
+            Agregar línea
+          </button>
+        )}
+        {readOnly && !fields.length && <p className="text-sm">Sin registros.</p>}
+        {(message || help) && (
+          <div className="flex min-w-0 flex-1 basis-64 flex-col gap-1 text-sm">
+            {message && <p className="text-error">{message}</p>}
+            {help}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

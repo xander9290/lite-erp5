@@ -13,7 +13,13 @@ export default async function TiersPage({ params }: PageProps<"/listas/[id]/prec
   ]);
   if (!list || !product) notFound();
   return (
-    <Sheet trail={[{ href: "/listas", label: "Listas de precios" }, { href: `/listas/${id}`, label: list.values.name }]} title={product.name}>
+    <Sheet
+      trail={[
+        { href: "/listas", label: "Listas de precios" },
+        { href: `/listas/${id}`, label: list.values.name },
+      ]}
+      title={product.name}
+    >
       <p className="border-b border-base-300 px-4 py-2 text-sm">
         Lista {list.values.name} · precio base {product.base}
       </p>

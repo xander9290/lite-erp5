@@ -1,17 +1,24 @@
-import { ChevronLeft, ChevronRight, Inbox, Search } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Inbox, Search } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { PAGE_SIZE, type ListParams } from "@/core/list";
+import { listHref, PAGE_SIZE, type ListParams } from "@/core/list";
+import { ListFilters, type Filter } from "./list-filters";
 
-type Filter = { name: string; label: string; options: { value: string; label: string }[] };
-
-type Column<T> = { label: string; render: (row: T) => ReactNode; numeric?: boolean };
+type Column<T> = {
+  label: string;
+  render: (row: T) => ReactNode;
+  numeric?: boolean;
+  /** Nombre con el que la consulta sabe ordenar por esta columna. */
+  sort?: string;
+};
 
 type Props<T> = {
   path: string;
   params: ListParams;
   /** Sus nombres deben coincidir con los que recibe `listParams`. */
   filters?: Filter[];
+  /** Agrega el filtro de fechas; la consulta lo aplica con `inDates` o `inDays`. */
+  dates?: boolean;
   rows: T[];
   total: number;
   columns: Column<T>[];
@@ -22,20 +29,47 @@ type Props<T> = {
 /** Tabla común, dentro de una `Sheet` con `fill`: búsqueda y paginación viven en la URL. */
 export function DataTable<T extends { id: string }>({
   path,
-  params: { q, page, filters: active },
+  params,
   filters = [],
+  dates,
   rows,
   total,
   columns,
   rowHref,
 }: Props<T>) {
+  const { q, page, filters: active, sort, from, to } = params;
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  const href = (n: number) => `${path}?${new URLSearchParams({ ...active, q, page: String(n) })}`;
+  const href = (n: number) => listHref(path, { ...params, page: n });
   const first = (page - 1) * PAGE_SIZE + 1;
-  const filtered = !!q || filters.some((f) => active[f.name]);
+  const filtered = !!(q || from || to) || filters.some((f) => active[f.name]);
   // Hasta cinco páginas alrededor de la actual.
   const start = Math.max(1, Math.min(page - 2, pages - 4));
   const nearby = Array.from({ length: Math.min(5, pages) }, (_, i) => start + i);
+  /** Primer clic, el orden natural de la columna; segundo, el contrario; tercero, el de siempre. */
+  const header = ({ label, numeric, sort: name }: Column<T>) => {
+    if (!name) return label;
+    const [first, second] = numeric ? [`-${name}`, name] : [name, `-${name}`];
+    const next = sort === first ? second : sort === second ? "" : first;
+    const Icon = sort === `-${name}` ? ArrowDown : ArrowUp;
+    return (
+      <Link
+        href={listHref(path, { ...params, sort: next, page: 1 })}
+        replace
+        scroll={false}
+        title={`Ordenar por ${label.toLowerCase()}`}
+        className="group inline-flex items-center gap-1 hover:text-primary"
+      >
+        {label}
+        <Icon
+          size={13}
+          aria-hidden="true"
+          className={
+            sort === first || sort === second ? "text-primary" : "opacity-0 group-hover:opacity-50"
+          }
+        />
+      </Link>
+    );
+  };
   const arrow = (n: number, label: string, icon: ReactNode) =>
     n >= 1 && n <= pages ? (
       <Link href={href(n)} aria-label={label} className="btn btn-square btn-ghost btn-sm">
@@ -48,41 +82,7 @@ export function DataTable<T extends { id: string }>({
     );
   return (
     <>
-      <form action={path} className="flex flex-wrap gap-2 border-b border-base-300 px-4 py-2">
-        {/* Conserva en la URL los parámetros que no tienen selector. */}
-        {Object.entries(active)
-          .filter(([name]) => !filters.some((f) => f.name === name))
-          .map(([name, value]) => (
-            <input key={name} type="hidden" name={name} value={value} />
-          ))}
-        <label className="input input-sm w-64">
-          <Search size={15} className="opacity-50" aria-hidden="true" />
-          <input
-            key={q}
-            type="search"
-            name="q"
-            defaultValue={q}
-            placeholder="Buscar"
-            aria-label="Buscar"
-          />
-        </label>
-        {filters.map((f) => (
-          <select
-            key={`${f.name}-${active[f.name]}`}
-            name={f.name}
-            defaultValue={active[f.name]}
-            aria-label={f.label}
-            className="select w-auto select-sm"
-          >
-            {f.options.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </select>
-        ))}
-        <button className="btn btn-secondary btn-sm">Buscar</button>
-      </form>
+      <ListFilters path={path} params={params} filters={filters} dates={dates} />
       <div
         role="region"
         aria-label="Resultados"
@@ -93,8 +93,18 @@ export function DataTable<T extends { id: string }>({
           <thead>
             <tr>
               {columns.map((c) => (
-                <th key={c.label} className={`px-4 py-3 ${c.numeric ? "text-right" : ""}`}>
-                  {c.label}
+                <th
+                  key={c.label}
+                  aria-sort={
+                    c.sort && sort === c.sort
+                      ? "ascending"
+                      : c.sort && sort === `-${c.sort}`
+                        ? "descending"
+                        : undefined
+                  }
+                  className={`px-4 py-3 ${c.numeric ? "text-right" : ""}`}
+                >
+                  {header(c)}
                 </th>
               ))}
               {rowHref && <th className="w-12" aria-label="Abrir" />}
@@ -143,7 +153,9 @@ export function DataTable<T extends { id: string }>({
                 <Inbox size={24} aria-hidden="true" />
               )}
             </span>
-            <p className="font-semibold">{filtered ? "Sin coincidencias" : "Aún no hay registros"}</p>
+            <p className="font-semibold">
+              {filtered ? "Sin coincidencias" : "Aún no hay registros"}
+            </p>
             {filtered && (
               <Link href={path} className="btn btn-ghost btn-sm">
                 Quitar filtros

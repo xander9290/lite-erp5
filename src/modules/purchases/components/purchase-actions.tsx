@@ -1,8 +1,10 @@
 "use client";
-import { Ban, Check, PackageX, Printer, RotateCcw } from "lucide-react";
+import { Ban, Check, PackageX, RotateCcw } from "lucide-react";
 import { useWatch, type UseFormReturn } from "react-hook-form";
 import { ConfirmActions } from "@/ui/confirm-actions";
 import { Form, type Option } from "@/ui/form";
+import { PrintLink } from "@/ui/print-link";
+import { NumberField } from "@/ui/number-field";
 import {
   cancelPurchase,
   cancelReceipt,
@@ -16,6 +18,7 @@ import { receiptSchema, returnSchema, type ReceiptValues } from "../schemas";
 
 type PurchaseActionsProps = {
   id: string;
+  folio: string;
   canConfirm?: boolean;
   canClose?: boolean;
   canReopen?: boolean;
@@ -24,7 +27,7 @@ type PurchaseActionsProps = {
   disabled?: boolean;
 };
 
-export function PurchaseActions({ id, disabled, ...can }: PurchaseActionsProps) {
+export function PurchaseActions({ id, folio, disabled, ...can }: PurchaseActionsProps) {
   const icon = { size: 15, "aria-hidden": true } as const;
   const actions = [
     can.canConfirm && {
@@ -55,15 +58,7 @@ export function PurchaseActions({ id, disabled, ...can }: PurchaseActionsProps) 
   ];
   return (
     <>
-      <a
-        href={`/imprimir/compras/${id}`}
-        target="_blank"
-        rel="noreferrer"
-        className="btn btn-ghost btn-sm"
-      >
-        <Printer {...icon} />
-        Imprimir
-      </a>
+      <PrintLink href={`/imprimir/compras/${id}`} name={folio} />
       <ConfirmActions
         disabled={disabled}
         title={disabled ? "Guarda o descarta los cambios primero" : undefined}
@@ -98,6 +93,7 @@ type PendingLine = {
   unitName: string;
   tracking: "NONE" | "LOT" | "SERIAL";
   left: string;
+  decimals: boolean;
   netCost: string;
 };
 
@@ -111,7 +107,11 @@ type ReceiptFormProps = {
   showCosts: boolean;
 };
 
-type CellProps = { form: UseFormReturn<ReceiptValues>; row: number; lines: PendingLine[] };
+type CellProps = {
+  form: UseFormReturn<ReceiptValues>;
+  row: number;
+  lines: PendingLine[];
+};
 
 function ProductCell({ form, row, lines }: CellProps) {
   const error = form.formState.errors.lines?.[row]?.purchaseLineId?.message;
@@ -136,7 +136,10 @@ function ProductCell({ form, row, lines }: CellProps) {
 }
 
 function LotCell({ form, row, lines }: CellProps) {
-  const id = useWatch({ control: form.control, name: `lines.${row}.purchaseLineId` });
+  const id = useWatch({
+    control: form.control,
+    name: `lines.${row}.purchaseLineId`,
+  });
   const tracking = lines.find((l) => l.id === id)?.tracking;
   const label = `Lote o series, fila ${row + 1}`;
   if (tracking === "LOT")
@@ -161,16 +164,22 @@ function LotCell({ form, row, lines }: CellProps) {
 }
 
 function CostCell({ form, row, lines }: CellProps) {
-  const id = useWatch({ control: form.control, name: `lines.${row}.purchaseLineId` });
+  const id = useWatch({
+    control: form.control,
+    name: `lines.${row}.purchaseLineId`,
+  });
   const error = form.formState.errors.lines?.[row]?.unitCost?.message;
   return (
     <>
       <label className="input input-sm w-full">
-        <input
-          aria-label={`Costo, fila ${row + 1}`}
-          aria-invalid={!!error}
-          inputMode="decimal"
-          {...form.register(`lines.${row}.unitCost`)}
+        <NumberField
+          form={form}
+          name={`lines.${row}.unitCost`}
+          kind="money"
+          places={4}
+          accessibleLabel={`Costo, fila ${row + 1}`}
+          invalid={!!error}
+          className=""
         />
         <span className="text-xs opacity-70">por {lines.find((l) => l.id === id)?.unitName}</span>
       </label>
@@ -206,8 +215,18 @@ export function ReceiptForm(props: ReceiptFormProps) {
         })),
       }}
       fields={[
-        { name: "receivedById", label: "Recibió", type: "select", options: props.members },
-        { name: "warehouseId", label: "Entra a", type: "select", options: props.warehouses },
+        {
+          name: "receivedById",
+          label: "Recibió",
+          type: "search",
+          options: props.members,
+        },
+        {
+          name: "warehouseId",
+          label: "Entra a",
+          type: "search",
+          options: props.warehouses,
+        },
         {
           name: "reference",
           label: "Factura",
@@ -218,7 +237,13 @@ export function ReceiptForm(props: ReceiptFormProps) {
           name: "lines",
           label: "Lo que llegó",
           type: "lines",
-          emptyRow: { purchaseLineId: "", quantity: "", lotCode: "", expiresAt: "", unitCost: "" },
+          emptyRow: {
+            purchaseLineId: "",
+            quantity: "",
+            lotCode: "",
+            expiresAt: "",
+            unitCost: "",
+          },
           columns: [
             {
               name: "purchaseLineId",
@@ -226,7 +251,15 @@ export function ReceiptForm(props: ReceiptFormProps) {
               width: "min-w-56",
               render: cell(ProductCell),
             },
-            { name: "quantity", label: "Cantidad" },
+            {
+              name: "quantity",
+              label: "Cantidad",
+              type: "quantity",
+              places: (row, form) => {
+                const id = form.getValues(`lines.${row}.purchaseLineId`);
+                return lines.find((l) => l.id === id)?.decimals === false ? 0 : 4;
+              },
+            },
             ...(tracked
               ? [
                   {
@@ -235,7 +268,11 @@ export function ReceiptForm(props: ReceiptFormProps) {
                     width: "min-w-48",
                     render: cell(LotCell),
                   },
-                  { name: "expiresAt", label: "Caducidad", type: "date" as const },
+                  {
+                    name: "expiresAt",
+                    label: "Caducidad",
+                    type: "date" as const,
+                  },
                 ]
               : []),
             ...(showCosts
@@ -265,7 +302,7 @@ type ReturnFormProps = {
   warehouseId: string;
   warehouses: Option[];
   /** Lo recibido que aún se puede devolver. */
-  lines: { id: string; label: string; left: string }[];
+  lines: { id: string; label: string; left: string; decimals: boolean }[];
 };
 
 export function PurchaseReturnForm({
@@ -284,12 +321,18 @@ export function PurchaseReturnForm({
       }}
       fields={[
         { name: "reason", label: "Motivo" },
-        { name: "warehouseId", label: "Sale de", type: "select", options: warehouses },
+        {
+          name: "warehouseId",
+          label: "Sale de",
+          type: "search",
+          options: warehouses,
+        },
         ...lines.map((l, i) => ({
           name: `quantities.${l.id}` as const,
           label: l.label,
           section: i ? undefined : "Cantidad que se devuelve",
-          inputMode: "decimal" as const,
+          type: "quantity" as const,
+          places: l.decimals ? 4 : 0,
           help: `Hasta ${l.left}.`,
         })),
       ]}

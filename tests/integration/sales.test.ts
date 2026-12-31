@@ -34,13 +34,22 @@ beforeEach(async () => {
 const newCustomer = async (data = {}) =>
   (
     await db.contact.create({
-      data: { companyId: a.companyId, name: "Cliente", isCustomer: true, priceListId: list, ...data },
+      data: {
+        companyId: a.companyId,
+        name: "Cliente",
+        isCustomer: true,
+        priceListId: list,
+        ...data,
+      },
     })
   ).id;
 
 let count = 0;
 /** Cuesta 60 y se vende en 100 más IVA. */
-async function newProduct({ unit = "Pieza", ...data }: { unit?: string; [k: string]: unknown } = {}) {
+async function newProduct({
+  unit = "Pieza",
+  ...data
+}: { unit?: string; [k: string]: unknown } = {}) {
   const { companyId } = a;
   const { id: unitId } = await db.unit.findFirstOrThrow({ where: { companyId, name: unit } });
   const tax = await db.tax.findFirstOrThrow({ where: { companyId, isDefault: true } });
@@ -59,7 +68,15 @@ async function receive(productId: string, quantity: string, line = {}) {
     toWarehouseId: "",
     reason: "Compra",
     lines: [
-      { productId, productLabel: "", quantity, lotCode: "", expiresAt: "", unitCost: "60", ...line },
+      {
+        productId,
+        productLabel: "",
+        quantity,
+        lotCode: "",
+        expiresAt: "",
+        unitCost: "60",
+        ...line,
+      },
     ],
   });
   const { id } = await inventory.saveDocument(a, null, input);
@@ -146,7 +163,13 @@ test("sin lista de precios se guarda, pero no se confirma", async () => {
 
 test("el volumen suma las líneas del mismo producto", async () => {
   await db.priceListItem.create({
-    data: { companyId: a.companyId, priceListId: list, productId: product, minQuantity: 5, price: 70 },
+    data: {
+      companyId: a.companyId,
+      priceListId: list,
+      productId: product,
+      minQuantity: 5,
+      price: 70,
+    },
   });
   const { id } = await draft([{ quantity: "3" }, { quantity: "2" }, { source: "base" }]);
   expect((await get(id)).lines.map((l) => Number(l.unitPrice))).toEqual([70, 70, 100]);
@@ -173,7 +196,13 @@ test("precio libre y descuento requieren permiso; lo autorizado se conserva", as
 
 test("avisa si el precio cambió desde el borrador y usa el actual", async () => {
   await db.priceListItem.create({
-    data: { companyId: a.companyId, priceListId: list, productId: product, minQuantity: 1, price: 80 },
+    data: {
+      companyId: a.companyId,
+      priceListId: list,
+      productId: product,
+      minQuantity: 1,
+      price: 80,
+    },
   });
   const { id } = await draft([{}]);
   await adjustPriceList(a, list, "10");
@@ -194,7 +223,10 @@ test("vender bajo el costo requiere autorización", async () => {
 });
 
 test("crédito: plazo, límite con lo que ya debe y ventas simultáneas", async () => {
-  customer = await newCustomer({ creditLimit: 250, creditDays: 30 });
+  const term = await db.paymentTerm.findFirstOrThrow({
+    where: { companyId: a.companyId, days: 30 },
+  });
+  customer = await newCustomer({ creditLimit: 250, paymentTermId: term.id });
   const first = await sell([{ quantity: "1" }]);
   expect((await get(first)).dueDate).toEqual(new Date("2027-01-28"));
   // Debe 104.40; cabe una más, pero no dos.
@@ -238,7 +270,9 @@ test("lotes: se exigen al confirmar y se sugiere el que caduca antes", async () 
 test("cobros parciales, tope y anulación", async () => {
   const id = await sell([{}]);
   const first = await service.addPayment(a, id, payment("60"), false);
-  await expect(service.addPayment(a, id, payment("60"), false)).rejects.toThrow("pendiente: $44.40");
+  await expect(service.addPayment(a, id, payment("60"), false)).rejects.toThrow(
+    "pendiente: $44.40",
+  );
   await expect(service.addPayment(a, id, payment("1"), true)).rejects.toThrow("saldo a favor");
   await service.addPayment(a, id, payment("44.40"), false);
   expect(Number((await get(id)).balance)).toBe(0);
@@ -249,7 +283,9 @@ test("cobros parciales, tope y anulación", async () => {
   await expect(service.cancelPayment(a, first.id, true)).rejects.toThrow("Ya está anulado");
   expect(Number((await get(id)).balance)).toBe(60);
   const { id: other } = await draft([{}]);
-  await expect(service.addPayment(a, other, payment("1"), false)).rejects.toThrow("no está confirmada");
+  await expect(service.addPayment(a, other, payment("1"), false)).rejects.toThrow(
+    "no está confirmada",
+  );
 });
 
 test("dos cobros simultáneos no pasan del saldo", async () => {
@@ -354,4 +390,20 @@ test("lista: por cobrar, vencidas y búsqueda por quien atendió", async () => {
   expect(await rows("vencida")).toMatchObject([{ id, overdue: true, balance: "$104.40" }]);
   expect(await rows("por-cobrar", "admin")).toHaveLength(1);
   expect(await rows("borrador")).toHaveLength(1);
+});
+
+test("lista: orden por total y rango de fechas", async () => {
+  await draft([{ quantity: "1" }], { date: "2026-01-31" });
+  await draft([{ quantity: "3" }], { date: "2026-02-01" });
+  await draft([{ quantity: "2" }], { date: "2026-02-28" });
+  const dates = async (more: object) =>
+    (await queries.listSales(a, { q: "", page: 1, filters: {}, ...more })).rows.map((s) => s.date);
+  expect(await dates({ sort: "-total" })).toEqual(["01/02/2026", "28/02/2026", "31/01/2026"]);
+  expect(await dates({ sort: "total" })).toEqual(["31/01/2026", "28/02/2026", "01/02/2026"]);
+  expect(await dates({ from: "2026-02-01", to: "2026-02-28" })).toEqual([
+    "28/02/2026",
+    "01/02/2026",
+  ]);
+  for (const sort of ["folio", "fecha", "cliente", "vendedor", "atendio", "saldo"])
+    expect(await dates({ sort })).toHaveLength(3);
 });

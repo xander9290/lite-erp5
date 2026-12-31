@@ -10,7 +10,7 @@ import { GENERIC_TAX_IDS, type ContactInput } from "./schemas";
 
 export function saveContact(ctx: Ctx, id: string | null, input: ContactInput, confirmed = false) {
   const { companyId } = ctx;
-  const { addresses, people, creditLimit, creditDays, priceListId, ...fields } = input;
+  const { addresses, people, creditLimit, paymentTermId, priceListId, ...fields } = input;
   return db.$transaction(async (tx) => {
     const current = id && (await tx.contact.findFirst({ where: { id, companyId } }));
     if (id && !current) throw new UserError("El contacto no existe.");
@@ -51,9 +51,14 @@ export function saveContact(ctx: Ctx, id: string | null, input: ContactInput, co
       if (!(await tx.priceList.findFirst({ where })))
         throw new UserError("La lista de precios no existe o está archivada.");
     }
+    if (canCredit && paymentTermId && paymentTermId !== (current && current.paymentTermId)) {
+      const where = { id: paymentTermId, companyId, active: true };
+      if (!(await tx.paymentTerm.findFirst({ where })))
+        throw new UserError("El plazo de pago no existe o está archivado.");
+    }
     const data = {
       ...fields,
-      ...(canCredit && { creditLimit, creditDays, priceListId }),
+      ...(canCredit && { creditLimit, paymentTermId, priceListId }),
       custom: await resolveCustom(tx, ctx, "CONTACT", input.custom, current ? current.custom : {}),
     };
     const lines = { addresses: syncLines(addresses), people: syncLines(people) };

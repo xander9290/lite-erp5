@@ -12,9 +12,13 @@ type Props = {
   trail?: LinkTo[];
   action?: LinkTo | false;
   tools?: ReactNode;
-  /** Ocupa el alto disponible y su contenido se desplaza por dentro; para listas. */
+  /** Para listas: el contenido se encarga de su propio desplazamiento. */
   fill?: boolean;
+  /** Etapas del documento y enlaces a lo relacionado, bajo el encabezado. */
+  status?: ReactNode;
   children: ReactNode;
+  /** Hojas relacionadas; se desplazan junto con el contenido. */
+  below?: ReactNode;
 };
 
 const Header = createContext<HTMLElement | null | undefined>(undefined);
@@ -28,17 +32,21 @@ export function SheetActions({ children }: { children: ReactNode }) {
   return header && createPortal(children, header);
 }
 
-/** Hoja: marco común de listas y formularios, con ruta y acciones siempre a la vista. */
-export function Sheet({ title, trail = [], action, tools, fill, children }: Props) {
+/**
+ * Hoja: marco común de listas y formularios. Llena la pantalla y solo se desplaza su cuerpo,
+ * para que ruta, acciones y etapas sigan a la vista. Dentro de otra, mide lo que su contenido.
+ */
+export function Sheet({ title, trail = [], action, tools, fill, status, children, below }: Props) {
   const [header, setHeader] = useState<HTMLElement | null>(null);
+  const nested = useInSheet();
   return (
     <section
       aria-label={title}
-      className={`surface flex min-w-0 flex-col ${fill ? "min-h-96 flex-1" : "shrink-0 last:grow"}`}
+      className={`surface flex min-w-0 flex-col ${nested ? "shrink-0" : "min-h-96 flex-1"}`}
     >
-      <header
-        className={`flex min-h-14 flex-wrap items-center gap-2 rounded-t-box border-b border-base-300 bg-base-100 px-4 py-2 ${fill ? "" : "sticky -top-3 z-20"}`}
-      >
+      {/* React lo lleva al <head>: es el nombre de la pestaña. */}
+      {!nested && <title>{`${title} · Lite ERP`}</title>}
+      <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-2 rounded-t-box border-b border-base-300 bg-base-100 px-4 py-2">
         <nav aria-label="Ruta de navegación" className="mr-auto min-w-0">
           <ol className="flex flex-wrap items-center gap-1.5 rounded-field border border-base-300 px-3 py-1.5 text-xs font-medium shadow-control">
             {trail.map((t) => (
@@ -66,7 +74,25 @@ export function Sheet({ title, trail = [], action, tools, fill, children }: Prop
         )}
         <div ref={setHeader} className="contents" />
       </header>
-      <Header value={header}>{children}</Header>
+      {status && (
+        <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-base-300 px-4 py-2">
+          {status}
+        </div>
+      )}
+      <Header value={header}>
+        {fill || nested ? (
+          children
+        ) : (
+          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto rounded-b-box">
+            {children}
+            {below && (
+              <div className="flex shrink-0 flex-col gap-3 border-t border-base-300 bg-base-200 p-3 empty:hidden">
+                {below}
+              </div>
+            )}
+          </div>
+        )}
+      </Header>
     </section>
   );
 }

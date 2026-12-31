@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { pageContext } from "@/core/context";
 import { can } from "@/core/permissions";
 import {
+  DocumentActions,
   DocumentForm,
   getDocument,
   STATUSES,
@@ -9,67 +10,112 @@ import {
   usesLots,
   warehouseOptions,
 } from "@/modules/inventory";
-import { Sheet } from "@/ui/sheet";
+import { Facts, Rows } from "@/ui/document-view";
+import { HistoryButton } from "@/modules/admin";
+import { Sheet, SheetActions } from "@/ui/sheet";
+import { Related } from "@/ui/related";
+import { Steps } from "@/ui/steps";
 
 export default async function StockDocumentPage({ params }: PageProps<"/movimientos/[id]">) {
   const ctx = await pageContext("stock.read");
   const { id } = await params;
   const document = await getDocument(ctx, id);
   if (!document) notFound();
-  const { folio, status, automatic, values, moves } = document;
+  const { folio, status, automatic, values, moves, sale, purchase } = document;
   const canWrite = can(ctx.permissions, "stock.write");
   const canConfirm = can(ctx.permissions, "stock.confirm");
   const showCost = can(ctx.permissions, "stock.cost");
   const isDraft = status === "DRAFT";
+  const lineLots = values.lines.some((l) => l.lotCode);
   const hasLots = moves.some((m) => m.lot);
   return (
-    <>
-      <Sheet
-        trail={[{ href: "/movimientos", label: "Movimientos" }]}
-        title={`${typeInfo(values.type).label} ${folio} · ${STATUSES[status]}`}
-      >
+    <Sheet
+      below={
+        <>
+          {!isDraft && moves.length > 0 && (
+            <Sheet title="Lo que se registró">
+              <Rows
+                rows={moves}
+                columns={[
+                  { label: "Producto", render: (m) => m.product },
+                  { label: "Fecha", render: (m) => m.date },
+                  { label: "Almacén", render: (m) => m.warehouse },
+                  hasLots && { label: "Lote o serie", render: (m) => m.lot },
+                  { label: "Cantidad", render: (m) => m.quantity, numeric: true },
+                  showCost && { label: "Costo unitario", render: (m) => m.cost, numeric: true },
+                ]}
+              />
+            </Sheet>
+          )}
+        </>
+      }
+      trail={[{ href: "/movimientos", label: "Movimientos" }]}
+      tools={can(ctx.permissions, "audit.read") && <HistoryButton entity="stockDocument" id={id} />}
+      title={`${typeInfo(values.type).label} ${folio}`}
+      status={
+        <>
+          <Steps
+            cancelled={status === "CANCELLED"}
+            steps={["Borrador", STATUSES[status === "DRAFT" ? "CONFIRMED" : status]]}
+            current={isDraft ? 0 : 1}
+          />
+          <Related
+            items={[
+              sale &&
+                can(ctx.permissions, "sale.read") && {
+                  href: `/ventas/${sale.id}`,
+                  label: `Venta ${sale.folio}`,
+                },
+              purchase &&
+                can(ctx.permissions, "purchase.read") && {
+                  href: `/compras/${purchase.id}`,
+                  label: `Compra ${purchase.folio}`,
+                },
+            ]}
+          />
+        </>
+      }
+    >
+      {isDraft && canWrite ? (
         <DocumentForm
-          key={status}
           type={values.type}
           document={{ id, values }}
           warehouses={await warehouseOptions(ctx, [values.warehouseId, values.toWarehouseId])}
           lots={await usesLots(ctx)}
           canCost={showCost}
-          readOnly={!isDraft || !canWrite}
-          canConfirm={isDraft && canConfirm}
-          canCancel={isDraft ? canWrite : !automatic && status === "CONFIRMED" && canConfirm}
+          canConfirm={canConfirm}
+          canCancel
         />
-      </Sheet>
-      {!isDraft && moves.length > 0 && (
-        <Sheet title="Lo que se registró">
-          <div className="overflow-x-auto">
-            <table className="table table-sm">
-              <thead>
-                <tr>
-                  <th className="px-4 py-3">Producto</th>
-                  <th className="px-4 py-3">Fecha</th>
-                  <th className="px-4 py-3">Almacén</th>
-                  {hasLots && <th className="px-4 py-3">Lote o serie</th>}
-                  <th className="px-4 py-3 text-right">Cantidad</th>
-                  {showCost && <th className="px-4 py-3 text-right">Costo unitario</th>}
-                </tr>
-              </thead>
-              <tbody>
-                {moves.map((m) => (
-                  <tr key={m.id}>
-                    <td className="px-4">{m.product}</td>
-                    <td className="px-4">{m.date}</td>
-                    <td className="px-4">{m.warehouse}</td>
-                    {hasLots && <td className="px-4">{m.lot}</td>}
-                    <td className="px-4 text-right tabular-nums">{m.quantity}</td>
-                    {showCost && <td className="px-4 text-right tabular-nums">{m.cost}</td>}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </Sheet>
+      ) : (
+        <>
+          <SheetActions>
+            <DocumentActions
+              id={id}
+              canConfirm={isDraft && canConfirm}
+              canCancel={!automatic && status === "CONFIRMED" && canConfirm}
+            />
+          </SheetActions>
+          <Facts
+            items={[
+              [values.type === "TRANSFER" ? "Sale de" : "Almacén", document.warehouse],
+              ["Entra a", document.toWarehouse],
+              [values.type === "TRANSFER" ? "Notas" : "Motivo", values.reason],
+            ]}
+          />
+          <Rows
+            rows={values.lines}
+            columns={[
+              { label: "Producto", render: (l) => l.productLabel },
+              lineLots && { label: "Lote o serie", render: (l) => l.lotCode },
+              {
+                label: values.type === "ADJUST" ? "Contado" : "Cantidad",
+                render: (l) => l.quantity,
+                numeric: true,
+              },
+            ]}
+          />
+        </>
       )}
-    </>
+    </Sheet>
   );
 }

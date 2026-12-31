@@ -1,8 +1,9 @@
 import "server-only";
 import type { Ctx } from "@/core/context";
 import { db } from "@/core/db";
+import type { Prisma } from "@/generated/prisma/client";
 import type { CustomValues } from "@/ui/custom-fields";
-import { contains, pageArgs, type ListParams } from "@/core/list";
+import { contains, pageArgs, sortBy, type ListParams } from "@/core/list";
 import type { ContactValues } from "./schemas";
 
 export async function listContacts({ companyId }: Ctx, params: ListParams) {
@@ -25,7 +26,15 @@ export async function listContacts({ companyId }: Ctx, params: ListParams) {
   const [rows, total] = await Promise.all([
     db.contact.findMany({
       where,
-      orderBy: [{ name: "asc" }, { id: "asc" }],
+      orderBy: sortBy<Prisma.ContactOrderByWithRelationInput>(
+        params,
+        {
+          nombre: (name) => ({ name }),
+          rfc: (sort) => ({ taxId: { sort, nulls: "last" } }),
+          correo: (sort) => ({ email: { sort, nulls: "last" } }),
+        },
+        [{ name: "asc" }, { id: "asc" }],
+      ),
       ...pageArgs(params),
     }),
     db.contact.count({ where }),
@@ -52,6 +61,15 @@ export const searchContacts = async (
     })
   ).map((c) => ({ value: c.id, label: c.taxId ? `${c.name} · ${c.taxId}` : c.name }));
 
+/** Plazos activos para elegir, más `current` aunque esté archivado. */
+export const paymentTermOptions = async ({ companyId }: Ctx, current?: string) =>
+  (
+    await db.paymentTerm.findMany({
+      where: { companyId, OR: [{ active: true }, { id: current ?? "" }] },
+      orderBy: [{ days: "asc" }, { name: "asc" }],
+    })
+  ).map((t) => ({ value: t.id, label: t.name }));
+
 /** Contacto con la forma que espera el formulario. */
 export async function getContact({ companyId }: Ctx, id: string): Promise<ContactValues | null> {
   const contact = await db.contact.findFirst({
@@ -73,11 +91,12 @@ export async function getContact({ companyId }: Ctx, id: string): Promise<Contac
     salespersonId: contact.salespersonId ?? "",
     priceListId: contact.priceListId ?? "",
     creditLimit: contact.creditLimit.toFixed(2),
-    creditDays: String(contact.creditDays),
+    paymentTermId: contact.paymentTermId ?? "",
     active: contact.active,
     custom: contact.custom as CustomValues,
     addresses: contact.addresses.map((a) => ({
       id: a.id,
+      kind: a.kind,
       label: a.label,
       street: a.street,
       neighborhood: a.neighborhood ?? "",

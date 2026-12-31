@@ -32,7 +32,7 @@ export const customFormFields = <T extends FieldValues>(
       case "DATE":
         return { ...base, type: "date" };
       case "NUMBER":
-        return { ...base, inputMode: "decimal" };
+        return { ...base, type: "number" };
       case "SELECT": {
         // Incluye el valor guardado aunque su opción ya no exista.
         const values = new Set([...d.options, ...(stored[d.id] ? [String(stored[d.id])] : [])]);

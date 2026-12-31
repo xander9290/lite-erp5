@@ -18,7 +18,11 @@ import {
   type WarehouseValues,
 } from "../schemas";
 
-type WarehouseFormProps = { id?: string; warehouse?: WarehouseValues; readOnly?: boolean };
+type WarehouseFormProps = {
+  id?: string;
+  warehouse?: WarehouseValues;
+  readOnly?: boolean;
+};
 
 export function WarehouseForm({ id, warehouse, readOnly }: WarehouseFormProps) {
   return (
@@ -46,7 +50,47 @@ export function WarehouseForm({ id, warehouse, readOnly }: WarehouseFormProps) {
           : []),
       ]}
       onSubmit={(values) => saveWarehouse({ id: id ?? null, values })}
-      successHref="/almacenes"
+      successHref={(savedId) => (id ? undefined : `/almacenes/${savedId}`)}
+    />
+  );
+}
+
+type DocumentActionsProps = {
+  id: string;
+  canConfirm?: boolean;
+  canCancel?: boolean;
+  /** Con cambios sin guardar se confirmaría algo distinto a lo que se ve. */
+  disabled?: boolean;
+};
+
+export function DocumentActions({ id, canConfirm, canCancel, disabled }: DocumentActionsProps) {
+  return (
+    <ConfirmActions
+      disabled={disabled}
+      title={disabled ? "Guarda o descarta los cambios primero" : undefined}
+      actions={[
+        ...(canConfirm
+          ? [
+              {
+                label: "Confirmar",
+                accept: "Confirmar de todos modos",
+                icon: <Check size={15} aria-hidden="true" />,
+                run: (confirmed: boolean) => confirmDocument({ id, confirmed }),
+              },
+            ]
+          : []),
+        ...(canCancel
+          ? [
+              {
+                label: "Cancelar movimiento",
+                accept: "Sí, cancelar movimiento",
+                danger: true,
+                icon: <Ban size={15} aria-hidden="true" />,
+                run: (confirmed: boolean) => cancelDocument({ id, confirmed }),
+              },
+            ]
+          : []),
+      ]}
     />
   );
 }
@@ -58,7 +102,6 @@ type DocumentFormProps = {
   /** Muestra las columnas de lote o serie y caducidad. */
   lots: boolean;
   canCost: boolean;
-  readOnly?: boolean;
   canConfirm?: boolean;
   canCancel?: boolean;
 };
@@ -69,7 +112,6 @@ export function DocumentForm({
   document,
   lots,
   canCost,
-  readOnly,
   canConfirm,
   canCancel,
 }: DocumentFormProps) {
@@ -84,7 +126,6 @@ export function DocumentForm({
   const incoming = type === "IN" || type === "ADJUST";
   return (
     <Form
-      readOnly={readOnly}
       schema={documentSchema}
       defaultValues={
         document?.values ?? {
@@ -99,7 +140,7 @@ export function DocumentForm({
         {
           name: "warehouseId",
           label: type === "TRANSFER" ? "Sale de" : "Almacén",
-          type: "select",
+          type: "search",
           options: warehouses,
         },
         ...(type === "TRANSFER"
@@ -107,7 +148,7 @@ export function DocumentForm({
               {
                 name: "toWarehouseId" as const,
                 label: "Entra a",
-                type: "select" as const,
+                type: "search" as const,
                 options: warehouses,
               },
             ]
@@ -125,16 +166,34 @@ export function DocumentForm({
               width: "min-w-64",
               search: { find: findGoods, labelName: "productLabel" },
             },
-            { name: "quantity", label: type === "ADJUST" ? "Contado" : "Cantidad" },
+            {
+              name: "quantity",
+              label: type === "ADJUST" ? "Contado" : "Cantidad",
+              type: "quantity",
+            },
             ...(lots ? [{ name: "lotCode", label: "Lote o serie" }] : []),
             ...(lots && incoming
-              ? [{ name: "expiresAt", label: "Caducidad", type: "date" as const }]
+              ? [
+                  {
+                    name: "expiresAt",
+                    label: "Caducidad",
+                    type: "date" as const,
+                  },
+                ]
               : []),
-            ...(type === "IN" && canCost ? [{ name: "unitCost", label: "Costo unitario" }] : []),
+            ...(type === "IN" && canCost
+              ? [
+                  {
+                    name: "unitCost",
+                    label: "Costo unitario",
+                    type: "money" as const,
+                    places: 6,
+                  },
+                ]
+              : []),
           ],
-          help: readOnly
-            ? undefined
-            : type === "ADJUST"
+          help:
+            type === "ADJUST"
               ? "Escribe lo que contaste. Al confirmar se registra la diferencia; lo que no anotes no cambia."
               : type === "IN" && canCost
                 ? "Sin costo, entra con el costo promedio actual."
@@ -146,33 +205,11 @@ export function DocumentForm({
       actions={
         document &&
         ((isDirty) => (
-          // Con cambios sin guardar se confirmaría algo distinto a lo que se ve.
-          <ConfirmActions
+          <DocumentActions
+            id={document.id}
+            canConfirm={canConfirm}
+            canCancel={canCancel}
             disabled={isDirty}
-            title={isDirty ? "Guarda o descarta los cambios primero" : undefined}
-            actions={[
-              ...(canConfirm
-                ? [
-                    {
-                      label: "Confirmar",
-                      accept: "Confirmar de todos modos",
-                      icon: <Check size={15} aria-hidden="true" />,
-                      run: (confirmed: boolean) => confirmDocument({ id: document.id, confirmed }),
-                    },
-                  ]
-                : []),
-              ...(canCancel
-                ? [
-                    {
-                      label: "Cancelar movimiento",
-                      accept: "Sí, cancelar movimiento",
-                      danger: true,
-                      icon: <Ban size={15} aria-hidden="true" />,
-                      run: (confirmed: boolean) => cancelDocument({ id: document.id, confirmed }),
-                    },
-                  ]
-                : []),
-            ]}
           />
         ))
       }
@@ -191,12 +228,14 @@ export function MinimumsForm({ productId, warehouses, readOnly }: MinimumsFormPr
     <Form
       readOnly={readOnly}
       schema={minimumsSchema}
-      defaultValues={{ minimums: Object.fromEntries(warehouses.map((w) => [w.id, w.minimum])) }}
+      defaultValues={{
+        minimums: Object.fromEntries(warehouses.map((w) => [w.id, w.minimum])),
+      }}
       fields={warehouses.map((w, i) => ({
         name: `minimums.${w.id}` as const,
         label: w.name,
         section: i ? undefined : "Mínimo por almacén",
-        inputMode: "decimal" as const,
+        type: "quantity" as const,
         help: `Hay ${w.quantity}.`,
       }))}
       onSubmit={(values) => saveMinimums({ productId, values })}

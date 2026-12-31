@@ -2,9 +2,10 @@ import { beforeEach, expect, test } from "vitest";
 import type { Ctx } from "@/core/context";
 import { db } from "@/core/db";
 import { withImplied } from "@/core/permissions";
-import { getContact, listContacts } from "@/modules/contacts/queries";
+import { getContact, listContacts, paymentTermOptions } from "@/modules/contacts/queries";
 import { contactSchema, type ContactValues } from "@/modules/contacts/schemas";
 import { saveContact } from "@/modules/contacts/service";
+import { saveCatalog } from "@/modules/products/service";
 import { newCompany } from "./helpers";
 
 const values: ContactValues = {
@@ -18,12 +19,13 @@ const values: ContactValues = {
   salespersonId: "",
   priceListId: "",
   creditLimit: "0",
-  creditDays: "0",
+  paymentTermId: "",
   active: true,
   addresses: [],
   people: [],
 };
 const address = {
+  kind: "DELIVERY",
   label: "Matriz",
   street: "Calle 1",
   neighborhood: "",
@@ -86,12 +88,19 @@ test("una empresa no ve ni modifica contactos ni vendedores de otra", async () =
 
 test("sin permiso de crédito, el crédito no cambia", async () => {
   const limited = { ...a, permissions: ["contact.write"] };
-  const credit = { creditLimit: "5000.50", creditDays: "30" };
+  const term = await db.paymentTerm.findFirstOrThrow({
+    where: { companyId: a.companyId, name: "30 días" },
+  });
+  const credit = { creditLimit: "5000.50", paymentTermId: term.id };
   const contact = await saveContact(a, null, input(credit));
-  await saveContact(limited, contact.id, input({ phone: "555", creditLimit: "9", creditDays: "9" }));
+  await saveContact(
+    limited,
+    contact.id,
+    input({ phone: "555", creditLimit: "9", paymentTermId: "" }),
+  );
   expect(await getContact(a, contact.id)).toMatchObject({ phone: "555", ...credit });
   const created = await saveContact(limited, null, input({ name: "Nueva", ...credit }));
-  expect(await getContact(a, created.id)).toMatchObject({ creditLimit: "0.00", creditDays: "0" });
+  expect(await getContact(a, created.id)).toMatchObject({ creditLimit: "0.00", paymentTermId: "" });
 });
 
 test("las direcciones se crean, actualizan y borran conservando su id", async () => {
@@ -146,4 +155,36 @@ test("un permiso incluye los que necesita", () => {
     "contact.write",
   ]);
   expect(withImplied(["company.write"])).toEqual(["company.write"]);
+});
+
+test("el plazo de pago debe ser de la empresa y estar activo", async () => {
+  const b = await newCompany();
+  const other = await db.paymentTerm.findFirstOrThrow({ where: { companyId: b.companyId } });
+  await expect(saveContact(a, null, input({ paymentTermId: other.id }))).rejects.toThrow("plazo");
+  const { id } = await saveCatalog(a, null, {
+    kind: "plazos",
+    values: { name: "45 días", days: 45, active: true },
+  });
+  const contact = await saveContact(a, null, input({ paymentTermId: id }));
+  await saveCatalog(a, id, {
+    kind: "plazos",
+    values: { name: "45 días", days: 45, active: false },
+  });
+  await saveContact(a, contact.id, input({ paymentTermId: id }));
+  const labels = async (current?: string) =>
+    (await paymentTermOptions(a, current)).map((t) => t.label);
+  expect(await labels()).toEqual(["Contado", "15 días", "30 días"]);
+  expect(await labels(id)).toContain("45 días");
+});
+
+test("cada dirección lleva tipo y solo una puede ser fiscal", async () => {
+  const kinds = (...list: string[]) => ({
+    ...values,
+    addresses: list.map((kind) => ({ ...address, kind })),
+  });
+  expect(contactSchema.safeParse(kinds("")).success).toBe(false);
+  expect(contactSchema.safeParse(kinds("OTRO")).success).toBe(false);
+  expect(contactSchema.safeParse(kinds("FISCAL", "BOTH")).success).toBe(false);
+  const { id } = await saveContact(a, null, contactSchema.parse(kinds("BOTH", "DELIVERY")));
+  expect((await getContact(a, id))!.addresses.map((x) => x.kind)).toEqual(["BOTH", "DELIVERY"]);
 });

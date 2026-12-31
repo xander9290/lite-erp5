@@ -9,11 +9,13 @@ export default async function PriceListsPage({ searchParams }: PageProps<"/lista
   const ctx = await pageContext("priceList.read");
   const params = await listParams(searchParams, ["estado"]);
   return (
-    <Sheet fill
-        title="Listas de precios"
-        action={
-          can(ctx.permissions, "product.price") && { href: "/listas/nuevo", label: "Nueva lista" }
-        }>
+    <Sheet
+      fill
+      title="Listas de precios"
+      action={
+        can(ctx.permissions, "product.price") && { href: "/listas/nuevo", label: "Nueva lista" }
+      }
+    >
       <DataTable
         path="/listas"
         params={params}
@@ -29,9 +31,14 @@ export default async function PriceListsPage({ searchParams }: PageProps<"/lista
         ]}
         {...await listPriceLists(ctx, params)}
         columns={[
-          { label: "Nombre", render: (l) => l.name },
-          { label: "Descuento general", render: (l) => l.discount, numeric: true },
-          { label: "Clientes", render: (l) => l.customers, numeric: true },
+          { label: "Nombre", sort: "nombre", render: (l) => l.name },
+          {
+            label: "Descuento general",
+            sort: "descuento",
+            render: (l) => l.discount,
+            numeric: true,
+          },
+          { label: "Clientes", sort: "clientes", render: (l) => l.customers, numeric: true },
         ]}
         rowHref={(l) => `/listas/${l.id}`}
       />

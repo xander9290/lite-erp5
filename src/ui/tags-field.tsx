@@ -12,12 +12,13 @@ import type { Option } from "./form";
 type Props<T extends FieldValues> = {
   form: UseFormReturn<T>;
   name: Path<T>;
+  id?: string;
   options: Option[];
   readOnly?: boolean;
 };
 
 /** Relación m2m: etiquetas que se agregan y se quitan. */
-export function TagsField<T extends FieldValues>({ form, name, options, readOnly }: Props<T>) {
+export function TagsField<T extends FieldValues>({ form, name, id, options, readOnly }: Props<T>) {
   const value = useWatch({ control: form.control, name }) as string[];
   const change = (next: string[]) =>
     form.setValue(name, next as PathValue<T, Path<T>>, { shouldDirty: true });
@@ -42,7 +43,7 @@ export function TagsField<T extends FieldValues>({ form, name, options, readOnly
           </span>
         ))}
       <select
-        id={name}
+        id={id}
         className="min-w-24 flex-1 cursor-pointer bg-base-100 outline-none disabled:bg-transparent"
         value=""
         disabled={readOnly || !available.length}

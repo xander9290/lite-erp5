@@ -10,9 +10,11 @@ export default async function UsersPage({ searchParams }: PageProps<"/usuarios">
   const params = await listParams(searchParams);
   const canWrite = can(ctx.permissions, "user.write");
   return (
-    <Sheet fill
-        title="Usuarios"
-        action={canWrite && { href: "/usuarios/nuevo", label: "Nuevo usuario" }}>
+    <Sheet
+      fill
+      title="Usuarios"
+      action={canWrite && { href: "/usuarios/nuevo", label: "Nuevo usuario" }}
+    >
       <DataTable
         path="/usuarios"
         params={params}

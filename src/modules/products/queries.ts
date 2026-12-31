@@ -1,25 +1,41 @@
 import "server-only";
 import type { Ctx } from "@/core/context";
 import { db } from "@/core/db";
-import { contains, pageArgs, type ListParams } from "@/core/list";
+import type { Prisma } from "@/generated/prisma/client";
+import { contains, pageArgs, sortBy, type ListParams } from "@/core/list";
 import { decimalText, formatMoney } from "@/core/money";
 import type { CustomValues } from "@/ui/custom-fields";
+import { categoryTree, MAX_LEVELS } from "./category-tree";
 import { priceWithTaxes } from "./pricing";
 import type { CatalogKind, CatalogValues, ProductValues } from "./schemas";
 
 export async function listProducts({ companyId }: Ctx, params: ListParams) {
   const { q, filters } = params;
+  const tree = categoryTree(await db.category.findMany({ where: { companyId } }));
+  const chosen = tree.find((c) => c.id === filters.categoria);
   const where = {
     companyId,
     active: filters.estado !== "archivados",
-    ...(filters.categoria && { categoryId: filters.categoria }),
+    // Incluye los productos de sus subcategorías.
+    ...(filters.categoria && {
+      categoryId: { in: [filters.categoria, ...(chosen?.below ?? [])] },
+    }),
     ...(q && { OR: [{ name: contains(q) }, { sku: contains(q) }, { barcode: contains(q) }] }),
   };
   const [rows, total] = await Promise.all([
     db.product.findMany({
       where,
-      include: { unit: true, category: true, taxes: { include: { tax: true } } },
-      orderBy: [{ name: "asc" }, { id: "asc" }],
+      include: { unit: true, taxes: { include: { tax: true } } },
+      orderBy: sortBy<Prisma.ProductOrderByWithRelationInput>(
+        params,
+        {
+          nombre: (name) => ({ name }),
+          sku: (sku) => ({ sku }),
+          categoria: (name) => ({ category: { name } }),
+          precio: (price) => ({ price }),
+        },
+        [{ name: "asc" }, { id: "asc" }],
+      ),
       ...pageArgs(params),
     }),
     db.product.count({ where }),
@@ -27,6 +43,7 @@ export async function listProducts({ companyId }: Ctx, params: ListParams) {
   return {
     rows: rows.map(({ taxes, price, ...p }) => ({
       ...p,
+      category: tree.find((c) => c.id === p.categoryId)?.path,
       price: formatMoney(price),
       priceWithTaxes: formatMoney(
         priceWithTaxes(
@@ -63,7 +80,10 @@ export const searchProducts = async (
 
 /** Producto con la forma que espera el formulario. */
 export async function getProduct({ companyId }: Ctx, id: string): Promise<ProductValues | null> {
-  const p = await db.product.findFirst({ where: { id, companyId }, include: { taxes: true, units: { orderBy: { factor: "asc" } } } });
+  const p = await db.product.findFirst({
+    where: { id, companyId },
+    include: { taxes: true, units: { orderBy: { factor: "asc" } } },
+  });
   return (
     p && {
       name: p.name,
@@ -92,12 +112,14 @@ export async function productOptions({ companyId }: Ctx, product?: ProductValues
   });
   const [units, categories, taxes] = await Promise.all([
     db.unit.findMany(query(product && [product.unitId])),
-    db.category.findMany(query(product && [product.categoryId])),
+    db.category.findMany({ where: { companyId } }),
     db.tax.findMany(query(product?.taxIds)),
   ]);
   return {
     units: units.map((u) => ({ value: u.id, label: `${u.name} (${u.symbol})` })),
-    categories: categories.map((c) => ({ value: c.id, label: c.name })),
+    categories: categoryTree(categories)
+      .filter((c) => c.active || c.id === product?.categoryId)
+      .map((c) => ({ value: c.id, label: c.path })),
     taxes: taxes.map((t) => ({
       value: t.id,
       label: t.name,
@@ -109,6 +131,24 @@ export async function productOptions({ companyId }: Ctx, product?: ProductValues
 }
 
 export type ProductOptions = Awaited<ReturnType<typeof productOptions>>;
+
+/** Categorías que pueden contener a `id`, o a una nueva. */
+export async function parentCategories({ companyId }: Ctx, id?: string) {
+  const tree = categoryTree(await db.category.findMany({ where: { companyId } }));
+  const current = tree.find((c) => c.id === id);
+  return tree
+    .filter(
+      (c) =>
+        c.id === current?.parentId ||
+        (c.active &&
+          c.id !== id &&
+          !current?.below.includes(c.id) &&
+          c.level + (current?.height ?? 1) <= MAX_LEVELS),
+    )
+    .map((c) => ({ value: c.id, label: c.path }));
+}
+
+const matches = (text: string, q: string) => text.toLowerCase().includes(q.toLowerCase());
 
 /** Filas de un catálogo con un resumen de sus datos. */
 export async function listCatalog({ companyId }: Ctx, kind: CatalogKind, params: ListParams) {
@@ -126,14 +166,20 @@ export async function listCatalog({ companyId }: Ctx, kind: CatalogKind, params:
       return { rows: rows.map((u) => ({ id: u.id, name: u.name, detail: detail(u) })), total };
     }
     case "categorias": {
-      const [rows, total] = await Promise.all([
-        db.category.findMany({ ...args, include: { _count: { select: { products: true } } } }),
-        db.category.count({ where }),
-      ]);
+      // Se ordenan y buscan por su ruta completa, que no está en la base.
+      const found = categoryTree(
+        await db.category.findMany({
+          where: { companyId },
+          include: { _count: { select: { products: true } } },
+        }),
+      ).filter((c) => c.active === where.active && matches(c.path, params.q));
+      const { skip, take } = pageArgs(params);
       const detail = (n: number) => `${n} ${n === 1 ? "producto" : "productos"}`;
       return {
-        rows: rows.map((c) => ({ id: c.id, name: c.name, detail: detail(c._count.products) })),
-        total,
+        rows: found
+          .slice(skip, skip + take)
+          .map((c) => ({ id: c.id, name: c.path, detail: detail(c._count.products) })),
+        total: found.length,
       };
     }
     case "impuestos": {
@@ -142,6 +188,16 @@ export async function listCatalog({ companyId }: Ctx, kind: CatalogKind, params:
         `${t.rate.toFixed()} % · ${t.kind === "TRANSFER" ? "traslado" : "retención"}` +
         (t.isDefault ? " · predeterminado" : "");
       return { rows: rows.map((t) => ({ id: t.id, name: t.name, detail: detail(t) })), total };
+    }
+    case "plazos": {
+      const [rows, total] = await Promise.all([
+        db.paymentTerm.findMany({ ...args, orderBy: [{ days: "asc" }, { name: "asc" }] }),
+        db.paymentTerm.count({ where }),
+      ]);
+      return {
+        rows: rows.map((t) => ({ id: t.id, name: t.name, detail: `${t.days} días` })),
+        total,
+      };
     }
   }
 }
@@ -161,8 +217,8 @@ export async function getCatalog(
       return u && { kind, values: u };
     }
     case "categorias": {
-      const c = await db.category.findFirst({ where, select: { name: true, active: true } });
-      return c && { kind, values: c };
+      const c = await db.category.findFirst({ where });
+      return c && { kind, values: { name: c.name, parentId: c.parentId ?? "", active: c.active } };
     }
     case "impuestos": {
       const t = await db.tax.findFirst({
@@ -170,6 +226,10 @@ export async function getCatalog(
         select: { name: true, rate: true, kind: true, isDefault: true, active: true },
       });
       return t && { kind, values: { ...t, rate: t.rate.toFixed() } };
+    }
+    case "plazos": {
+      const t = await db.paymentTerm.findFirst({ where });
+      return t && { kind, values: { name: t.name, days: String(t.days), active: t.active } };
     }
   }
 }

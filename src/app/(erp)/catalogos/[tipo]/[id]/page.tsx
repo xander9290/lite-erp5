@@ -1,7 +1,8 @@
 import { notFound } from "next/navigation";
 import { pageContext } from "@/core/context";
 import { can } from "@/core/permissions";
-import { CatalogForm, CATALOGS, getCatalog, isCatalog } from "@/modules/products";
+import { CatalogForm, CATALOGS, getCatalog, isCatalog, parentCategories } from "@/modules/products";
+import { HistoryButton } from "@/modules/admin";
 import { Sheet } from "@/ui/sheet";
 
 export default async function CatalogRowPage({ params }: PageProps<"/catalogos/[tipo]/[id]">) {
@@ -10,11 +11,20 @@ export default async function CatalogRowPage({ params }: PageProps<"/catalogos/[
   const row = isCatalog(tipo) ? await getCatalog(ctx, tipo, id) : null;
   if (!row) notFound();
   return (
-    <Sheet trail={[{ href: `/catalogos/${tipo}`, label: CATALOGS[row.kind].title }]} title={row.values.name}>
+    <Sheet
+      trail={[{ href: `/catalogos/${tipo}`, label: CATALOGS[row.kind].title }]}
+      tools={
+        can(ctx.permissions, "audit.read") && (
+          <HistoryButton entity={CATALOGS[row.kind].entity} id={id} />
+        )
+      }
+      title={row.values.name}
+    >
       <CatalogForm
         kind={row.kind}
         id={id}
         row={row}
+        parents={row.kind === "categorias" ? await parentCategories(ctx, id) : undefined}
         readOnly={!can(ctx.permissions, "catalog.write")}
       />
     </Sheet>

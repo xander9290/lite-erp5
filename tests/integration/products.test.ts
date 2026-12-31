@@ -2,7 +2,12 @@ import { beforeEach, expect, test } from "vitest";
 import type { Ctx } from "@/core/context";
 import { db } from "@/core/db";
 import { priceWithTaxes } from "@/modules/products/pricing";
-import { getProduct, listProducts, productOptions } from "@/modules/products/queries";
+import {
+  getProduct,
+  listProducts,
+  parentCategories,
+  productOptions,
+} from "@/modules/products/queries";
 import {
   catalogSchema,
   productSchema,
@@ -10,6 +15,7 @@ import {
   type ProductValues,
 } from "@/modules/products/schemas";
 import * as service from "@/modules/products/service";
+import { recordHistory } from "@/modules/admin/queries";
 import { newCompany } from "./helpers";
 
 let a: Ctx;
@@ -115,11 +121,14 @@ test("una empresa no usa ni modifica productos y catálogos de otra", async () =
   await expect(save(a, null, { taxIds: [other.taxes[0].value] })).rejects.toThrow("impuesto");
   const category = await saveCatalog(b, null, {
     kind: "categorias",
-    values: { name: "Suya", active: true },
+    values: { name: "Suya", parentId: "", active: true },
   });
   await expect(save(a, null, { categoryId: category.id })).rejects.toThrow("categoría");
   await expect(
-    saveCatalog(a, category.id, { kind: "categorias", values: { name: "Robada", active: true } }),
+    saveCatalog(a, category.id, {
+      kind: "categorias",
+      values: { name: "Robada", parentId: "", active: true },
+    }),
   ).rejects.toMatchObject({ code: "P2025" });
 
   const product = await save(a, null);
@@ -130,7 +139,7 @@ test("una empresa no usa ni modifica productos y catálogos de otra", async () =
 test("un catálogo archivado se conserva donde ya se usa, pero no se elige de nuevo", async () => {
   const input = (active: boolean): CatalogValues => ({
     kind: "categorias",
-    values: { name: "Herramienta", active },
+    values: { name: "Herramienta", parentId: "", active },
   });
   const category = await saveCatalog(a, null, input(true));
   const product = await save(a, null, { categoryId: category.id });
@@ -155,4 +164,63 @@ test("los impuestos se reemplazan y la lista muestra ambos precios", async () =>
   await save(a, product.id, { taxIds: [zero, zero] });
   expect((await getProduct(a, product.id))!.taxIds).toEqual([zero]);
   expect(await list()).toMatchObject({ priceWithTaxes: "$100.00" });
+});
+
+test("categorías: hasta cuatro niveles, sin ciclos ni activas bajo archivadas", async () => {
+  const put = (name: string, parentId = "", id: string | null = null, active = true) =>
+    saveCatalog(a, id, { kind: "categorias", values: { name, parentId, active } });
+  const one = await put("Bebidas");
+  const two = await put("Refrescos", one.id);
+  const three = await put("Cola", two.id);
+  const four = await put("Lata", three.id);
+  await expect(put("Quinto", four.id)).rejects.toThrow("hasta 4 niveles");
+  await expect(put("Bebidas", four.id, one.id)).rejects.toThrow("dentro de sí misma");
+  await expect(put("Bebidas", one.id, one.id)).rejects.toThrow("dentro de sí misma");
+  // Mover una rama cuenta los niveles que trae debajo.
+  const other = await put("Tienda");
+  await expect(put("Bebidas", other.id, one.id)).rejects.toThrow("hasta 4 niveles");
+  await expect(put("Refrescos", one.id)).rejects.toMatchObject({ code: "P2002" });
+  await expect(put("Tienda")).rejects.toMatchObject({ code: "P2002" });
+  await put("Cola", other.id);
+  await expect(put("Refrescos", one.id, two.id, false)).rejects.toThrow("subcategorías");
+  const theirs = await saveCatalog(b, null, {
+    kind: "categorias",
+    values: { name: "Ajena", parentId: "", active: true },
+  });
+  await expect(put("Robada", theirs.id)).rejects.toThrow("no existe");
+
+  expect((await productOptions(a)).categories.map((c) => c.label)).toEqual([
+    "Bebidas",
+    "Bebidas / Refrescos",
+    "Bebidas / Refrescos / Cola",
+    "Bebidas / Refrescos / Cola / Lata",
+    "Tienda",
+    "Tienda / Cola",
+  ]);
+  expect((await parentCategories(a, two.id)).map((c) => c.label)).toEqual(["Bebidas", "Tienda"]);
+  // El filtro de una categoría incluye lo que tiene debajo.
+  const { name } = await save(a, null, { categoryId: four.id });
+  const list = await listProducts(a, { q: "", page: 1, filters: { categoria: one.id } });
+  expect(list.rows).toMatchObject([{ name, category: "Bebidas / Refrescos / Cola / Lata" }]);
+});
+
+test("mover dos categorías a la vez no forma un ciclo", async () => {
+  const put = (name: string, parentId = "", id: string | null = null) =>
+    saveCatalog(a, id, { kind: "categorias", values: { name, parentId, active: true } });
+  const [x, y] = [await put("X"), await put("Y")];
+  const results = await Promise.allSettled([put("X", y.id, x.id), put("Y", x.id, y.id)]);
+  expect(results.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+});
+
+test("lista ordenada e historial del producto", async () => {
+  const product = await save(a, null);
+  await save(a, product.id, { price: "150" });
+  for (const sort of ["-nombre", "sku", "categoria", "-precio"])
+    expect((await listProducts(a, { q: "", page: 1, filters: {}, sort })).total).toBe(1);
+  const entries = await recordHistory(a, "product", product.id);
+  expect(entries).toMatchObject([
+    { did: "Modificó", user: "Admin", changes: [{ label: "Precio", from: "100", to: "150" }] },
+    { did: "Creó", changes: [] },
+  ]);
+  expect(await recordHistory(await newCompany(), "product", product.id)).toEqual([]);
 });

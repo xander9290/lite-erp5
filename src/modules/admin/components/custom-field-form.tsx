@@ -42,7 +42,7 @@ export function CustomFieldForm({ id, field }: { id?: string; field?: CustomFiel
         {
           name: "position",
           label: "Orden",
-          inputMode: "decimal",
+          type: "integer",
           help: "Los menores van primero. Vacío lo pone al final.",
         },
         {
@@ -77,7 +77,7 @@ export function CustomFieldForm({ id, field }: { id?: string; field?: CustomFiel
           : []),
       ]}
       onSubmit={(values) => saveCustomField({ id: id ?? null, values })}
-      successHref="/campos"
+      successHref={(savedId) => (id ? undefined : `/campos/${savedId}`)}
     />
   );
 }

@@ -1,9 +1,10 @@
 import "server-only";
 import { sumLines } from "@/core/amounts";
 import type { Ctx } from "@/core/context";
-import { dateText, formatDateTime, today } from "@/core/dates";
+import { dateLabel, dateText, formatDateTime, today } from "@/core/dates";
 import { db } from "@/core/db";
-import { contains, pageArgs, type ListParams } from "@/core/list";
+import type { Prisma } from "@/generated/prisma/client";
+import { contains, inDates, pageArgs, sortBy, type ListParams } from "@/core/list";
 import { decimalText, Decimal, formatMoney } from "@/core/money";
 import { can } from "@/core/permissions";
 import { availableStock } from "@/modules/inventory";
@@ -26,6 +27,11 @@ export async function listSales({ companyId }: Ctx, params: ListParams) {
   const where = {
     companyId,
     ...status,
+    date: inDates(params),
+    ...(filters.cliente && { customerId: filters.cliente }),
+    ...(filters.producto && {
+      lines: { some: { productId: filters.producto } },
+    }),
     ...(q && {
       OR: [
         { folio: contains(q) },
@@ -40,7 +46,19 @@ export async function listSales({ companyId }: Ctx, params: ListParams) {
     db.sale.findMany({
       where,
       include: { salesperson: person, attendedBy: person },
-      orderBy: [{ date: "desc" }, { createdAt: "desc" }, { id: "asc" }],
+      orderBy: sortBy<Prisma.SaleOrderByWithRelationInput>(
+        params,
+        {
+          folio: (folio) => ({ folio }),
+          fecha: (date) => ({ date }),
+          cliente: (customerName) => ({ customerName }),
+          vendedor: (name) => ({ salesperson: { user: { name } } }),
+          atendio: (name) => ({ attendedBy: { user: { name } } }),
+          total: (total) => ({ total }),
+          saldo: (balance) => ({ balance }),
+        },
+        [{ date: "desc" }, { createdAt: "desc" }, { id: "asc" }],
+      ),
       ...pageArgs(params),
     }),
     db.sale.count({ where }),
@@ -49,7 +67,7 @@ export async function listSales({ companyId }: Ctx, params: ListParams) {
     rows: rows.map((s) => ({
       id: s.id,
       folio: s.folio,
-      date: dateText(s.date),
+      date: dateLabel(s.date),
       customer: s.customerName,
       salesperson: s.salesperson.user.name,
       attendedBy: s.attendedBy.user.name,
@@ -61,6 +79,18 @@ export async function listSales({ companyId }: Ctx, params: ListParams) {
     total,
   };
 }
+
+/** Cuántas ventas tiene un cliente o un producto. */
+export const countSales = (
+  { companyId }: Ctx,
+  of: { customerId: string } | { productId: string },
+) =>
+  db.sale.count({
+    where: {
+      companyId,
+      ...("customerId" in of ? of : { lines: { some: { productId: of.productId } } }),
+    },
+  });
 
 /** Precios, impuestos y existencias de los productos elegidos en una venta. */
 export async function saleProducts(ctx: Ctx, ids: string[]) {
@@ -76,6 +106,7 @@ export async function saleProducts(ctx: Ctx, ids: string[]) {
   return products.map((p) => ({
     id: p.id,
     symbol: p.unit.symbol,
+    decimals: p.unit.allowsDecimals,
     movesStock: p.type === "GOOD",
     tracked: p.tracking !== "NONE",
     prices: prices.get(p.id)!,
@@ -94,7 +125,7 @@ export type SaleProduct = Awaited<ReturnType<typeof saleProducts>>[number];
 export async function saleCustomer({ companyId }: Ctx, id: string) {
   const c = await db.contact.findFirst({
     where: { id, companyId, isCustomer: true },
-    include: { priceList: true, salesperson: true },
+    include: { priceList: true, paymentTerm: true, salesperson: true },
   });
   if (!c) return null;
   return {
@@ -102,7 +133,7 @@ export async function saleCustomer({ companyId }: Ctx, id: string) {
     priceListName: c.priceList?.name,
     salespersonId: c.salesperson?.active ? c.salesperson.id : null,
     credit: c.creditLimit.greaterThan(0)
-      ? `${formatMoney(c.creditLimit)} a ${c.creditDays} días`
+      ? [formatMoney(c.creditLimit), c.paymentTerm?.name].filter(Boolean).join(", ")
       : null,
     owed: formatMoney(await customerBalance(companyId, id)),
   };
@@ -150,7 +181,10 @@ export async function getSale(ctx: Ctx, id: string) {
       attendedBy: person,
       lines: {
         orderBy: { position: "asc" },
-        include: { returns: { where: { return: { cancelledAt: null } } } },
+        include: {
+          product: { include: { unit: true } },
+          returns: { where: { return: { cancelledAt: null } } },
+        },
       },
       payments: { orderBy: { createdAt: "asc" } },
       returns: { orderBy: { createdAt: "asc" } },
@@ -159,7 +193,10 @@ export async function getSale(ctx: Ctx, id: string) {
   if (!s) return null;
   const zero = new Decimal(0);
   const { taxes } = sumLines(
-    s.lines.map((l) => ({ ...l, taxes: l.taxes as { name: string; amount: string }[] })),
+    s.lines.map((l) => ({
+      ...l,
+      taxes: l.taxes as { name: string; amount: string }[],
+    })),
   );
   // El margen no cuenta lo devuelto.
   let sold = zero;
@@ -182,8 +219,8 @@ export async function getSale(ctx: Ctx, id: string) {
     attendedBy: s.attendedBy.user.name,
     warehouseId: s.warehouseId,
     warehouse: s.warehouse.name,
-    date: dateText(s.date),
-    dueDate: dateText(s.dueDate),
+    date: dateLabel(s.date),
+    dueDate: dateLabel(s.dueDate),
     overdue: s.balance.greaterThan(0) && dateText(s.dueDate) < today(),
     notes: s.notes,
     lines: s.lines.map((l) => {
@@ -201,10 +238,14 @@ export async function getSale(ctx: Ctx, id: string) {
         returned: returned.isZero() ? "" : returned.toFixed(),
         /** Lo que aún se puede devolver. */
         left: l.quantity.minus(returned).toFixed(),
+        decimals: l.product.unit.allowsDecimals,
       };
     }),
     subtotal: formatMoney(s.subtotal),
-    taxes: taxes.map(({ name, amount }) => ({ name, amount: formatMoney(amount) })),
+    taxes: taxes.map(({ name, amount }) => ({
+      name,
+      amount: formatMoney(amount),
+    })),
     total: formatMoney(s.total),
     /** Positivo se debe, negativo es saldo a favor. */
     balanceSign: s.balance.isZero() ? 0 : s.balance.isPositive() ? 1 : -1,
@@ -215,15 +256,13 @@ export async function getSale(ctx: Ctx, id: string) {
         ? {
             cost: formatMoney(cost.toDecimalPlaces(2)),
             amount: formatMoney(margin.toDecimalPlaces(2)),
-            percent: sold.isZero()
-              ? ""
-              : `${margin.div(sold).times(100).toFixed(1)} %`,
+            percent: sold.isZero() ? "" : `${margin.div(sold).times(100).toFixed(1)} %`,
           }
         : null,
     payments: s.payments.map((p) => ({
       id: p.id,
       folio: p.folio,
-      date: dateText(p.date),
+      date: dateLabel(p.date),
       type: p.amount.isNegative() ? "Reembolso" : "Cobro",
       method: PAYMENT_METHODS[p.method],
       reference: p.reference,

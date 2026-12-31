@@ -5,6 +5,8 @@ import { decimalText } from "@/core/money";
 export type PurchasedProduct = {
   id: string;
   symbol: string;
+  /** Su unidad admite fracciones. */
+  decimals: boolean;
   /** Unidad propia del producto y sus equivalencias. */
   unitName: string;
   units: { name: string; factor: string }[];
@@ -13,7 +15,12 @@ export type PurchasedProduct = {
   lastCost: string | null;
 };
 
-type Line = { unitName: string; quantity: string; unitCost: string; discount: string };
+type Line = {
+  unitName: string;
+  quantity: string;
+  unitCost: string;
+  discount: string;
+};
 
 /** Vacío es la unidad propia del producto. `undefined` si la equivalencia ya no existe. */
 export const unitFactor = (product: Pick<PurchasedProduct, "units">, unitName: string) =>

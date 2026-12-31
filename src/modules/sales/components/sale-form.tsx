@@ -1,8 +1,10 @@
 "use client";
 import { useState } from "react";
 import { useWatch, type UseFormReturn } from "react-hook-form";
+import { showDate } from "@/core/dates";
 import { Decimal, decimalText, formatMoney } from "@/core/money";
 import { Form, type Option } from "@/ui/form";
+import { NumberField } from "@/ui/number-field";
 import { Totals } from "@/ui/totals";
 import {
   findCustomers,
@@ -69,34 +71,41 @@ function PriceCell({ form, row, products, canPrice }: CellProps & { canPrice: bo
   const { lines, amounts } = usePricedLines(form, products);
   const price = amounts[row]?.unitPrice;
   if (lines[row]?.source !== "manual")
-    return <span className="block px-2 text-right tabular-nums">{price && formatMoney(price)}</span>;
+    return (
+      <span className="block px-2 text-right tabular-nums">{price && formatMoney(price)}</span>
+    );
   const error = form.formState.errors.lines?.[row]?.unitPrice?.message;
   return (
     <>
-      <input
-        aria-label={`Precio, fila ${row + 1}`}
-        aria-invalid={!!error}
-        inputMode="decimal"
+      <NumberField
+        form={form}
+        name={`lines.${row}.unitPrice`}
+        kind="money"
+        places={4}
+        accessibleLabel={`Precio, fila ${row + 1}`}
+        invalid={!!error}
         readOnly={!canPrice}
-        className="input input-sm w-full text-right"
-        {...form.register(`lines.${row}.unitPrice`)}
       />
       {error && <p className="px-2 pb-1 text-xs text-error">{error}</p>}
     </>
   );
 }
 
-function DiscountCell({ form, row, canPrice }: Omit<CellProps, "products"> & { canPrice: boolean }) {
+function DiscountCell({
+  form,
+  row,
+  canPrice,
+}: Omit<CellProps, "products"> & { canPrice: boolean }) {
   const error = form.formState.errors.lines?.[row]?.discount?.message;
   return (
     <>
-      <input
-        aria-label={`Descuento, fila ${row + 1}`}
-        aria-invalid={!!error}
-        inputMode="decimal"
+      <NumberField
+        form={form}
+        name={`lines.${row}.discount`}
+        kind="percent"
+        accessibleLabel={`Descuento, fila ${row + 1}`}
+        invalid={!!error}
         readOnly={!canPrice}
-        className="input input-sm w-full text-right"
-        {...form.register(`lines.${row}.discount`)}
       />
       {error && <p className="px-2 pb-1 text-xs text-error">{error}</p>}
     </>
@@ -128,7 +137,9 @@ function AvailableCell({ form, row, products }: CellProps) {
   );
   const short = available.lessThan(Number(line.quantity) || 0);
   return (
-    <span className={`block px-2 text-right tabular-nums ${short ? "font-semibold text-error" : ""}`}>
+    <span
+      className={`block px-2 text-right tabular-nums ${short ? "font-semibold text-error" : ""}`}
+    >
       {available.toFixed()} {product.symbol}
     </span>
   );
@@ -148,7 +159,9 @@ function LotCell({ form, row, products }: CellProps) {
       className="select w-full select-sm"
       value={line.lotCode}
       onChange={(e) =>
-        form.setValue(`lines.${row}.lotCode`, e.target.value, { shouldDirty: true })
+        form.setValue(`lines.${row}.lotCode`, e.target.value, {
+          shouldDirty: true,
+        })
       }
     >
       <option value="">Elige uno</option>
@@ -158,7 +171,7 @@ function LotCell({ form, row, products }: CellProps) {
       {lots.map((l) => (
         <option key={l.lotCode} value={l.lotCode}>
           {l.lotCode} · {l.quantity}
-          {l.expiresAt && ` · caduca ${l.expiresAt}`}
+          {l.expiresAt && ` · caduca ${showDate(l.expiresAt)}`}
         </option>
       ))}
     </select>
@@ -179,7 +192,7 @@ function customerHelp(c: SaleCustomer | null) {
 }
 
 type Props = {
-  sale?: { id: string; values: SaleValues };
+  sale?: { id: string; folio: string; values: SaleValues };
   /** Cliente y productos ya elegidos en `sale`. */
   customer?: SaleCustomer | null;
   products?: SaleProduct[];
@@ -215,11 +228,15 @@ export function SaleForm(props: Props) {
     const next = await getSaleCustomer(id).catch(() => null);
     if (!next || form.getValues("customerId") !== id) return;
     setCustomer(next);
-    form.setValue("salespersonId", next.salespersonId ?? me, { shouldDirty: true });
+    form.setValue("salespersonId", next.salespersonId ?? me, {
+      shouldDirty: true,
+    });
     // Las líneas que seguían la lista del cliente anterior toman la del nuevo.
     form.getValues("lines").forEach((l, i) => {
       if (l.source === defaultSource)
-        form.setValue(`lines.${i}.source`, next.priceListId ?? "base", { shouldDirty: true });
+        form.setValue(`lines.${i}.source`, next.priceListId ?? "base", {
+          shouldDirty: true,
+        });
     });
   }
 
@@ -260,14 +277,14 @@ export function SaleForm(props: Props) {
         {
           name: "salespersonId",
           label: "Vendedor",
-          type: "select",
+          type: "search",
           options: members,
           help: "El asignado al cliente.",
         },
         {
           name: "attendedById",
           label: "Atendió",
-          type: "select",
+          type: "search",
           options: members,
           help: "Quien atendió esta venta.",
         },
@@ -275,11 +292,11 @@ export function SaleForm(props: Props) {
           name: "warehouseId",
           label: "Almacén",
           section: "Venta",
-          type: "select",
+          type: "search",
           options: warehouses,
         },
         { name: "date", label: "Fecha", type: "date" },
-        { name: "notes", label: "Notas" },
+        { name: "notes", label: "Notas", type: "textarea" },
         {
           name: "lines",
           label: "Productos",
@@ -308,10 +325,18 @@ export function SaleForm(props: Props) {
                   },
                 ]
               : []),
-            { name: "quantity", label: "Cantidad", width: "min-w-20" },
+            {
+              name: "quantity",
+              label: "Cantidad",
+              type: "quantity",
+              places: (row, form) =>
+                products.get(form.getValues(`lines.${row}.productId`))?.decimals === false ? 0 : 4,
+              width: "min-w-20",
+            },
             {
               name: "available",
               label: "Disponible",
+              numeric: true,
               render: (row, form) => <AvailableCell form={form} row={row} products={products} />,
             },
             {
@@ -325,19 +350,22 @@ export function SaleForm(props: Props) {
             {
               name: "unitPrice",
               label: "Precio",
+              numeric: true,
               render: (row, form) => (
                 <PriceCell form={form} row={row} products={products} canPrice={canPrice} />
               ),
             },
             {
               name: "discount",
-              label: "Desc. %",
+              label: "Desc.",
+              numeric: true,
               width: "min-w-16",
               render: (row, form) => <DiscountCell form={form} row={row} canPrice={canPrice} />,
             },
             {
               name: "amount",
               label: "Importe",
+              numeric: true,
               render: (row, form) => <AmountCell form={form} row={row} products={products} />,
             },
           ],
@@ -349,7 +377,13 @@ export function SaleForm(props: Props) {
       actions={
         sale &&
         ((isDirty) => (
-          <SaleActions id={sale.id} canConfirm={props.canConfirm} canCancel disabled={isDirty} />
+          <SaleActions
+            id={sale.id}
+            folio={sale.folio}
+            canConfirm={props.canConfirm}
+            canCancel
+            disabled={isDirty}
+          />
         ))
       }
     />

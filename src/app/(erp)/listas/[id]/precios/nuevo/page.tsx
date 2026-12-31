@@ -10,7 +10,13 @@ export default async function NewTiersPage({ params }: PageProps<"/listas/[id]/p
   const list = await getPriceList(ctx, id);
   if (!list) notFound();
   return (
-    <Sheet trail={[{ href: "/listas", label: "Listas de precios" }, { href: `/listas/${id}`, label: list.values.name }]} title="Agregar producto">
+    <Sheet
+      trail={[
+        { href: "/listas", label: "Listas de precios" },
+        { href: `/listas/${id}`, label: list.values.name },
+      ]}
+      title="Agregar producto"
+    >
       <ProductTiersForm priceListId={id} search={findProducts} />
     </Sheet>
   );

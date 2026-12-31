@@ -101,6 +101,13 @@
     color: #fff;
     box-shadow: none;
   }
+  /* La lista hereda el fondo del control, que aquí es translúcido. */
+  :is(.app-bar, .table.lines) .select::picker(select) {
+    border-color: var(--color-base-300);
+    border-radius: var(--radius-box);
+    background-color: var(--color-base-100);
+    color: var(--color-base-content);
+  }
   .app-bar option {
     background-color: var(--color-base-100);
     color: var(--color-base-content);
@@ -202,6 +209,9 @@
     box-shadow: none;
     text-align: center;
   }
+  .table.lines td {
+    font-size: 0.75rem;
+  }
   .table.lines td:has(.input, .select) {
     padding: 0;
   }
@@ -218,6 +228,71 @@
   .table.lines td:has([aria-invalid="true"]) {
     background-color: color-mix(in srgb, var(--color-error) 9%, var(--color-base-100));
     box-shadow: inset 0 0 0 2px var(--color-error);
+  }
+
+  /* Etapas de un documento */
+  .steps-bar {
+    display: flex;
+    flex: 1 1 18rem;
+    overflow-x: auto;
+    padding-block: 0.25rem;
+  }
+  .steps-bar li {
+    position: relative;
+    isolation: isolate;
+    display: flex;
+    flex: 1 0 6rem;
+    max-width: 11rem;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.25rem;
+    color: color-mix(in srgb, var(--color-base-content) 70%, transparent);
+    font-size: 0.75rem;
+    font-weight: 500;
+    text-align: center;
+  }
+  .steps-bar li + li::before {
+    position: absolute;
+    z-index: -1;
+    top: 0.8rem;
+    left: calc(-50% + 1.1rem);
+    width: calc(100% - 2.2rem);
+    height: 1px;
+    background-color: var(--color-base-300);
+    content: "";
+  }
+  .steps-bar li > span {
+    display: grid;
+    width: 1.6rem;
+    height: 1.6rem;
+    place-items: center;
+    border: 1px solid var(--color-base-300);
+    border-radius: 50%;
+    background-color: var(--color-base-100);
+    font-weight: 600;
+  }
+  .steps-bar li[data-done] > span {
+    border-color: var(--color-primary);
+    color: var(--color-primary);
+  }
+  .steps-bar li[data-done] + li::before {
+    background-color: var(--color-primary);
+  }
+  .steps-bar li[aria-current] {
+    color: var(--color-base-content);
+    font-weight: 600;
+  }
+  .steps-bar li[aria-current] > span {
+    border-color: var(--color-primary);
+    background-color: var(--color-primary);
+    color: var(--color-primary-content);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary) 15%, transparent);
+  }
+  .steps-bar li[data-cancelled] > span {
+    border-color: var(--color-error);
+    background-color: var(--color-error);
+    color: var(--color-error-content);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-error) 15%, transparent);
   }
 
   /* Cajón de aplicaciones: un color por posición. */
@@ -243,5 +318,15 @@
     background-color: var(--tile);
     color: #fff;
     box-shadow: 0 6px 14px -5px var(--tile);
+  }
+}
+
+/* Espera un momento antes de mostrarse. */
+.appear-late {
+  animation: appear 150ms 250ms both;
+}
+@keyframes appear {
+  from {
+    opacity: 0;
   }
 }

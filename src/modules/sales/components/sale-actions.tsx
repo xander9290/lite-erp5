@@ -1,7 +1,8 @@
 "use client";
-import { Ban, Check, Printer } from "lucide-react";
+import { Ban, Check } from "lucide-react";
 import { ConfirmActions } from "@/ui/confirm-actions";
 import { Form, type Option } from "@/ui/form";
+import { PrintLink } from "@/ui/print-link";
 import {
   addPayment,
   addReturn,
@@ -14,24 +15,17 @@ import { PAYMENT_METHODS, paymentSchema, returnSchema } from "../schemas";
 
 type SaleActionsProps = {
   id: string;
+  folio: string;
   canConfirm?: boolean;
   canCancel?: boolean;
   /** Con cambios sin guardar se confirmaría algo distinto a lo que se ve. */
   disabled?: boolean;
 };
 
-export function SaleActions({ id, canConfirm, canCancel, disabled }: SaleActionsProps) {
+export function SaleActions({ id, folio, canConfirm, canCancel, disabled }: SaleActionsProps) {
   return (
     <>
-      <a
-        href={`/imprimir/ventas/${id}`}
-        target="_blank"
-        rel="noreferrer"
-        className="btn btn-ghost btn-sm"
-      >
-        <Printer size={15} aria-hidden="true" />
-        Imprimir
-      </a>
+      <PrintLink href={`/imprimir/ventas/${id}`} name={folio} />
       <ConfirmActions
         disabled={disabled}
         title={disabled ? "Guarda o descarta los cambios primero" : undefined}
@@ -93,12 +87,17 @@ export function PaymentForm({ saleId, balance, refund, today }: PaymentFormProps
   return (
     <Form
       schema={paymentSchema}
-      defaultValues={{ amount: "", date: today, method: "CASH" as const, reference: "" }}
+      defaultValues={{
+        amount: "",
+        date: today,
+        method: "CASH" as const,
+        reference: "",
+      }}
       fields={[
         {
           name: "amount",
           label: "Importe",
-          inputMode: "decimal",
+          type: "money",
           help: `${refund ? "A favor del cliente" : "Pendiente"}: $${balance}.`,
         },
         { name: "date", label: "Fecha", type: "date" },
@@ -106,7 +105,10 @@ export function PaymentForm({ saleId, balance, refund, today }: PaymentFormProps
           name: "method",
           label: "Forma de pago",
           type: "select",
-          options: Object.entries(PAYMENT_METHODS).map(([value, label]) => ({ value, label })),
+          options: Object.entries(PAYMENT_METHODS).map(([value, label]) => ({
+            value,
+            label,
+          })),
         },
         { name: "reference", label: "Referencia", help: "Opcional" },
       ]}
@@ -121,7 +123,7 @@ type ReturnFormProps = {
   warehouseId: string;
   warehouses: Option[];
   /** Lo que aún se puede devolver. */
-  lines: { id: string; label: string; left: string }[];
+  lines: { id: string; label: string; left: string; decimals: boolean }[];
 };
 
 export function ReturnForm({ saleId, warehouseId, warehouses, lines }: ReturnFormProps) {
@@ -135,12 +137,18 @@ export function ReturnForm({ saleId, warehouseId, warehouses, lines }: ReturnFor
       }}
       fields={[
         { name: "reason", label: "Motivo" },
-        { name: "warehouseId", label: "Entra a", type: "select", options: warehouses },
+        {
+          name: "warehouseId",
+          label: "Entra a",
+          type: "search",
+          options: warehouses,
+        },
         ...lines.map((l, i) => ({
           name: `quantities.${l.id}` as const,
           label: l.label,
           section: i ? undefined : "Cantidad que devuelve",
-          inputMode: "decimal" as const,
+          type: "quantity" as const,
+          places: l.decimals ? 4 : 0,
           help: `Hasta ${l.left}.`,
         })),
       ]}

@@ -26,6 +26,7 @@ export function PrintDocument(props: Props) {
       data-theme="zephyr"
       className="mx-auto min-h-dvh max-w-4xl bg-base-100 p-8 text-sm text-base-content print:p-0"
     >
+      <title>{`${title} ${folio}`}</title>
       <PrintButton />
       <header className="flex justify-between gap-6 border-b border-base-300 pb-4">
         <div>

@@ -10,9 +10,7 @@ export default async function RolesPage({ searchParams }: PageProps<"/roles">) {
   const params = await listParams(searchParams);
   const canWrite = can(ctx.permissions, "role.write");
   return (
-    <Sheet fill
-        title="Roles"
-        action={canWrite && { href: "/roles/nuevo", label: "Nuevo rol" }}>
+    <Sheet fill title="Roles" action={canWrite && { href: "/roles/nuevo", label: "Nuevo rol" }}>
       <DataTable
         path="/roles"
         params={params}

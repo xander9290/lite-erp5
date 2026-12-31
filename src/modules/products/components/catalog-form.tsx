@@ -1,25 +1,35 @@
 "use client";
-import { Form } from "@/ui/form";
+import { Form, type Option } from "@/ui/form";
 import { saveCatalog } from "../actions";
 import {
   categorySchema,
+  paymentTermSchema,
   taxSchema,
   unitSchema,
   type CatalogKind,
   type CatalogValues,
 } from "../schemas";
 
-type Props = { kind: CatalogKind; id?: string; row?: CatalogValues; readOnly?: boolean };
+type Props = {
+  /** Categorías que pueden contenerla. */ parents?: Option[];
+  kind: CatalogKind;
+  id?: string;
+  row?: CatalogValues;
+  readOnly?: boolean;
+};
 
-export function CatalogForm({ kind, id = "", row, readOnly }: Props) {
+export function CatalogForm({ kind, id = "", row, parents = [], readOnly }: Props) {
   const save = (input: CatalogValues) => saveCatalog({ id: id || null, input });
-  const common = { readOnly, successHref: `/catalogos/${kind}` };
+  const common = {
+    readOnly,
+    successHref: (savedId: string) => (id ? undefined : `/catalogos/${kind}/${savedId}`),
+  };
   const name = { name: "name", label: "Nombre" } as const;
   const active = {
     name: "active",
     label: "Activo",
     type: "checkbox",
-    help: "Archivado no se puede elegir en productos nuevos.",
+    help: "Archivado no se puede elegir en registros nuevos.",
   } as const;
   switch (kind) {
     case "unidades":
@@ -51,8 +61,18 @@ export function CatalogForm({ kind, id = "", row, readOnly }: Props) {
         <Form
           {...common}
           schema={categorySchema}
-          defaultValues={row?.kind === kind ? row.values : { name: "", active: true }}
-          fields={[name, active]}
+          defaultValues={row?.kind === kind ? row.values : { name: "", parentId: "", active: true }}
+          fields={[
+            name,
+            {
+              name: "parentId",
+              label: "Dentro de",
+              type: "search",
+              options: parents,
+              help: "Vacío la deja en el primer nivel. Admite hasta cuatro.",
+            },
+            active,
+          ]}
           onSubmit={(values) => save({ kind, values })}
         />
       );
@@ -64,11 +84,17 @@ export function CatalogForm({ kind, id = "", row, readOnly }: Props) {
           defaultValues={
             row?.kind === kind
               ? row.values
-              : { name: "", rate: "", kind: "TRANSFER" as const, isDefault: false, active: true }
+              : {
+                  name: "",
+                  rate: "",
+                  kind: "TRANSFER" as const,
+                  isDefault: false,
+                  active: true,
+                }
           }
           fields={[
             name,
-            { name: "rate", label: "Tasa (%)", inputMode: "decimal" },
+            { name: "rate", label: "Tasa", type: "percent", places: 4 },
             {
               name: "kind",
               label: "Tipo",
@@ -78,9 +104,23 @@ export function CatalogForm({ kind, id = "", row, readOnly }: Props) {
                 { value: "WITHHOLDING", label: "Retención (se resta)" },
               ],
             },
-            { name: "isDefault", label: "Agregar a los productos nuevos", type: "checkbox" },
+            {
+              name: "isDefault",
+              label: "Agregar a los productos nuevos",
+              type: "checkbox",
+            },
             active,
           ]}
+          onSubmit={(values) => save({ kind, values })}
+        />
+      );
+    case "plazos":
+      return (
+        <Form
+          {...common}
+          schema={paymentTermSchema}
+          defaultValues={row?.kind === kind ? row.values : { name: "", days: "", active: true }}
+          fields={[name, { name: "days", label: "Días", type: "integer" }, active]}
           onSubmit={(values) => save({ kind, values })}
         />
       );

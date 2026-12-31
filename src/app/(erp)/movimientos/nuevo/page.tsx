@@ -3,6 +3,7 @@ import { pageContext } from "@/core/context";
 import { can } from "@/core/permissions";
 import { DOCUMENT_TYPES, DocumentForm, usesLots, warehouseOptions } from "@/modules/inventory";
 import { Sheet } from "@/ui/sheet";
+import { Steps } from "@/ui/steps";
 
 export default async function NewStockDocumentPage({
   searchParams,
@@ -13,6 +14,7 @@ export default async function NewStockDocumentPage({
   if (!info) notFound();
   return (
     <Sheet
+      status={<Steps steps={["Borrador", "Confirmado"]} current={0} />}
       trail={[{ href: "/movimientos", label: "Movimientos" }]}
       title={`Nuevo movimiento: ${info.label.toLowerCase()}`}
     >

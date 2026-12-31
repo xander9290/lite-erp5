@@ -40,7 +40,9 @@ async function newProduct(
   const { id: unitId } = await db.unit.findFirstOrThrow({ where: { companyId, name: unit } });
   const sku = `P${++count}`;
   return (
-    await db.product.create({ data: { companyId, sku, name: `Prod ${sku}`, type, unitId, tracking } })
+    await db.product.create({
+      data: { companyId, sku, name: `Prod ${sku}`, type, unitId, tracking },
+    })
   ).id;
 }
 
@@ -87,16 +89,19 @@ test("solo el confirmado mueve existencias, y una sola vez", async () => {
   await service.confirmDocument(a, doc.id);
   expect(await stock(p, main)).toBe(10);
   await expect(service.confirmDocument(a, doc.id)).rejects.toThrow("ya no es un borrador");
-  await expect(
-    service.saveDocument(a, doc.id, parse("IN", [{ productId: p }])),
-  ).rejects.toThrow("Solo se puede editar un borrador");
+  await expect(service.saveDocument(a, doc.id, parse("IN", [{ productId: p }]))).rejects.toThrow(
+    "Solo se puede editar un borrador",
+  );
 });
 
 test("la salida no deja negativos, salvo que el almacén lo permita", async () => {
   const p = await newProduct(a);
   await post("IN", [{ productId: p, quantity: "3", unitCost: "5" }]);
   // Dos líneas del mismo producto se suman.
-  const lines = [{ productId: p, quantity: "2" }, { productId: p, quantity: "2" }];
+  const lines = [
+    { productId: p, quantity: "2" },
+    { productId: p, quantity: "2" },
+  ];
   const { id } = await draft("OUT", lines);
   await expect(service.confirmDocument(a, id)).rejects.toThrow("hay 1 pza y se necesitan 2");
   expect(await stock(p)).toBe(3);
@@ -190,7 +195,7 @@ test("lotes: exigen código, caducidad consistente y nunca quedan negativos", as
   ]);
   await expect(
     post("IN", [{ productId: p, lotCode: "A1", expiresAt: "2027-02-28" }]),
-  ).rejects.toThrow("ya existe con caducidad 2027-01-31");
+  ).rejects.toThrow("ya existe con caducidad 31/01/2027");
   await expect(post("OUT", [{ productId: p, lotCode: "ZZ" }])).rejects.toThrow("no existe el lote");
   await service.saveWarehouse(a, main, warehouse("Almacén principal", { allowNegative: true }));
   await expect(post("OUT", [{ productId: p, quantity: "6", lotCode: "A1" }])).rejects.toThrow(
@@ -228,18 +233,25 @@ test("valida producto, unidad y datos del documento", async () => {
   await expect(draft("IN", [{ productId: piece, quantity: "1.5" }])).rejects.toThrow("enteras");
   await draft("IN", [{ productId: kilo, quantity: "1.5" }]);
   await expect(draft("IN", [{ productId: service_ }])).rejects.toThrow("es un servicio");
-  await expect(draft("IN", [{ productId: lotless, lotCode: "X" }])).rejects.toThrow("no lleva lotes");
+  await expect(draft("IN", [{ productId: lotless, lotCode: "X" }])).rejects.toThrow(
+    "no lleva lotes",
+  );
   expect(() => parse("IN", [])).toThrow("al menos un producto");
   expect(() => parse("IN", [{ productId: piece }], { reason: " " })).toThrow("motivo");
   expect(() => parse("OUT", [{ productId: piece, quantity: "0" }])).toThrow("mayor que cero");
-  expect(() => parse("TRANSFER", [{ productId: piece }], { toWarehouseId: main })).toThrow("distinto");
+  expect(() => parse("TRANSFER", [{ productId: piece }], { toWarehouseId: main })).toThrow(
+    "distinto",
+  );
   expect(() => parse("ADJUST", [{ productId: piece }, { productId: piece }])).toThrow("otra línea");
 });
 
 test("dos salidas simultáneas no venden la misma pieza", async () => {
   const [p, q] = [await newProduct(a), await newProduct(a)];
   const lines = [{ productId: p }, { productId: q }];
-  await post("IN", lines.map((l) => ({ ...l, unitCost: "1" })));
+  await post(
+    "IN",
+    lines.map((l) => ({ ...l, unitCost: "1" })),
+  );
   const docs = await Promise.all([draft("OUT", lines), draft("OUT", [...lines].reverse())]);
   const results = await Promise.allSettled(docs.map((d) => service.confirmDocument(a, d.id)));
   expect(results.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
@@ -280,8 +292,9 @@ test("sin permiso de costos no se ven ni se pierden", async () => {
   expect(seen.lines[0].unitCost).toBe("");
   const lines = [{ ...seen.lines[0], quantity: "3", unitCost: "999" }];
   await service.saveDocument(limited, id, documentSchema.parse({ ...seen, lines }));
-  await expect(service.cancelDocument(limited, await post("IN", [{ productId: p, unitCost: "7" }]), true))
-    .rejects.toThrow("No tienes permiso");
+  await expect(
+    service.cancelDocument(limited, await post("IN", [{ productId: p, unitCost: "7" }]), true),
+  ).rejects.toThrow("No tienes permiso");
   await service.confirmDocument(a, id);
   expect(await cost(p)).toBe(7);
   const list = await queries.listStock(limited, { q: "", page: 1, filters: {} });
@@ -305,9 +318,9 @@ test("existencias: mínimos, filtros y búsqueda", async () => {
   expect((await queries.listMoves(a, p, { q: "", page: 1, filters: {} })).rows).toMatchObject([
     { folio: expect.stringMatching(/-ENT-00001$/), quantity: "+5" },
   ]);
-  await expect(
-    service.saveMinimums(a, q, { minimums: { [main]: "1.5" } }),
-  ).rejects.toThrow("enteras");
+  await expect(service.saveMinimums(a, q, { minimums: { [main]: "1.5" } })).rejects.toThrow(
+    "enteras",
+  );
 });
 
 test("una empresa no toca el inventario de otra", async () => {
@@ -326,4 +339,14 @@ test("una empresa no toca el inventario de otra", async () => {
   );
   expect(await queries.getDocument(b, id)).toBeNull();
   expect(await queries.getProductStock(b, mine)).toBeNull();
+});
+
+test("listas de inventario: orden y fechas", async () => {
+  const page = { q: "", page: 1, filters: {} };
+  for (const name of ["producto", "sku", "almacen", "existencia", "minimo", "costo", "valor"])
+    for (const sort of [name, `-${name}`]) await queries.listStock(a, { ...page, sort });
+  for (const sort of ["folio", "fecha", "-fecha", "almacen"])
+    await queries.listDocuments(a, { ...page, sort });
+  const old = { ...page, from: "2020-01-01", to: "2020-01-31" };
+  expect((await queries.listDocuments(a, old)).total).toBe(0);
 });

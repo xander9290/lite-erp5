@@ -8,9 +8,11 @@ export default async function CustomFieldsPage({ searchParams }: PageProps<"/cam
   const ctx = await pageContext("customField.write");
   const params = await listParams(searchParams, ["lugar", "estado"]);
   return (
-    <Sheet fill
-        title="Campos personalizados"
-        action={{ href: "/campos/nuevo", label: "Nuevo campo" }}>
+    <Sheet
+      fill
+      title="Campos personalizados"
+      action={{ href: "/campos/nuevo", label: "Nuevo campo" }}
+    >
       <DataTable
         path="/campos"
         params={params}

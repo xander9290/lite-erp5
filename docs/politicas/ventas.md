@@ -23,7 +23,7 @@ Aprobado y programado el 2026-12-29.
 - En productos con lote o serie se elige cuál; se sugiere el que caduca antes.
 
 ## Crédito y cobros
-- Sin crédito es de contado: vence el mismo día y se puede confirmar sin cobrar. Con crédito vence según los días del cliente.
+- Sin crédito es de contado: vence el mismo día y se puede confirmar sin cobrar. Con crédito vence según el plazo de pago del cliente.
 - Superar el límite requiere autorización: cuenta lo que debe más la venta nueva.
 - Cobros parciales o totales, con fecha, forma de pago y referencia. Se anulan, no se borran.
 - Si una devolución deja saldo a favor, se registra el reembolso.

@@ -2,7 +2,13 @@
 import { customDefaults, customFormFields, type CustomFieldDef } from "@/ui/custom-fields";
 import { Form, type Option } from "@/ui/form";
 import { saveContact } from "../actions";
-import { contactSchema, type ContactValues } from "../schemas";
+import {
+  ADDRESS_KINDS,
+  CONTACT_LISTS,
+  contactSchema,
+  type ContactList,
+  type ContactValues,
+} from "../schemas";
 
 const EMPTY: ContactValues = {
   name: "",
@@ -10,41 +16,62 @@ const EMPTY: ContactValues = {
   taxId: "",
   email: "",
   phone: "",
-  isCustomer: true,
+  isCustomer: false,
   isSupplier: false,
   salespersonId: "",
   priceListId: "",
   creditLimit: "0.00",
-  creditDays: "0",
+  paymentTermId: "",
   active: true,
   addresses: [],
   people: [],
 };
 
 type Props = {
+  /** Lista desde la que se abrió. */
+  list: ContactList;
   id?: string;
   contact?: ContactValues;
   salespeople: Option[];
   priceLists: Option[];
+  paymentTerms: Option[];
   customFields: CustomFieldDef[];
   canCredit: boolean;
   readOnly?: boolean;
 };
 
-export function ContactForm({ id, contact, salespeople, priceLists, customFields, canCredit, readOnly }: Props) {
-  const values = contact ?? EMPTY;
+export function ContactForm({
+  list,
+  id,
+  contact,
+  salespeople,
+  priceLists,
+  paymentTerms,
+  customFields,
+  canCredit,
+  readOnly,
+}: Props) {
+  const values = contact ?? { ...EMPTY, [CONTACT_LISTS[list].role]: true };
   return (
     <Form
       readOnly={readOnly}
       schema={contactSchema}
-      defaultValues={{ ...values, custom: customDefaults(customFields, values.custom) }}
+      defaultValues={{
+        ...values,
+        custom: customDefaults(customFields, values.custom),
+      }}
       fields={[
         { name: "name", label: "Nombre", section: "Datos generales" },
         { name: "legalName", label: "Razón social" },
         { name: "taxId", label: "RFC" },
         { name: "email", label: "Correo", type: "email" },
         { name: "phone", label: "Teléfono" },
-        { name: "salespersonId", label: "Vendedor", type: "select", options: salespeople },
+        {
+          name: "salespersonId",
+          label: "Vendedor",
+          type: "search",
+          options: salespeople,
+        },
         { name: "isCustomer", label: "Es cliente", type: "checkbox" },
         { name: "isSupplier", label: "Es proveedor", type: "checkbox" },
         ...(contact
@@ -61,7 +88,7 @@ export function ContactForm({ id, contact, salespeople, priceLists, customFields
           name: "priceListId",
           label: "Lista de precios",
           section: "Condiciones de venta",
-          type: "select",
+          type: "search",
           options: priceLists,
           disabled: !canCredit,
           help: "Sin lista no se le podrán confirmar ventas.",
@@ -69,14 +96,16 @@ export function ContactForm({ id, contact, salespeople, priceLists, customFields
         {
           name: "creditLimit",
           label: "Límite de crédito",
-          inputMode: "decimal",
+          type: "money",
           help: "En cero, el cliente compra de contado.",
           disabled: !canCredit,
         },
         {
-          name: "creditDays",
-          label: "Días de plazo",
-          inputMode: "decimal",
+          name: "paymentTermId",
+          label: "Plazo de pago",
+          type: "search",
+          options: paymentTerms,
+          help: "Cuánto tiene para pagar las ventas a crédito.",
           disabled: !canCredit,
         },
         ...customFormFields<ContactValues>(customFields, values.custom),
@@ -85,6 +114,7 @@ export function ContactForm({ id, contact, salespeople, priceLists, customFields
           label: "Direcciones",
           type: "lines",
           emptyRow: {
+            kind: "",
             label: "",
             street: "",
             neighborhood: "",
@@ -95,6 +125,12 @@ export function ContactForm({ id, contact, salespeople, priceLists, customFields
             isPrimary: false,
           },
           columns: [
+            {
+              name: "kind",
+              label: "Tipo",
+              options: Object.entries(ADDRESS_KINDS).map(([value, label]) => ({ value, label })),
+              width: "min-w-36",
+            },
             { name: "label", label: "Etiqueta" },
             { name: "street", label: "Calle y número", width: "min-w-44" },
             { name: "neighborhood", label: "Colonia" },
@@ -119,7 +155,7 @@ export function ContactForm({ id, contact, salespeople, priceLists, customFields
         },
       ]}
       onSubmit={(values, confirmed) => saveContact({ id: id ?? null, values, confirmed })}
-      successHref="/contactos"
+      successHref={(savedId) => (id ? undefined : `/contactos/${list}/${savedId}`)}
     />
   );
 }

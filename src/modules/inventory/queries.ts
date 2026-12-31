@@ -3,7 +3,7 @@ import { Prisma } from "@/generated/prisma/client";
 import type { Ctx } from "@/core/context";
 import { dateText, formatDateTime } from "@/core/dates";
 import { db } from "@/core/db";
-import { contains, PAGE_SIZE, pageArgs, type ListParams } from "@/core/list";
+import { contains, inDays, PAGE_SIZE, pageArgs, sortBy, type ListParams } from "@/core/list";
 import { decimalText, formatMoney, type Decimal } from "@/core/money";
 import { can } from "@/core/permissions";
 import { DOCUMENT_TYPES, typeInfo, type DocumentValues, type WarehouseValues } from "./schemas";
@@ -78,7 +78,8 @@ export async function availableStock({ companyId }: Ctx, productIds: string[]) {
     })
     .sort(
       (a, b) =>
-        (a.expiresAt || "9").localeCompare(b.expiresAt || "9") || a.lotCode.localeCompare(b.lotCode),
+        (a.expiresAt || "9").localeCompare(b.expiresAt || "9") ||
+        a.lotCode.localeCompare(b.lotCode),
     );
 }
 
@@ -98,15 +99,14 @@ export async function belowMinimum({ companyId }: Ctx, warehouseId: string) {
   return minimums
     .map(({ productId, minimum }) => ({
       productId,
-      missing: minimum.minus(
-        sums.find((s) => s.productId === productId)?._sum.quantity ?? 0,
-      ),
+      missing: minimum.minus(sums.find((s) => s.productId === productId)?._sum.quantity ?? 0),
     }))
     .filter((m) => m.missing.greaterThan(0));
 }
 
 /** Una fila por producto y almacén. */
-export async function listStock(ctx: Ctx, { q, page, filters }: ListParams) {
+export async function listStock(ctx: Ctx, params: ListParams) {
+  const { q, page, filters } = params;
   const like = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
   const conditions = [
     Prisma.sql`p."companyId" = ${ctx.companyId} AND p."type" = 'GOOD'`,
@@ -142,12 +142,29 @@ export async function listStock(ctx: Ctx, { q, page, filters }: ListParams) {
     quantity: Decimal;
     minimum: Decimal | null;
   };
+  const column = (sql: string) => (dir: string) =>
+    Prisma.raw(`${sql} ${dir === "asc" ? "ASC" : "DESC NULLS LAST"}`);
+  const order = sortBy(
+    params,
+    {
+      producto: column('p."name"'),
+      sku: column('p."sku"'),
+      almacen: column('w."name"'),
+      existencia: column("COALESCE(s.quantity, 0)"),
+      minimo: column('m."minimum"'),
+      ...(canCost(ctx) && {
+        costo: column('p."cost"'),
+        valor: column('p."cost" * COALESCE(s.quantity, 0)'),
+      }),
+    },
+    [Prisma.raw('p."name", p."id", w."name"')],
+  );
   const [rows, [{ total }]] = await Promise.all([
     db.$queryRaw<Row[]>`
       SELECT p."id" AS "productId", w."id" AS "warehouseId", p."name", p."sku", u."symbol",
         w."name" AS warehouse, p."cost", COALESCE(s.quantity, 0) AS quantity, m."minimum"
       ${from}
-      ORDER BY p."name", p."id", w."name"
+      ORDER BY ${Prisma.join(order)}
       LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}`,
     db.$queryRaw<{ total: number }[]>`SELECT COUNT(*)::int AS total ${from}`,
   ]);
@@ -202,8 +219,7 @@ export async function getProductStock(ctx: Ctx, productId: string) {
         name: w.name,
         active: w.active,
         amount: totalOf(sums.filter((s) => s.warehouseId === w.id)),
-        minimum:
-          product.stockMinimums.find((m) => m.warehouseId === w.id)?.minimum.toFixed() ?? "",
+        minimum: product.stockMinimums.find((m) => m.warehouseId === w.id)?.minimum.toFixed() ?? "",
       }))
       .filter((w) => w.active || !w.amount.isZero())
       .map(({ amount, ...w }) => ({ ...w, quantity: quantity(amount) })),
@@ -241,6 +257,7 @@ export async function listMoves(ctx: Ctx, productId: string, params: ListParams)
   const where = {
     companyId: ctx.companyId,
     productId,
+    createdAt: inDays(params),
     document: { folio: contains(params.q) },
     ...(params.filters.almacen && { warehouseId: params.filters.almacen }),
   };
@@ -267,12 +284,32 @@ export async function listDocuments({ companyId }: Ctx, params: ListParams) {
   const { q, filters } = params;
   const type = Object.entries(DOCUMENT_TYPES).find(([slug]) => slug === filters.tipo)?.[1].type;
   const status = (["DRAFT", "CONFIRMED", "CANCELLED"] as const).find((s) => s === filters.estado);
-  const where = { companyId, type, status, OR: [{ folio: contains(q) }, { reason: contains(q) }] };
+  const days = inDays(params);
+  const where = {
+    companyId,
+    type,
+    status,
+    AND: [
+      { OR: [{ folio: contains(q) }, { reason: contains(q) }] },
+      // La fecha que se muestra: cuando se confirmó o, si es borrador, cuando se creó.
+      ...(days ? [{ OR: [{ confirmedAt: days }, { confirmedAt: null, createdAt: days }] }] : []),
+    ],
+  };
   const [rows, total] = await Promise.all([
     db.stockDocument.findMany({
       where,
       include: { warehouse: true, toWarehouse: true },
-      orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+      orderBy: sortBy<Prisma.StockDocumentOrderByWithRelationInput>(
+        params,
+        {
+          folio: (folio) => ({ folio }),
+          fecha: (sort) => ({
+            confirmedAt: { sort, nulls: sort === "asc" ? "last" : "first" },
+          }),
+          almacen: (name) => ({ warehouse: { name } }),
+        },
+        [{ createdAt: "desc" }, { id: "asc" }],
+      ),
       ...pageArgs(params),
     }),
     db.stockDocument.count({ where }),
@@ -291,16 +328,28 @@ export async function listDocuments({ companyId }: Ctx, params: ListParams) {
   };
 }
 
+/** Cuántos movimientos generó un documento de otro módulo; su motivo lleva el folio. */
+export const countDocuments = ({ companyId }: Ctx, folio: string) =>
+  db.stockDocument.count({ where: { companyId, reason: contains(folio) } });
+
 /** Documento con la forma que espera el formulario. */
 export async function getDocument(ctx: Ctx, id: string) {
   const d = await db.stockDocument.findFirst({
     where: { id, companyId: ctx.companyId },
     include: {
+      warehouse: true,
+      toWarehouse: true,
       lines: { include: { product: true }, orderBy: { position: "asc" } },
       moves: { include: { product: true, warehouse: true, lot: true }, orderBy: { id: "asc" } },
+      sale: { select: { id: true, folio: true } },
+      saleReturn: { select: { sale: { select: { id: true, folio: true } } } },
+      receipt: { select: { purchase: { select: { id: true, folio: true } } } },
+      purchaseReturn: { select: { purchase: { select: { id: true, folio: true } } } },
     },
   });
   if (!d) return null;
+  const sale = d.sale ?? d.saleReturn?.sale;
+  const purchase = d.receipt?.purchase ?? d.purchaseReturn?.purchase;
   const values: DocumentValues = {
     type: d.type,
     warehouseId: d.warehouseId,
@@ -319,5 +368,15 @@ export async function getDocument(ctx: Ctx, id: string) {
     ...moveRow(ctx, m),
     product: `${m.product.name} · ${m.product.sku}`,
   }));
-  return { folio: d.folio, status: d.status, automatic: d.automatic, values, moves };
+  return {
+    folio: d.folio,
+    status: d.status,
+    automatic: d.automatic,
+    values,
+    warehouse: d.warehouse.name,
+    toWarehouse: d.toWarehouse?.name,
+    moves,
+    sale,
+    purchase,
+  };
 }

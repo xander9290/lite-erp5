@@ -16,16 +16,21 @@ model Unit {
 }
 
 model Category {
-  id        String    @id @default(uuid())
+  id        String     @id @default(uuid())
   companyId String
-  company   Company   @relation(fields: [companyId], references: [id])
+  company   Company    @relation(fields: [companyId], references: [id])
   name      String
-  active    Boolean   @default(true)
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
+  /// Hasta cuatro niveles; lo comprueba el servicio.
+  parentId  String?
+  parent    Category?  @relation("tree", fields: [parentId, companyId], references: [id, companyId], onDelete: Restrict)
+  children  Category[] @relation("tree")
+  active    Boolean    @default(true)
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
   products  Product[]
 
-  @@unique([companyId, name])
+  /// Sin repetir dentro del mismo nivel; en la migración, también entre las que no tienen superior.
+  @@unique([companyId, parentId, name])
   @@unique([id, companyId])
 }
 

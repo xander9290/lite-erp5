@@ -15,7 +15,14 @@ export default async function AdjustPage(props: PageProps<"/listas/[id]/ajustar"
   const { porcentaje } = params.filters;
   const percent = porcentaje ? percentSchema.safeParse(porcentaje) : null;
   return (
-    <Sheet fill trail={[{ href: "/listas", label: "Listas de precios" }, { href: `/listas/${id}`, label: list.values.name }]} title="Subir o bajar precios">
+    <Sheet
+      fill
+      trail={[
+        { href: "/listas", label: "Listas de precios" },
+        { href: `/listas/${id}`, label: list.values.name },
+      ]}
+      title="Subir o bajar precios"
+    >
       <form action={path} className="flex flex-col gap-1 border-b border-base-300 p-4 text-sm">
         <label htmlFor="porcentaje" className="font-medium">
           Porcentaje

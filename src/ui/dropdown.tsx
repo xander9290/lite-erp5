@@ -14,7 +14,14 @@ type Props = {
 };
 
 /** Menú desplegable: se cierra al elegir, al salir o con Escape. */
-export function Dropdown({ label, accessibleLabel, active, end, variant = "btn-ghost", children }: Props) {
+export function Dropdown({
+  label,
+  accessibleLabel,
+  active,
+  end,
+  variant = "btn-ghost",
+  children,
+}: Props) {
   const root = useRef<HTMLDetailsElement>(null);
   const close = () => root.current?.removeAttribute("open");
   useEffect(() => {

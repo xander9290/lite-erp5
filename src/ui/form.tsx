@@ -2,7 +2,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { RotateCcw, Save } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useId, useState, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
   get,
   useForm,
@@ -14,10 +14,12 @@ import {
 } from "react-hook-form";
 import type { z } from "zod";
 import type { ActionResult } from "@/core/action";
+import { DateField } from "./date-field";
 import { LinesField, type LineColumn } from "./lines-field";
+import { isNumberKind, NumberField, type NumberKind } from "./number-field";
 import { SheetActions, useInSheet } from "./sheet";
 import { SearchField } from "./search-field";
-import { useLeaveWarning } from "./use-leave-warning";
+import { LeaveWarning } from "./leave-warning";
 import { TagsField } from "./tags-field";
 
 export type Option = { value: string; label: string };
@@ -32,9 +34,16 @@ export type Field<T extends FieldValues> = {
   /** Se muestra sin poder editarse; el servidor también debe ignorarlo. */
   disabled?: boolean;
 } & (
-  | { type?: "text" | "email" | "password" | "date" | "checkbox"; autoComplete?: string; inputMode?: "decimal" }
+  | { type?: "text" | "email" | "password" | "checkbox"; autoComplete?: string }
+  | { type: "date" }
+  | { type: "textarea" }
+  /** `places` cambia los decimales que admite el tipo. */
+  | { type: NumberKind; places?: number }
+  /** Pocas opciones fijas. Para elegir un registro, `search`. */
   | { type: "select"; options: Option[] }
   | { type: "tags"; options: Option[] }
+  /** Registros que ya trae la página; se buscan sin consultar al servidor. */
+  | { type: "search"; options: Option[] }
   | {
       type: "search";
       search: (q: string) => Promise<Option[]>;
@@ -54,7 +63,9 @@ type Props<T extends FieldValues> = {
   /** `confirmed` indica que el usuario aceptó el aviso `confirm` del intento anterior. */
   onSubmit: (values: T, confirmed: boolean) => Promise<ActionResult>;
   /** A dónde ir al guardar. Sin valor, se queda en la página y avisa. */
-  successHref?: string | ((id: string) => string);
+  successHref?: string | ((id: string, values: T) => string | undefined);
+  /** Al guardar, en lugar de ir a otra página. */
+  onSaved?: () => void;
   submitLabel?: string;
   /** Permite guardar sin haber cambiado nada. */
   submitClean?: boolean;
@@ -72,6 +83,7 @@ export function Form<T extends FieldValues>({
   fields,
   onSubmit,
   successHref,
+  onSaved,
   submitLabel = "Guardar",
   submitClean,
   readOnly,
@@ -91,7 +103,19 @@ export function Form<T extends FieldValues>({
   });
   const { register, handleSubmit, setError, formState } = form;
   const { errors, isSubmitting, isDirty } = formState;
-  useLeaveWarning(inSheet && !readOnly && isDirty);
+  // Tras guardar, el servidor devuelve los datos ya normalizados: folios, mayúsculas, ids de líneas.
+  const fresh = JSON.stringify(defaultValues);
+  const [shown, setShown] = useState(fresh);
+  if (fresh !== shown && !isDirty && !isSubmitting) {
+    setShown(fresh);
+    setVersion(version + 1);
+  }
+  const loaded = useRef(shown);
+  useLayoutEffect(() => {
+    if (loaded.current === shown) return;
+    loaded.current = shown;
+    form.reset(JSON.parse(shown) as DefaultValues<T>);
+  }, [shown, form]);
 
   const tabs = fields.filter((f) => f.type === "lines");
   const [tab, setTab] = useState(tabs[0]?.name);
@@ -113,9 +137,13 @@ export function Form<T extends FieldValues>({
         if (result.error) return setError("root", { message: result.error });
         id = result.id ?? "";
       } catch {
-        return setError("root", { message: "No se pudo guardar. Inténtalo de nuevo." });
+        return setError("root", {
+          message: "No se pudo guardar. Inténtalo de nuevo.",
+        });
       }
-      if (successHref) router.push(typeof successHref === "string" ? successHref : successHref(id));
+      const href = typeof successHref === "function" ? successHref(id, values) : successHref;
+      if (href) router.push(href);
+      else if (onSaved) onSaved();
       else {
         form.reset(values);
         setSaved(true);
@@ -134,18 +162,26 @@ export function Form<T extends FieldValues>({
     const { name, label, help } = field;
     const helpText = typeof help === "function" ? help(form) : help;
     const message = (get(errors, name) as { message?: string } | undefined)?.message;
+    // Único aunque haya otro formulario en la página.
+    const fieldId = `${id}-${name}`;
     const describe = {
       "aria-invalid": !!message,
-      "aria-describedby": message || help ? `${name}-info` : undefined,
+      "aria-describedby": message || help ? `${fieldId}-info` : undefined,
     };
     const info = (message || help) && (
-      <p id={`${name}-info`} className={`text-xs ${message ? "text-error" : "opacity-70"}`}>
+      <p id={`${fieldId}-info`} className={`text-xs ${message ? "text-error" : "opacity-70"}`}>
         {message ?? helpText}
       </p>
     );
     if (field.type === "custom")
       return (
-        <div key={name} role="group" aria-label={label} className="flex min-w-0 flex-col gap-2" {...describe}>
+        <div
+          key={name}
+          role="group"
+          aria-label={label}
+          className="flex min-w-0 flex-col gap-2"
+          {...describe}
+        >
           {field.render(form)}
           {info}
         </div>
@@ -155,7 +191,7 @@ export function Form<T extends FieldValues>({
     const control =
       field.type === "checkbox" ? (
         <input
-          id={name}
+          id={fieldId}
           type="checkbox"
           role="switch"
           className="toggle toggle-primary"
@@ -163,20 +199,62 @@ export function Form<T extends FieldValues>({
           {...register(name)}
         />
       ) : field.type === "tags" ? (
-        <TagsField form={form} name={name} options={field.options} readOnly={readOnly} />
+        <TagsField
+          form={form}
+          name={name}
+          id={fieldId}
+          options={field.options}
+          readOnly={readOnly}
+        />
+      ) : field.type === "date" ? (
+        <DateField
+          form={form}
+          name={name}
+          id={fieldId}
+          invalid={!!message}
+          describedBy={describe["aria-describedby"]}
+          disabled={field.disabled}
+        />
+      ) : isNumberKind(field.type) ? (
+        <NumberField
+          form={form}
+          name={name}
+          kind={field.type}
+          places={(field as { places?: number }).places}
+          id={fieldId}
+          invalid={!!message}
+          describedBy={describe["aria-describedby"]}
+          disabled={field.disabled}
+          className={inputClass}
+        />
       ) : field.type === "search" ? (
         <SearchField
           form={form}
           name={name}
-          search={field.search}
-          labelName={field.labelName}
-          onChoose={(value) => field.onChoose?.(value, form)}
+          id={fieldId}
+          {...("options" in field
+            ? { options: field.options }
+            : {
+                search: field.search,
+                labelName: field.labelName,
+                onChoose: (value: string) => field.onChoose?.(value, form),
+              })}
+          disabled={field.disabled}
           invalid={!!message}
           describedBy={describe["aria-describedby"]}
         />
+      ) : field.type === "textarea" ? (
+        <textarea
+          id={fieldId}
+          rows={3}
+          disabled={field.disabled}
+          className={`textarea w-full ${size === "sm" ? "textarea-sm" : ""}`}
+          {...describe}
+          {...register(name)}
+        />
       ) : field.type === "select" ? (
         <select
-          id={name}
+          id={fieldId}
           className={`select w-full ${size === "sm" ? "select-sm" : ""}`}
           disabled={field.disabled}
           {...describe}
@@ -191,10 +269,9 @@ export function Form<T extends FieldValues>({
         </select>
       ) : (
         <input
-          id={name}
+          id={fieldId}
           type={field.type ?? "text"}
-          autoComplete={field.autoComplete}
-          inputMode={field.inputMode}
+          autoComplete={("autoComplete" in field && field.autoComplete) || "off"}
           disabled={field.disabled}
           className={inputClass}
           {...describe}
@@ -213,7 +290,7 @@ export function Form<T extends FieldValues>({
         }
       >
         <label
-          htmlFor={name}
+          htmlFor={fieldId}
           className={`text-sm font-medium ${inline ? "sm:flex sm:min-h-8 sm:items-center sm:self-start" : ""}`}
         >
           {label}
@@ -255,6 +332,7 @@ export function Form<T extends FieldValues>({
         setSaved(false);
       }}
       noValidate
+      autoComplete="off"
       className={inSheet ? "flex flex-1 flex-col" : ""}
     >
       <fieldset
@@ -279,17 +357,27 @@ export function Form<T extends FieldValues>({
           );
         })}
         {tabs.length > 0 && (
-          <section className="surface col-span-full min-w-0">
-            <div role="tablist" className="tabs-border tabs overflow-x-auto border-b border-base-300 px-2">
+          // De borde a borde de la hoja.
+          <section
+            className={
+              inSheet
+                ? "col-span-full -mx-3 -mb-3 min-w-0 border-y border-base-300 bg-base-100"
+                : "surface min-w-0"
+            }
+          >
+            <div
+              role="tablist"
+              className="tabs-border tabs overflow-x-auto border-b border-base-300 px-2"
+            >
               {tabs.map((t) => (
                 // No es <button>: el fieldset de solo lectura lo deshabilitaría.
                 <a
                   key={t.name}
-                  href={`#${t.name}-panel`}
+                  href={`#${id}-${t.name}-panel`}
                   role="tab"
-                  id={`${t.name}-tab`}
+                  id={`${id}-${t.name}-tab`}
                   aria-selected={t.name === tab}
-                  aria-controls={`${t.name}-panel`}
+                  aria-controls={`${id}-${t.name}-panel`}
                   className={`tab font-medium ${t.name === tab ? "tab-active text-primary" : ""}`}
                   onClick={(e) => {
                     e.preventDefault();
@@ -306,11 +394,10 @@ export function Form<T extends FieldValues>({
             {tabs.map((t) => (
               <div
                 key={t.name}
-                id={`${t.name}-panel`}
+                id={`${id}-${t.name}-panel`}
                 role="tabpanel"
-                aria-labelledby={`${t.name}-tab`}
+                aria-labelledby={`${id}-${t.name}-tab`}
                 hidden={t.name !== tab}
-                className="p-3"
               >
                 <LinesField
                   form={form}
@@ -325,6 +412,9 @@ export function Form<T extends FieldValues>({
           </section>
         )}
       </fieldset>
+      {isDirty && !readOnly && (inSheet || onSaved) && (
+        <LeaveWarning place={inSheet ? "page" : "window"} />
+      )}
       <SheetActions>
         {!readOnly && (
           <button
@@ -364,7 +454,7 @@ export function Form<T extends FieldValues>({
         )}
       </SheetActions>
       {inSheet && (
-        <footer className="rounded-b-box border-t border-base-300 bg-base-200 px-4 py-2 text-xs">
+        <footer className="sticky bottom-0 z-10 rounded-b-box border-t border-base-300 bg-base-200 px-4 py-2 text-xs">
           <p role="status">
             {readOnly
               ? "Solo lectura"

@@ -26,13 +26,14 @@ export default async function ReceiptPage({ params }: PageProps<"/compras/[id]/r
         me={await myMembershipId(ctx)}
         lines={purchase.lines
           .filter((l) => l.left !== "0")
-          .map(({ id, name, symbol, unitName, tracking, left, netCost }) => ({
+          .map(({ id, name, symbol, unitName, tracking, left, decimals, netCost }) => ({
             id,
             name,
             symbol,
             unitName,
             tracking,
             left,
+            decimals,
             netCost,
           }))}
         showCosts={purchase.showCosts}

@@ -13,14 +13,16 @@ export default async function ProductsPage({ searchParams }: PageProps<"/product
     productOptions(ctx),
   ]);
   return (
-    <Sheet fill
-        title="Productos"
-        action={
-          can(ctx.permissions, "product.write") && {
-            href: "/productos/nuevo",
-            label: "Nuevo producto",
-          }
-        }>
+    <Sheet
+      fill
+      title="Productos"
+      action={
+        can(ctx.permissions, "product.write") && {
+          href: "/productos/nuevo",
+          label: "Nuevo producto",
+        }
+      }
+    >
       <DataTable
         path="/productos"
         params={params}
@@ -41,11 +43,11 @@ export default async function ProductsPage({ searchParams }: PageProps<"/product
         ]}
         {...products}
         columns={[
-          { label: "Nombre", render: (p) => p.name },
-          { label: "SKU", render: (p) => p.sku },
-          { label: "Categoría", render: (p) => p.category?.name },
+          { label: "Nombre", sort: "nombre", render: (p) => p.name },
+          { label: "SKU", sort: "sku", render: (p) => p.sku },
+          { label: "Categoría", sort: "categoria", render: (p) => p.category },
           { label: "Unidad", render: (p) => p.unit.symbol },
-          { label: "Precio", render: (p) => p.price, numeric: true },
+          { label: "Precio", sort: "precio", render: (p) => p.price, numeric: true },
           { label: "Con impuestos", render: (p) => p.priceWithTaxes, numeric: true },
         ]}
         rowHref={(p) => `/productos/${p.id}`}

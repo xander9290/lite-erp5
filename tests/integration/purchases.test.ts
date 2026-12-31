@@ -35,8 +35,11 @@ beforeEach(async () => {
 });
 
 const newSupplier = async () =>
-  (await db.contact.create({ data: { companyId: a.companyId, name: "Proveedor", isSupplier: true } }))
-    .id;
+  (
+    await db.contact.create({
+      data: { companyId: a.companyId, name: "Proveedor", isSupplier: true },
+    })
+  ).id;
 
 let count = 0;
 /** Se compra por pieza o por caja de 12, con IVA. */
@@ -272,9 +275,9 @@ test("validaciones de la compra", async () => {
   // Media caja son 6 piezas.
   await draft([{ quantity: "0.5" }]);
   await expect(draft([{ unitName: "Bulto" }])).rejects.toThrow("ya no se compra por Bulto");
-  await expect(
-    draft([{ productId: await newProduct({ isPurchased: false }) }]),
-  ).rejects.toThrow("no está marcado");
+  await expect(draft([{ productId: await newProduct({ isPurchased: false }) }])).rejects.toThrow(
+    "no está marcado",
+  );
   const { id } = await draft([{ unitCost: "0" }]);
   await expect(service.confirmPurchase(a, id)).rejects.toThrow("Con costo cero");
   await service.confirmPurchase(a, id, true);
@@ -286,7 +289,9 @@ test("equivalencias del producto y bloqueo de unidad con compras", async () => {
   expect(values.units).toEqual([{ name: "Caja", factor: "12" }]);
   const save = (changes = {}) =>
     saveProduct(a, product, productSchema.parse({ ...values, ...changes }), true);
-  await expect(save({ units: [{ name: "pieza", factor: "2" }] })).rejects.toThrow("ya es la unidad");
+  await expect(save({ units: [{ name: "pieza", factor: "2" }] })).rejects.toThrow(
+    "ya es la unidad",
+  );
   await expect(save({ units: [{ name: "Caja", factor: "1.5" }] })).rejects.toThrow("entero");
   expect(() =>
     productSchema.parse({ ...values, units: [values.units![0], values.units![0]] }),
@@ -315,4 +320,15 @@ test("una empresa no toca las compras de otra", async () => {
     await expect(run()).rejects.toThrow("no existe");
   expect(await queries.getPurchase(b, id)).toBeNull();
   expect(await queries.purchaseProducts(b, [product], supplier)).toEqual([]);
+});
+
+test("lista: orden y fechas; sin ver costos no se ordena por total", async () => {
+  await order();
+  const list = async (sort: string, ctx = a) =>
+    (await queries.listPurchases(ctx, { q: "", page: 1, filters: {}, sort })).total;
+  for (const sort of ["folio", "fecha", "proveedor", "comprador", "-espera", "total"])
+    expect(await list(sort)).toBe(1);
+  expect(await list("total", { ...a, permissions: ["purchase.read"] })).toBe(1);
+  const range = { q: "", page: 1, filters: {}, from: "2020-01-01", to: "2020-01-31" };
+  expect((await queries.listPurchases(a, range)).total).toBe(0);
 });

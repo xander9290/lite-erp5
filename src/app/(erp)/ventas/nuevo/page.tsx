@@ -5,11 +5,16 @@ import { memberOptions, myMembershipId } from "@/modules/admin";
 import { usesLots, warehouseOptions } from "@/modules/inventory";
 import { SaleForm } from "@/modules/sales";
 import { Sheet } from "@/ui/sheet";
+import { Steps } from "@/ui/steps";
 
 export default async function NewSalePage() {
   const ctx = await pageContext("sale.write");
   return (
-    <Sheet trail={[{ href: "/ventas", label: "Ventas" }]} title="Nueva venta">
+    <Sheet
+      status={<Steps steps={["Borrador", "Confirmada", "Cobrada"]} current={0} />}
+      trail={[{ href: "/ventas", label: "Ventas" }]}
+      title="Nueva venta"
+    >
       <SaleForm
         warehouses={await warehouseOptions(ctx)}
         members={await memberOptions(ctx)}

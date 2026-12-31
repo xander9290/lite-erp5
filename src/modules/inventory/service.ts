@@ -2,7 +2,7 @@ import "server-only";
 import { audit } from "@/core/audit";
 import type { Ctx } from "@/core/context";
 import { db, type Tx } from "@/core/db";
-import { dateText } from "@/core/dates";
+import { dateLabel, dateText } from "@/core/dates";
 import { ConfirmError, UserError } from "@/core/errors";
 import { Decimal } from "@/core/money";
 import { can } from "@/core/permissions";
@@ -89,7 +89,9 @@ export function saveDocument(ctx: Ctx, id: string | null, input: DocumentInput) 
     if (current && current.type !== type) throw new UserError("El tipo no se puede cambiar.");
 
     const ids = [warehouseId, ...(toWarehouseId ? [toWarehouseId] : [])];
-    const usable = await tx.warehouse.count({ where: { companyId, active: true, id: { in: ids } } });
+    const usable = await tx.warehouse.count({
+      where: { companyId, active: true, id: { in: ids } },
+    });
     if (usable !== ids.length) throw new UserError("El almacén no existe o está archivado.");
     const products = await tx.product.findMany({
       where: { companyId, id: { in: lines.map((l) => l.productId) } },
@@ -187,7 +189,7 @@ async function register(tx: Tx, doc: Document) {
         await tx.lot.update({ where: { id: lot.id }, data: { expiresAt: line.expiresAt } });
       else if (dateText(lot.expiresAt) !== dateText(line.expiresAt))
         throw new UserError(
-          `${product.name}: el lote ${lotCode} ya existe con caducidad ${dateText(lot.expiresAt)}.`,
+          `${product.name}: el lote ${lotCode} ya existe con caducidad ${dateLabel(lot.expiresAt)}.`,
         );
     }
     const base = { productId, lotId };
