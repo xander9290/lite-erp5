@@ -1,0 +1,445 @@
+import "server-only";
+import type { Ctx } from "@/core/context";
+import { dateLabel, dateText, formatDateTime } from "@/core/dates";
+import { db } from "@/core/db";
+import { contains, inDates, pageArgs, sortBy, type ListParams } from "@/core/list";
+import { readImage } from "@/core/cloudinary";
+import { can } from "@/core/permissions";
+import { formatPhone } from "@/core/phone";
+import { addressText, SHIPPING_TYPES, type Address } from "@/core/shipping";
+import { formatMoney } from "@/core/money";
+import type { Prisma } from "@/generated/prisma/client";
+import { billing, fullyReturned, invoiceState } from "@/modules/sales";
+import type { TripValues, VisitInput } from "./schemas";
+
+const matches = (q: string) => ({
+  OR: [{ folio: contains(q) }, { customerName: contains(q) }, { customer: { name: contains(q) } }],
+});
+
+/** Las líneas con mercancía, sin lo que ya se devolvió. */
+const goods = {
+  where: { movesStock: true },
+  orderBy: { position: "asc" },
+  include: { returns: { where: { return: { cancelledAt: null } } } },
+} satisfies Prisma.Sale$linesArgs;
+
+const kept = (lines: Prisma.SaleLineGetPayload<typeof goods>[]) =>
+  lines
+    .map((l) => ({ ...l, left: l.returns.reduce((n, r) => n.minus(r.quantity), l.quantity) }))
+    .filter((l) => l.left.greaterThan(0))
+    .map((l) => ({
+      id: l.id,
+      name: l.name,
+      sku: l.sku,
+      lotCode: l.lotCode,
+      quantity: `${l.left.toFixed()} ${l.symbol}`,
+    }));
+
+export async function listOrders({ companyId }: Ctx, params: ListParams) {
+  const { q, filters } = params;
+  const returned = await fullyReturned(companyId);
+  // Lo devuelto por completo ya no hay que surtirlo ni entregarlo.
+  const open = { id: { notIn: returned } };
+  const pending = !filters.etapa;
+  const where = {
+    companyId,
+    status: "CONFIRMED" as const,
+    ...({
+      "por-surtir": { stage: "TO_PICK" as const, ...open },
+      surtidos: { stage: "PICKED" as const, ...open },
+      "en-ruta": { stage: "ON_ROUTE" as const },
+      entregados: { stage: "DELIVERED" as const },
+      todos: {},
+    }[filters.etapa] ?? {
+      OR: [
+        { stage: { in: ["TO_PICK" as const, "PICKED" as const] }, ...open },
+        { stage: "ON_ROUTE" as const },
+      ],
+    }),
+    ...(filters.envio && { shippingMethodId: filters.envio }),
+    date: inDates(params),
+    ...(q && { AND: matches(q) }),
+  };
+  const [rows, total] = await Promise.all([
+    db.sale.findMany({
+      where,
+      include: { shippingMethod: true, warehouse: true, ...billing },
+      orderBy: sortBy<Prisma.SaleOrderByWithRelationInput>(
+        params,
+        {
+          folio: (folio) => ({ folio }),
+          fecha: (date) => ({ date }),
+          cliente: (customerName) => ({ customerName }),
+          distribucion: (name) => ({ shippingMethod: { name } }),
+          almacen: (name) => ({ warehouse: { name } }),
+          etapa: (stage) => ({ stage }),
+        },
+        // Lo pendiente, primero lo que lleva más tiempo esperando.
+        [{ confirmedAt: pending ? "asc" : "desc" }, { id: "asc" }],
+      ),
+      ...pageArgs(params),
+    }),
+    db.sale.count({ where }),
+  ]);
+  return {
+    rows: rows.map((s) => ({
+      id: s.id,
+      folio: s.folio,
+      date: dateLabel(s.date),
+      customer: s.customerName,
+      shipping: s.shippingMethod?.name,
+      deliverTo: s.deliverTo && addressText(s.deliverTo as Address),
+      warehouse: s.warehouse.name,
+      stage: s.stage!,
+      invoice: invoiceState(s, returned.includes(s.id)),
+    })),
+    total,
+  };
+}
+
+/** Todas las formas de envío, también las archivadas: aún puede haber pedidos con ellas. */
+export const shippingFilter = async ({ companyId }: Ctx) =>
+  (await db.shippingMethod.findMany({ where: { companyId }, orderBy: { name: "asc" } })).map(
+    (m) => ({ value: m.id, label: m.name }),
+  );
+
+/** El pedido para surtirlo y entregarlo, sin precios. */
+export async function getOrder({ companyId }: Ctx, id: string) {
+  const name = { select: { name: true } };
+  const s = await db.sale.findFirst({
+    where: { id, companyId, NOT: { stage: null } },
+    include: {
+      company: true,
+      warehouse: true,
+      shippingMethod: true,
+      pickedBy: name,
+      deliveredBy: name,
+      stops: {
+        where: { NOT: { trip: { status: "CANCELLED" } } },
+        orderBy: { trip: { createdAt: "asc" } },
+        include: { trip: { select: { id: true, folio: true, status: true } } },
+      },
+      lines: goods,
+    },
+  });
+  if (!s) return null;
+  const done = (at: Date | null, by: { name: string } | null) =>
+    at && [formatDateTime(at), by?.name].filter(Boolean).join(" · ");
+  return {
+    id: s.id,
+    folio: s.folio,
+    company: { name: s.company.name, taxId: s.company.taxId },
+    date: dateLabel(s.date),
+    customer: s.customerName,
+    warehouse: s.warehouse.name,
+    shipping: s.shippingMethod?.name,
+    deliverTo: s.deliverTo && addressText(s.deliverTo as Address),
+    notes: s.notes,
+    stage: s.stage!,
+    /** Falso en mostrador o sin mercancía: se entregó al confirmar. */
+    needsPicking: s.stage !== "DELIVERED" || !!s.pickedAt,
+    picked: done(s.pickedAt, s.pickedBy),
+    delivered: done(s.deliveredAt, s.deliveredBy),
+    receivedBy: s.receivedBy,
+    deliveryNotes: s.deliveryNotes,
+    /** Si se lleva con el cliente; si no, él lo recoge. */
+    logistic: !!s.shippingMethod && SHIPPING_TYPES[s.shippingMethod.type].logistic,
+    trips: s.stops.map((t) => ({
+      ...t.trip,
+      evidence: evidence(t),
+      failed: t.delivered === false ? [t.reason, t.visitedAt && formatDateTime(t.visitedAt)] : null,
+    })),
+    lines: kept(s.lines),
+  };
+}
+
+/** Lo que el chofer capturó al entregar; `null` si nada. */
+const evidence = (s: Prisma.TripStopGetPayload<object>) =>
+  s.photo || s.signature || s.location
+    ? {
+        id: s.id,
+        photo: s.photo,
+        signature: s.signature,
+        location: s.location as VisitInput["location"],
+      }
+    : null;
+export type EvidenceOf = NonNullable<ReturnType<typeof evidence>>;
+
+const orderLabel = (s: { folio: string; customerName: string; deliverTo: Prisma.JsonValue }) =>
+  [s.folio, s.customerName, s.deliverTo && addressText(s.deliverTo as Address)]
+    .filter(Boolean)
+    .join(" · ");
+
+/** Pedidos surtidos por enviar que no están en otro viaje, primero los que llevan más tiempo. */
+export async function searchOrders({ companyId }: Ctx, q: string, tripId?: string) {
+  const rows = await db.sale.findMany({
+    where: {
+      companyId,
+      stage: "PICKED",
+      id: { notIn: await fullyReturned(companyId) },
+      shippingMethod: { type: { in: ["LOCAL", "FOREIGN"] } },
+      stops: { none: { trip: { status: "DRAFT" }, ...(tripId && { NOT: { tripId } }) } },
+      ...matches(q),
+    },
+    orderBy: [{ confirmedAt: "asc" }, { id: "asc" }],
+    take: 20,
+  });
+  return rows.map((s) => ({ value: s.id, label: orderLabel(s) }));
+}
+
+const time = (at: Date | null) => at && formatDateTime(at);
+const named = { select: { name: true } };
+
+/** Hora de la última entrega de un viaje. */
+const lastDelivery = (stops: { delivered: boolean | null; visitedAt: Date | null }[]) =>
+  time(
+    stops
+      .filter((s) => s.delivered)
+      .map((s) => s.visitedAt!)
+      .sort((a, b) => +a - +b)
+      .at(-1) ?? null,
+  );
+
+const distance = (t: { departOdometer: number | null; returnOdometer: number | null }) =>
+  t.departOdometer === null || t.returnOdometer === null
+    ? null
+    : `${(t.returnOdometer - t.departOdometer).toLocaleString("es-MX")} km`;
+
+export async function listTrips({ companyId }: Ctx, params: ListParams) {
+  const { q, filters } = params;
+  const statuses = {
+    borrador: "DRAFT",
+    "en-ruta": "ON_ROUTE",
+    terminado: "DONE",
+    cancelado: "CANCELLED",
+  } as const;
+  const where = {
+    companyId,
+    date: inDates(params),
+    ...(Object.hasOwn(statuses, filters.estado) && {
+      status: statuses[filters.estado as keyof typeof statuses],
+    }),
+    ...(filters.chofer && { driverId: filters.chofer }),
+    ...(filters.vehiculo && { vehicleId: filters.vehiculo }),
+    ...(q && {
+      OR: [
+        { folio: contains(q) },
+        { driver: { name: contains(q) } },
+        { vehicle: { name: contains(q) } },
+        { stops: { some: { sale: matches(q) } } },
+      ],
+    }),
+  };
+  const [rows, total] = await Promise.all([
+    db.trip.findMany({
+      where,
+      include: { vehicle: named, driver: named, stops: true },
+      orderBy: sortBy<Prisma.TripOrderByWithRelationInput>(
+        params,
+        {
+          folio: (folio) => ({ folio }),
+          fecha: (date) => ({ date }),
+          chofer: (name) => ({ driver: { name } }),
+          vehiculo: (name) => ({ vehicle: { name } }),
+          salida: (sort) => ({ departedAt: { sort, nulls: "last" } }),
+        },
+        [{ date: "desc" }, { createdAt: "desc" }],
+      ),
+      ...pageArgs(params),
+    }),
+    db.trip.count({ where }),
+  ]);
+  return {
+    rows: rows.map((t) => ({
+      id: t.id,
+      folio: t.folio,
+      status: t.status,
+      date: dateLabel(t.date),
+      driver: t.driver.name,
+      vehicle: t.vehicle.name,
+      departed: time(t.departedAt),
+      delivered: `${t.stops.filter((s) => s.delivered).length} de ${t.stops.length}`,
+      last: lastDelivery(t.stops),
+      returned: time(t.returnedAt),
+      distance: distance(t),
+    })),
+    total,
+  };
+}
+
+/** Los viajes de quien usa el sistema, si es un chofer con permiso de registrarlos. */
+export const ownTrip = ({ userId, permissions }: Ctx) =>
+  can(permissions, "delivery.drive")
+    ? { driver: { membership: { userId } } }
+    : { id: { in: [] as string[] } };
+
+/** Para el chofer: lo que tiene por hacer y sus últimos viajes. */
+export async function listMyTrips(ctx: Ctx) {
+  const find = (where: Prisma.TripWhereInput, args: Prisma.TripFindManyArgs = {}) =>
+    db.trip.findMany({
+      ...args,
+      where: { companyId: ctx.companyId, AND: [ownTrip(ctx), where] },
+      include: { vehicle: named, stops: true },
+    });
+  const [pending, done] = await Promise.all([
+    find(
+      { status: { in: ["DRAFT", "ON_ROUTE"] } },
+      { orderBy: [{ status: "desc" }, { date: "asc" }, { createdAt: "asc" }] },
+    ),
+    find({ status: "DONE" }, { orderBy: { returnedAt: "desc" }, take: 10 }),
+  ]);
+  return [...pending, ...done].map((t) => ({
+    id: t.id,
+    folio: t.folio,
+    status: t.status,
+    date: dateLabel(t.date),
+    vehicle: t.vehicle.name,
+    orders: t.stops.length,
+    delivered: t.stops.filter((s) => s.delivered).length,
+  }));
+}
+
+/** Con `mine`, solo si es de quien usa el sistema. */
+export async function getTrip(ctx: Ctx, id: string, mine = false) {
+  const t = await db.trip.findFirst({
+    where: { companyId: ctx.companyId, AND: [{ id }, mine ? ownTrip(ctx) : {}] },
+    include: {
+      company: true,
+      vehicle: true,
+      driver: true,
+      stops: {
+        orderBy: { position: "asc" },
+        include: {
+          sale: {
+            include: {
+              customer: { include: { people: { orderBy: { position: "asc" } } } },
+              lines: goods,
+            },
+          },
+        },
+      },
+    },
+  });
+  if (!t) return null;
+  const values: TripValues = {
+    vehicleId: t.vehicleId,
+    driverId: t.driverId,
+    date: dateText(t.date),
+    notes: t.notes,
+    stops: t.stops.map((s) => ({ saleId: s.saleId, saleLabel: orderLabel(s.sale) })),
+  };
+  return {
+    folio: t.folio,
+    status: t.status,
+    company: { name: t.company.name, taxId: t.company.taxId },
+    values,
+    date: dateLabel(t.date),
+    vehicle: `${t.vehicle.name} · ${t.vehicle.plates}`,
+    /** El que se propone al salir. */
+    odometer: t.vehicle.odometer,
+    driver: t.driver.name,
+    departed: time(t.departedAt),
+    departOdometer: t.departOdometer,
+    returned: time(t.returnedAt),
+    returnOdometer: t.returnOdometer,
+    distance: distance(t),
+    last: lastDelivery(t.stops),
+    stops: t.stops.map(({ sale, ...s }) => {
+      const { phone, people } = sale.customer;
+      const contact = people.find((p) => p.phone);
+      return {
+        saleId: s.saleId,
+        folio: sale.folio,
+        customer: sale.customerName,
+        deliverTo: sale.deliverTo && addressText(sale.deliverTo as Address),
+        phone: phone
+          ? formatPhone(phone)
+          : contact && `${contact.name}, ${formatPhone(contact.phone!)}`,
+        /** Para marcarlo desde el celular. */
+        tel: phone ?? contact?.phone,
+        notes: sale.notes,
+        goods: kept(sale.lines),
+        /** Lo que debe de esta venta, y hasta cuándo si es a crédito. */
+        owed: sale.balance.greaterThan(0)
+          ? [
+              formatMoney(sale.balance),
+              sale.dueDate && sale.dueDate > sale.date && `vence ${dateLabel(sale.dueDate)}`,
+            ]
+              .filter(Boolean)
+              .join(" · ")
+          : "",
+        delivered: s.delivered,
+        visited: time(s.visitedAt),
+        detail: s.delivered ? s.receivedBy : s.reason,
+        evidence: evidence(s),
+      };
+    }),
+  };
+}
+
+/** Dónde se guarda en Cloudinary la imagen de una entrega. */
+export const imageId = ({ companyId }: Ctx, stopId: string, kind: "foto" | "firma") =>
+  `lite-erp5/${companyId}/${stopId}/${kind}`;
+
+/** Foto o firma de una entrega, para la oficina o el chofer que la hizo. */
+export async function readEvidence(ctx: Ctx, stopId: string, kind: "foto" | "firma") {
+  const stop = await db.tripStop.findFirst({
+    where: {
+      id: stopId,
+      companyId: ctx.companyId,
+      ...(kind === "foto" ? { photo: true } : { signature: true }),
+      ...(!can(ctx.permissions, "delivery.read") && { trip: ownTrip(ctx) }),
+    },
+  });
+  return stop && readImage(imageId(ctx, stopId, kind), kind === "foto" ? "jpg" : "png");
+}
+
+/** Bitácora: cada pedido que llevó un chofer y qué pasó con él. */
+export async function listVisits({ companyId }: Ctx, params: ListParams) {
+  const { q, filters } = params;
+  const where = {
+    companyId,
+    trip: {
+      status: { in: ["ON_ROUTE" as const, "DONE" as const] },
+      date: inDates(params),
+      ...(filters.chofer && { driverId: filters.chofer }),
+    },
+    ...({
+      entregados: { delivered: true },
+      "no-entregados": { delivered: false },
+      pendientes: { delivered: null },
+    }[filters.resultado] ?? {}),
+    ...(q && { OR: [{ sale: matches(q) }, { trip: { folio: contains(q) } }] }),
+  };
+  const [rows, total] = await Promise.all([
+    db.tripStop.findMany({
+      where,
+      include: { sale: true, trip: { include: { driver: named, vehicle: named } } },
+      // Cada viaje junto, en el orden en que se hicieron las entregas.
+      orderBy: [
+        { trip: { departedAt: "desc" } },
+        { tripId: "asc" },
+        { visitedAt: { sort: "asc", nulls: "last" } },
+        { position: "asc" },
+      ],
+      ...pageArgs(params),
+    }),
+    db.tripStop.count({ where }),
+  ]);
+  return {
+    rows: rows.map(({ trip, sale, ...s }) => ({
+      id: s.id,
+      tripId: trip.id,
+      driver: trip.driver.name,
+      vehicle: trip.vehicle.name,
+      trip: trip.folio,
+      departed: time(trip.departedAt),
+      order: sale.folio,
+      customer: sale.customerName,
+      delivered: s.delivered,
+      visited: time(s.visitedAt),
+      detail: s.delivered ? s.receivedBy : s.reason,
+    })),
+    total,
+  };
+}

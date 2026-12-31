@@ -1,7 +1,7 @@
 import { showDate } from "@/core/dates";
 import { SERVICE_TYPES } from "@/core/fleet";
 import { formatPhone } from "@/core/phone";
-import { SHIPPING_TYPES } from "@/core/shipping";
+import { SHIPPING_TYPES, STAGES, TRIP_STATUSES } from "@/core/shipping";
 
 type Data = Record<string, unknown>;
 export type HistoryEntry = { action: string; data: unknown };
@@ -32,11 +32,14 @@ const LABELS: Record<string, string> = {
   dateTo: "Hasta",
   days: "Días",
   deliverTo: "Entregar en",
+  deliveryNotes: "Notas de la entrega",
   description: "Descripción",
   differenceReason: "Motivo de la diferencia",
   discount: "Descuento general",
-  driverId: "Chofer habitual",
+  departOdometer: "Kilometraje de salida",
+  driverId: "Chofer",
   email: "Correo",
+  evidence: "Evidencia",
   fiscalZip: "Código postal fiscal",
   grossTons: "Peso bruto",
   insurer: "Aseguradora",
@@ -77,9 +80,11 @@ const LABELS: Record<string, string> = {
   priceListId: "Lista de precios",
   rate: "Tasa",
   receiptIds: "Recepciones",
+  receivedBy: "Recibió",
   reference: "Referencia",
   reason: "Motivo",
   required: "Obligatorio",
+  returnOdometer: "Kilometraje de regreso",
   roleId: "Rol",
   salespersonId: "Vendedor",
   satCode: "Clave SAT",
@@ -87,6 +92,8 @@ const LABELS: Record<string, string> = {
   satTax: "Impuesto del SAT",
   shippingMethodId: "Distribución",
   sku: "SKU",
+  stage: "Entrega",
+  stops: "Pedidos",
   supplierTermId: "Plazo del proveedor",
   supplierId: "Proveedor",
   symbol: "Símbolo",
@@ -96,6 +103,7 @@ const LABELS: Record<string, string> = {
   toWarehouseId: "Entra a",
   total: "Total",
   tracking: "Seguimiento",
+  tripStatus: "Estado",
   type: "Tipo",
   unitId: "Unidad",
   uuid: "Folio fiscal",
@@ -114,6 +122,8 @@ const VALUES: Record<string, string> = {
   WITHHOLDING: "Retención",
   IVA_EXEMPT: "IVA exento",
   ...SERVICE_TYPES,
+  ...STAGES,
+  ...TRIP_STATUSES,
   ...Object.fromEntries(Object.entries(SHIPPING_TYPES).map(([type, { label }]) => [type, label])),
 };
 

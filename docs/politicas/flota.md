@@ -26,11 +26,11 @@ Aprobado y programado el 2026-12-31.
 - El costo es informativo: no crea deuda. La factura del taller se captura en Facturas de proveedor. No descuenta refacciones del almacén.
 - Se corrigen o se anulan, no se borran. Un anulado no cuenta en el gasto ni en los avisos.
 - **Próximo servicio:** cuenta el que dice el último servicio de cada tipo; el vehículo muestra el más urgente. Por kilometraje avisa desde 1,000 km antes.
-- **Kilometraje actual:** se escribe en el vehículo y sube solo si un servicio registra uno mayor. Con Distribución lo actualizarán los viajes.
+- **Kilometraje actual:** se escribe en el vehículo y sube solo si un servicio registra uno mayor. El regreso de un viaje también lo sube.
 
 ## Vencimientos
 - Licencia y póliza se muestran vigentes, por vencer (30 días o menos) o vencidas. El día del vencimiento todavía valen.
-- Solo avisan. En Distribución se decide si impiden un viaje.
+- Solo avisan. Al salir un viaje se pide aceptar el aviso.
 
 ## Permisos
 - "Ver" y "Editar" de Flota, los mismos para vehículos, choferes y servicios.

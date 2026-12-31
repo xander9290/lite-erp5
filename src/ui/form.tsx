@@ -48,7 +48,11 @@ export type Field<T extends FieldValues> = {
   | { type: "select"; options: Option[] }
   | { type: "tags"; options: Option[] }
   /** Registros que ya trae la página; se buscan sin consultar al servidor. */
-  | { type: "search"; options: Option[] }
+  | {
+      type: "search";
+      options: Option[];
+      onChoose?: (value: string, form: UseFormReturn<T>) => void;
+    }
   | {
       type: "search";
       search: (q: string) => Promise<Option[]>;
@@ -56,7 +60,7 @@ export type Field<T extends FieldValues> = {
       labelName?: Path<T>;
       onChoose?: (value: string, form: UseFormReturn<T>) => void;
     }
-  | { type: "lines"; columns: LineColumn<T>[]; emptyRow: object }
+  | { type: "lines"; columns: LineColumn<T>[]; emptyRow: object; ordered?: boolean }
   | { type: "custom"; render: (form: UseFormReturn<T>) => ReactNode }
 );
 
@@ -275,11 +279,8 @@ export function Form<T extends FieldValues>({
           id={fieldId}
           {...("options" in field
             ? { options: field.options }
-            : {
-                search: field.search,
-                labelName: field.labelName,
-                onChoose: (value: string) => field.onChoose?.(value, form),
-              })}
+            : { search: field.search, labelName: field.labelName })}
+          onChoose={(value) => field.onChoose?.(value, form)}
           disabled={field.disabled}
           invalid={!!message}
           describedBy={describe["aria-describedby"]}
@@ -388,7 +389,7 @@ export function Form<T extends FieldValues>({
       <fieldset
         key={version}
         disabled={readOnly}
-        className={`min-w-0 ${inSheet ? "grid flex-1 content-start items-start gap-3 bg-base-200/65 p-3 lg:grid-cols-2" : ""}`}
+        className={`min-w-0 ${inSheet ? "grid flex-1 content-start items-start gap-3 bg-base-200/65 p-3 lg:grid-cols-2" : "flex flex-col gap-4"}`}
       >
         {groups.map((group) => {
           const title = group[0].section ?? (group[0].type === "custom" ? group[0].label : null);
@@ -465,6 +466,7 @@ export function Form<T extends FieldValues>({
                     name={t.name}
                     columns={t.columns}
                     emptyRow={t.emptyRow}
+                    ordered={t.ordered}
                     help={typeof t.help === "function" ? t.help(form) : t.help}
                     readOnly={readOnly}
                   />

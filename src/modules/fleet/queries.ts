@@ -140,11 +140,11 @@ export async function getDriver({ companyId }: Ctx, id: string): Promise<DriverV
   );
 }
 
-/** Choferes activos para elegir, más `current` aunque esté archivado. */
-export const driverOptions = async ({ companyId }: Ctx, current = "") =>
+/** Choferes activos para elegir, más `current` aunque esté archivado. Con `all`, también los demás. */
+export const driverOptions = async ({ companyId }: Ctx, current = "", all = false) =>
   (
     await db.driver.findMany({
-      where: { companyId, OR: [{ active: true }, { id: current }] },
+      where: { companyId, ...(!all && { OR: [{ active: true }, { id: current }] }) },
       orderBy: [{ name: "asc" }, { id: "asc" }],
     })
   ).map((d) => ({ value: d.id, label: d.name }));
@@ -156,7 +156,7 @@ export const vehicleOptions = async ({ companyId }: Ctx, current = "", all = fal
       where: { companyId, ...(!all && { OR: [{ active: true }, { id: current }] }) },
       orderBy: [{ name: "asc" }, { id: "asc" }],
     })
-  ).map((v) => ({ value: v.id, label: `${v.name} · ${v.plates}` }));
+  ).map((v) => ({ value: v.id, label: `${v.name} · ${v.plates}`, driverId: v.driverId }));
 
 /** Servicios de un vehículo: cuántos, cuánto se ha gastado y cuál sigue. */
 export async function vehicleServices({ companyId }: Ctx, vehicleId: string) {

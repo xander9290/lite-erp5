@@ -49,6 +49,11 @@ export default async function SalePage({ params }: PageProps<"/ventas/[id]">) {
             href: `/contactos/clientes/${sale.customerId}`,
             label: "Cliente",
           },
+          sale.stage &&
+            can(ctx.permissions, "delivery.read") && {
+              href: `/pedidos/${id}`,
+              label: "Pedido",
+            },
           moves > 0 && {
             href: `/movimientos?q=${sale.folio}`,
             label: "Movimientos",
@@ -117,6 +122,7 @@ export default async function SalePage({ params }: PageProps<"/ventas/[id]">) {
     ["Uso de CFDI", sale.cfdiUse],
     ["Distribución", sale.shipping],
     ["Entregar en", sale.deliverTo],
+    ["Entrega", sale.stage],
     ["Costo", sale.margin?.cost],
     ["Margen", sale.margin && `${sale.margin.amount} (${sale.margin.percent})`],
   ];

@@ -25,6 +25,17 @@ export function ListFilters({ path, params, filters, dates }: Props) {
   const [seen, setSeen] = useState(q);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
+  // Al volver a la lista, con Atrás o desde otra pestaña, trae lo que se haya guardado.
+  useEffect(() => {
+    const refresh = () => document.visibilityState === "visible" && router.refresh();
+    refresh();
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [router]);
   if (seen !== q) {
     setSeen(q);
     if (q !== sent) {

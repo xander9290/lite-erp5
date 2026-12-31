@@ -26,6 +26,7 @@ export default async function StockPage({ searchParams }: PageProps<"/existencia
             options: [
               { value: "", label: "Todos los productos" },
               { value: "con", label: "Con existencias" },
+              { value: "surtir", label: "Por surtir" },
               { value: "bajo", label: "Bajo el mínimo" },
               { value: "negativas", label: "En negativo" },
             ],
@@ -47,6 +48,14 @@ export default async function StockPage({ searchParams }: PageProps<"/existencia
               >
                 {s.quantity}
               </span>
+            ),
+          },
+          {
+            label: "Por surtir",
+            sort: "surtir",
+            numeric: true,
+            render: (s) => (
+              <span title={s.toPick && "Ya vendido, pero sigue en el almacén"}>{s.toPick}</span>
             ),
           },
           { label: "Mínimo", sort: "minimo", render: (s) => s.minimum, numeric: true },

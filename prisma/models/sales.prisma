@@ -4,6 +4,14 @@ enum SaleStatus {
   CANCELLED
 }
 
+/// En qué va la entrega de una venta confirmada.
+enum DeliveryStage {
+  TO_PICK
+  PICKED
+  ON_ROUTE
+  DELIVERED
+}
+
 enum PriceSource {
   BASE
   LIST
@@ -46,6 +54,17 @@ model Sale {
   /// Total menos devoluciones y cobros vigentes; negativo es saldo a favor. Cero si no está confirmada.
   balance           Decimal             @default(0) @db.Decimal(18, 2)
   /// Salida de inventario que generó.
+  /// Vacía mientras no esté confirmada.
+  stage             DeliveryStage?
+  /// Vacía si no pasó por surtido: cliente aquí, o sin mercancía.
+  pickedAt          DateTime?
+  pickedById        String?
+  pickedBy          User?               @relation("pickedBy", fields: [pickedById], references: [id], onDelete: Restrict)
+  deliveredAt       DateTime?
+  deliveredById     String?
+  deliveredBy       User?               @relation("deliveredBy", fields: [deliveredById], references: [id], onDelete: Restrict)
+  receivedBy        String?
+  deliveryNotes     String?
   stockDocumentId   String?
   stockDocument     StockDocument?      @relation(fields: [stockDocumentId, companyId], references: [id, companyId], onDelete: Restrict)
   confirmedAt       DateTime?
@@ -57,12 +76,14 @@ model Sale {
   returns           SaleReturn[]
   invoices          SaleInvoice[]
   globals           GlobalInvoiceSale[]
+  stops             TripStop[]
 
   @@unique([companyId, folio])
   @@unique([id, companyId])
   @@unique([stockDocumentId, companyId])
   @@index([companyId, date])
   @@index([companyId, customerId])
+  @@index([companyId, stage])
 }
 
 model SaleLine {

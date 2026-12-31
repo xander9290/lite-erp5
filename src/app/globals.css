@@ -161,6 +161,11 @@
   .table {
     font-size: 0.85rem;
   }
+  /* Un folio o un estado no se parte en dos renglones. */
+  .table td > a,
+  .badge {
+    white-space: nowrap;
+  }
   .table thead th {
     border-bottom: 2px solid var(--color-base-300);
     background-color: var(--color-base-200);

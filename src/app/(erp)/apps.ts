@@ -1,5 +1,6 @@
 import {
   Package,
+  PackageCheck,
   Receipt,
   ShoppingCart,
   Truck,
@@ -141,6 +142,16 @@ const APPS: { name: string; icon: LucideIcon; items: (MenuItem & { permission: P
         { href: "/existencias", label: "Existencias", permission: "stock.read" },
         { href: "/movimientos", label: "Movimientos", permission: "stock.read" },
         { href: "/almacenes", label: "Almacenes", permission: "warehouse.read" },
+      ],
+    },
+    {
+      name: "Distribución",
+      icon: PackageCheck,
+      items: [
+        { href: "/pedidos", label: "Pedidos", permission: "delivery.read" },
+        { href: "/viajes", label: "Viajes", permission: "delivery.read" },
+        { href: "/bitacora", label: "Bitácora", permission: "delivery.read" },
+        { href: "/mis-viajes", label: "Mis viajes", permission: "delivery.drive" },
       ],
     },
     {

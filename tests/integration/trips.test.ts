@@ -1,0 +1,364 @@
+import { createHash } from "node:crypto";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { hasStorage, sign } from "@/core/cloudinary";
+import type { Ctx } from "@/core/context";
+import { addDays, today } from "@/core/dates";
+import { db } from "@/core/db";
+import {
+  getOrder,
+  getTrip,
+  listMyTrips,
+  listOrders,
+  listTrips,
+  listVisits,
+  readEvidence,
+  searchOrders,
+} from "@/modules/distribution/queries";
+import { tripSchema, visitSchema } from "@/modules/distribution/schemas";
+import * as service from "@/modules/distribution/service";
+import * as trips from "@/modules/distribution/trips";
+import * as sales from "@/modules/sales/service";
+import { newCompany } from "./helpers";
+
+let a: Ctx;
+let orders: string[];
+let vehicle: string;
+let driver: string;
+let local: string;
+
+/** Pedidos ya surtidos, sin pasar por la venta completa. */
+async function pickedOrder(folio: string, shippingMethodId = local) {
+  const { companyId } = a;
+  const customer = await db.contact.findFirstOrThrow({ where: { companyId, name: "Cliente" } });
+  const member = await db.membership.findFirstOrThrow({ where: { companyId } });
+  const warehouse = await db.warehouse.findFirstOrThrow({ where: { companyId } });
+  const sale = await db.sale.create({
+    data: {
+      companyId,
+      folio,
+      status: "CONFIRMED",
+      stage: "PICKED",
+      pickedAt: new Date(),
+      confirmedAt: new Date(),
+      customerId: customer.id,
+      customerName: "Cliente",
+      salespersonId: member.id,
+      attendedById: member.id,
+      warehouseId: warehouse.id,
+      date: new Date(today()),
+      dueDate: new Date(addDays(today(), 30)),
+      shippingMethodId,
+      deliverTo: { label: "Bodega", street: "Uno 1", country: "México" },
+      subtotal: 100,
+      total: 100,
+      balance: 100,
+    },
+  });
+  return sale.id;
+}
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
+
+beforeEach(async () => {
+  a = await newCompany();
+  const { companyId } = a;
+  await db.contact.create({
+    data: { companyId, name: "Cliente", isCustomer: true, phone: "+523312345678" },
+  });
+  local = (await db.shippingMethod.create({ data: { companyId, name: "Local", type: "LOCAL" } }))
+    .id;
+  driver = (await db.driver.create({ data: { companyId, name: "Beto" } })).id;
+  vehicle = (
+    await db.vehicle.create({
+      data: { companyId, name: "Van 1", plates: "ABC123", odometer: 1000 },
+    })
+  ).id;
+  orders = [await pickedOrder("V-1"), await pickedOrder("V-2")];
+});
+
+const save = (stops = orders, id: string | null = null, other = {}) =>
+  trips.saveTrip(
+    a,
+    id,
+    tripSchema.parse({
+      vehicleId: vehicle,
+      driverId: driver,
+      date: today(),
+      notes: "",
+      stops: stops.map((saleId) => ({ saleId, saleLabel: "" })),
+      ...other,
+    }),
+  );
+const visit = (values: object) =>
+  visitSchema.parse({
+    result: "DELIVERED",
+    receivedBy: "Ana",
+    reason: "",
+    deliveryNotes: "",
+    ...values,
+  });
+const stage = async (id: string) => (await getOrder(a, id))!.stage;
+const params = (filters = {}) => ({ q: "", page: 1, filters }) as never;
+
+test("un viaje sale, registra sus entregas y regresa", async () => {
+  const { id, folio } = await save([orders[1], orders[0]]);
+  expect(folio).toMatch(/-VIA-00001$/);
+  expect((await getTrip(a, id))!.stops.map((s) => s.folio)).toEqual(["V-2", "V-1"]);
+  await trips.startTrip(a, id, 1010);
+  expect(await stage(orders[0])).toBe("ON_ROUTE");
+  await expect(sales.cancelSale(a, orders[0], true)).rejects.toThrow("va en ruta");
+  await expect(save(orders, id)).rejects.toThrow("ya no es un borrador");
+  expect((await listOrders(a, params())).total).toBe(2);
+  expect((await listOrders(a, params({ etapa: "en-ruta" }))).total).toBe(2);
+
+  await trips.registerVisit(a, id, orders[0], visit({}));
+  await expect(trips.finishTrip(a, id, 1050)).rejects.toThrow("V-2");
+  await trips.registerVisit(a, id, orders[1], visit({ result: "FAILED", reason: "Cerrado" }));
+  await expect(trips.finishTrip(a, id, 1009)).rejects.toThrow("no puede ser menor");
+  await trips.finishTrip(a, id, 1050);
+
+  expect(await getOrder(a, orders[0])).toMatchObject({ stage: "DELIVERED", receivedBy: "Ana" });
+  const failed = (await getOrder(a, orders[1]))!;
+  expect(failed.stage).toBe("PICKED");
+  expect(failed.trips[0].failed![0]).toBe("Cerrado");
+  expect((await db.vehicle.findUniqueOrThrow({ where: { id: vehicle } })).odometer).toBe(1050);
+  expect(await getTrip(a, id)).toMatchObject({ status: "DONE", distance: "40 km" });
+
+  // Lo no entregado puede ir en otro viaje, y la bitácora guarda los dos.
+  const second = await save([orders[1]]);
+  await trips.startTrip(a, second.id, 1050);
+  await trips.registerVisit(a, second.id, orders[1], visit({}));
+  await trips.finishTrip(a, second.id, 1050);
+  const log = (await listVisits(a, params({ chofer: driver }))).rows;
+  expect(log.map((v) => [v.order, v.delivered])).toEqual([
+    ["V-2", true],
+    ["V-1", true],
+    ["V-2", false],
+  ]);
+  const [last] = (await listTrips(a, params({ estado: "terminado" }))).rows;
+  expect(last).toMatchObject({ delivered: "1 de 1", last: last.last });
+  expect(last.last).toBeTruthy();
+});
+
+test("solo lleva pedidos surtidos, por enviar y que no estén en otro viaje", async () => {
+  const { companyId } = a;
+  const pickup = await db.shippingMethod.create({
+    data: { companyId, name: "Recoge", type: "PICKUP" },
+  });
+  const collected = await pickedOrder("V-3", pickup.id);
+  await expect(save([collected])).rejects.toThrow("lo recoge");
+  const { id } = await save([orders[0]]);
+  await expect(save(orders)).rejects.toThrow("V-1 ya está en el viaje");
+  const found = async (tripId?: string) => (await searchOrders(a, "", tripId)).map((o) => o.value);
+  expect(await found()).toEqual([orders[1]]);
+  expect(await found(id)).toEqual(orders);
+  expect(() =>
+    tripSchema.parse({
+      vehicleId: "v",
+      driverId: "d",
+      date: today(),
+      notes: "",
+      stops: [orders[0], orders[0]].map((saleId) => ({ saleId, saleLabel: "" })),
+    }),
+  ).toThrow("Ya está en otra línea");
+
+  // Si cambió desde que se armó, no sale.
+  await service.undoPick(a, orders[0], true);
+  await expect(trips.startTrip(a, id, 1000)).rejects.toThrow("Ya no están por entregarse: V-1");
+  await trips.cancelTrip(a, id, true);
+  await expect(trips.startTrip(a, id, 1000)).rejects.toThrow("ya no es un borrador");
+  await service.pickOrder(a, orders[0]);
+  await save(orders);
+});
+
+test("un vehículo o un chofer no va en dos viajes a la vez", async () => {
+  const { companyId } = a;
+  const van = await db.vehicle.create({ data: { companyId, name: "Van 2", plates: "XYZ987" } });
+  const beto = await db.driver.create({ data: { companyId, name: "Caro" } });
+  const first = await save([orders[0]]);
+  const second = await save([orders[1]], null, { driverId: beto.id });
+  await Promise.allSettled([
+    trips.startTrip(a, first.id, 1000),
+    trips.startTrip(a, second.id, 1000),
+  ]);
+  expect(await db.trip.count({ where: { companyId, status: "ON_ROUTE" } })).toBe(1);
+  const [running, waiting] = (await stage(orders[0])) === "ON_ROUTE" ? [0, 1] : [1, 0];
+  const ids = [first.id, second.id];
+  await expect(trips.startTrip(a, ids[waiting], 1000)).rejects.toThrow("Van 1 sigue en ruta");
+  const sameDriver = running ? beto.id : driver;
+  await save([orders[waiting]], ids[waiting], { vehicleId: van.id, driverId: sameDriver });
+  await expect(trips.startTrip(a, ids[waiting], 1000)).rejects.toThrow("sigue en ruta");
+});
+
+test("licencia o póliza vencida y kilometraje menor avisan y queda quién lo aceptó", async () => {
+  const expired = new Date(addDays(today(), -1));
+  await db.driver.update({ where: { id: driver }, data: { licenseExpiresAt: expired } });
+  await db.vehicle.update({ where: { id: vehicle }, data: { policyExpiresAt: expired } });
+  const { id } = await save();
+  await expect(trips.startTrip(a, id, 900)).rejects.toThrow(
+    /licencia de Beto venció.*póliza de Van 1 venció.*1,000 km/,
+  );
+  await trips.startTrip(a, id, 900, true);
+  const log = await db.auditLog.findFirstOrThrow({
+    where: { entityId: id },
+    orderBy: { createdAt: "desc" },
+  });
+  expect((log.data as { accepted: string[] }).accepted).toHaveLength(3);
+});
+
+test("se corrigen la salida, una entrega en ruta y una de un viaje terminado", async () => {
+  const { id } = await save();
+  await trips.startTrip(a, id, 1000);
+  await trips.undoStart(a, id, true);
+  expect(await stage(orders[0])).toBe("PICKED");
+  await trips.startTrip(a, id, 1000);
+
+  for (const values of [{}, { result: "FAILED", reason: "Cerrado" }]) {
+    await trips.registerVisit(a, id, orders[0], visit(values));
+    await expect(trips.undoStart(a, id, true)).rejects.toThrow("ya tiene entregas");
+    if (!("result" in values))
+      await expect(service.undoDelivery(a, orders[0], true)).rejects.toThrow("sigue en ruta");
+    await trips.undoVisit(a, id, orders[0], true);
+    expect(await getOrder(a, orders[0])).toMatchObject({ stage: "ON_ROUTE", receivedBy: null });
+  }
+
+  for (const order of orders) await trips.registerVisit(a, id, order, visit({}));
+  await trips.finishTrip(a, id, 1000);
+  await expect(trips.undoVisit(a, id, orders[0], true)).rejects.toThrow("no está en ruta");
+  await service.undoDelivery(a, orders[0], true);
+  expect((await getTrip(a, id))!.stops[0]).toMatchObject({ delivered: false });
+  await save([orders[0]]);
+});
+
+test("la hoja de ruta lleva teléfono y saldo, y otra empresa no ve nada", async () => {
+  const { id } = await save();
+  const [stop] = (await getTrip(a, id))!.stops;
+  expect(stop.phone).toBe("+52 33 1234 5678");
+  expect(stop.owed).toMatch(/^\$100\.00 · vence /);
+  const other = await newCompany();
+  expect(await getTrip(other, id)).toBeNull();
+  expect((await listVisits(other, params())).total).toBe(0);
+  await expect(trips.startTrip(other, id, 1000)).rejects.toThrow("no existe");
+  const mine = a;
+  a = other;
+  await expect(save()).rejects.toThrow("El vehículo no existe");
+  a = mine;
+});
+
+test("un chofer solo ve y registra sus viajes", async () => {
+  const { companyId, userId } = a;
+  const { id } = await save();
+  const me = { ...a, permissions: ["delivery.drive"] };
+  // Sin ligarlo a su usuario, no es suyo.
+  expect(await listMyTrips(me)).toEqual([]);
+  expect(await getTrip(me, id, true)).toBeNull();
+  await expect(trips.startTrip(me, id, 1000)).rejects.toThrow("no existe");
+
+  const membership = await db.membership.findFirstOrThrow({ where: { companyId, userId } });
+  const expired = new Date(addDays(today(), -1));
+  await db.driver.update({
+    where: { id: driver },
+    data: { membershipId: membership.id, licenseExpiresAt: expired },
+  });
+  expect(await listMyTrips(me)).toMatchObject([{ id, status: "DRAFT", orders: 2 }]);
+  // Ligado, pero sin el permiso.
+  const none = { ...a, permissions: [] };
+  expect(await getTrip(none, id, true)).toBeNull();
+  await expect(trips.startTrip(none, id, 1000)).rejects.toThrow("no existe");
+
+  // No puede aceptar por su cuenta que su licencia esté vencida.
+  await expect(trips.startTrip(me, id, 1000, true)).rejects.toThrow("Pide a la oficina");
+  await db.driver.update({ where: { id: driver }, data: { licenseExpiresAt: null } });
+  await trips.startTrip(me, id, 1000);
+  await trips.registerVisit(me, id, orders[0], visit({}));
+  await trips.undoVisit(me, id, orders[0], true);
+  for (const order of orders) await trips.registerVisit(me, id, order, visit({}));
+  await trips.finishTrip(me, id, 1020);
+  expect(await listMyTrips(me)).toMatchObject([{ id, status: "DONE", delivered: 2 }]);
+
+  // Reasignado a otro chofer, deja de ser suyo.
+  const other = await db.driver.create({ data: { companyId, name: "Caro" } });
+  await db.trip.update({ where: { id }, data: { driverId: other.id } });
+  expect(await getTrip(me, id, true)).toBeNull();
+});
+
+const PHOTO = "data:image/jpeg;base64,/9j/4AAQ";
+const SIGNATURE = "data:image/png;base64,iVBORw0K";
+const LOCATION = { lat: 20.67, lng: -103.35, accuracy: 12 };
+
+test("foto y firma se guardan en Cloudinary y solo las ve quien debe", async () => {
+  // El texto que se firma, según el ejemplo de la documentación de Cloudinary.
+  const text =
+    "eager=w_400,h_300,c_pad|w_260,h_200,c_crop&public_id=sample_image&timestamp=1315060510abcd";
+  expect(
+    sign(
+      {
+        timestamp: "1315060510",
+        public_id: "sample_image",
+        eager: "w_400,h_300,c_pad|w_260,h_200,c_crop",
+      },
+      "abcd",
+    ),
+  ).toBe(createHash("sha256").update(text).digest("hex"));
+
+  vi.stubEnv("CLOUDINARY_URL", "cloudinary://123:secreto@nube");
+  const cloudinary = vi.fn<typeof fetch>(async () => new Response("imagen"));
+  vi.stubGlobal("fetch", cloudinary);
+  const { id } = await save();
+  await trips.startTrip(a, id, 1000);
+  const values = visit({ photo: PHOTO, signature: SIGNATURE, location: LOCATION });
+
+  // A quien no le toca, ni siquiera se sube.
+  const other = { ...a, userId: "otro", permissions: ["delivery.drive"] };
+  await expect(trips.registerVisit(other, id, orders[0], values)).rejects.toThrow("no existe");
+  expect(cloudinary).not.toHaveBeenCalled();
+
+  // Si Cloudinary falla no se registra, para poder reintentar.
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  cloudinary.mockResolvedValueOnce(new Response("", { status: 500 }));
+  await expect(trips.registerVisit(a, id, orders[0], values)).rejects.toThrow("sin ella");
+  expect(await stage(orders[0])).toBe("ON_ROUTE");
+
+  cloudinary.mockClear();
+  await trips.registerVisit(a, id, orders[0], values);
+  const uploads = cloudinary.mock.calls.map(([url, init]) => {
+    expect(url).toBe("https://api.cloudinary.com/v1_1/nube/image/upload");
+    return Object.fromEntries((init!.body as FormData).entries());
+  });
+  expect(uploads).toHaveLength(2);
+  expect(uploads[0]).toMatchObject({ type: "authenticated", api_key: "123", file: PHOTO });
+  expect(JSON.stringify(uploads)).not.toContain("secreto");
+
+  const { evidence } = (await getTrip(a, id))!.stops[0];
+  expect(evidence).toMatchObject({ photo: true, signature: true, location: LOCATION });
+  expect(await readEvidence(a, evidence!.id, "foto")).toBeTruthy();
+  expect(await readEvidence(other, evidence!.id, "foto")).toBeNull();
+  expect(await readEvidence(await newCompany(), evidence!.id, "firma")).toBeNull();
+
+  // Lo no entregado lleva foto, pero no firma; deshacer quita la evidencia.
+  await trips.registerVisit(
+    a,
+    id,
+    orders[1],
+    visit({ result: "FAILED", reason: "Cerrado", photo: PHOTO, signature: SIGNATURE }),
+  );
+  const failed = async () => (await getTrip(a, id))!.stops[1].evidence;
+  expect(await failed()).toMatchObject({ photo: true, signature: false, location: null });
+  await trips.undoVisit(a, id, orders[1], true);
+  expect(await failed()).toBeNull();
+});
+
+test("sin Cloudinary se entrega igual, y solo se aceptan imágenes", async () => {
+  vi.stubEnv("CLOUDINARY_URL", "");
+  expect(hasStorage()).toBe(false);
+  const { id } = await save();
+  await trips.startTrip(a, id, 1000);
+  await trips.registerVisit(a, id, orders[0], visit({ location: LOCATION }));
+  expect((await getTrip(a, id))!.stops[0].evidence).toMatchObject({ photo: false });
+  // Una dirección haría que Cloudinary la descargara.
+  expect(() => visit({ photo: "https://example.com/x.jpg" })).toThrow("no es válida");
+  expect(() => visit({ photo: `${PHOTO}${"A".repeat(700_000)}` })).toThrow("muy grande");
+});

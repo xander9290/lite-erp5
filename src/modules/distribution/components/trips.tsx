@@ -1,0 +1,251 @@
+"use client";
+import { Ban, Undo2 } from "lucide-react";
+import Link from "next/link";
+import { useEffect, useRef } from "react";
+import type { UseFormReturn } from "react-hook-form";
+import { ConfirmActions } from "@/ui/confirm-actions";
+import { Form, type Option } from "@/ui/form";
+import {
+  cancelTrip,
+  findOrders,
+  finishTrip,
+  registerVisit,
+  saveTrip,
+  startTrip,
+  undoStart,
+  undoVisit,
+} from "../actions";
+import {
+  odometerSchema,
+  tripSchema,
+  visitSchema,
+  type TripValues,
+  type VisitValues,
+} from "../schemas";
+import { EvidenceFields } from "./evidence-fields";
+
+type NextStepProps = { href: string; label: string; size?: "btn-xs" | "btn-sm" | "btn-block" };
+
+/** Lo que sigue en el viaje: recibe el foco al abrir la pantalla. */
+export function NextStep({ href, label, size = "btn-sm" }: NextStepProps) {
+  const link = useRef<HTMLAnchorElement>(null);
+  useEffect(() => link.current?.focus(), [href]);
+  return (
+    <Link ref={link} href={href} className={`btn btn-primary ${size}`}>
+      {label}
+    </Link>
+  );
+}
+
+type TripFormProps = {
+  id?: string;
+  values: TripValues;
+  /** Con su chofer habitual. */
+  vehicles: (Option & { driverId: string | null })[];
+  drivers: Option[];
+};
+
+export function TripForm({ id, values, vehicles, drivers }: TripFormProps) {
+  return (
+    <Form
+      schema={tripSchema}
+      defaultValues={values}
+      fields={[
+        {
+          name: "vehicleId",
+          label: "Vehículo",
+          type: "search",
+          options: vehicles,
+          onChoose: (value, form) => {
+            const usual = vehicles.find((v) => v.value === value)?.driverId;
+            if (usual && drivers.some((d) => d.value === usual))
+              form.setValue("driverId", usual, { shouldDirty: true });
+          },
+        },
+        { name: "driverId", label: "Chofer", type: "search", options: drivers },
+        { name: "date", label: "Fecha", section: "Salida", type: "date" },
+        {
+          name: "stops",
+          label: "Pedidos",
+          type: "lines",
+          ordered: true,
+          emptyRow: { saleId: "", saleLabel: "" },
+          columns: [
+            {
+              name: "saleId",
+              label: "Pedido surtido, en orden de entrega",
+              width: "min-w-64",
+              search: { find: (q) => findOrders(q, id), labelName: "saleLabel" },
+            },
+          ],
+        },
+        { name: "notes", label: "Notas", type: "textarea", tab: true },
+      ]}
+      onSubmit={(values) => saveTrip({ id: id ?? null, values })}
+      successHref={id ? undefined : (savedId) => `/viajes/${savedId}`}
+      actions={
+        id
+          ? (isDirty) => (
+              <>
+                <NextStep href={`/viajes/${id}/salida`} label="Registrar salida" />
+                <ConfirmActions
+                  disabled={isDirty}
+                  title={isDirty ? "Guarda o descarta los cambios primero" : undefined}
+                  actions={[
+                    {
+                      label: "Cancelar viaje",
+                      accept: "Sí, cancelar viaje",
+                      danger: true,
+                      icon: <Ban size={15} aria-hidden="true" />,
+                      run: (confirmed) => cancelTrip({ id, confirmed }),
+                    },
+                  ]}
+                />
+              </>
+            )
+          : undefined
+      }
+    />
+  );
+}
+
+type OdometerFormProps = {
+  id: string;
+  /** Kilometraje de salida; sin él, es la salida lo que se registra. */
+  departed?: string;
+  odometer: string;
+  /** En la pantalla del chofer. */
+  mine?: boolean;
+};
+
+const tripHref = (id: string, mine?: boolean) => `${mine ? "/mis-viajes" : "/viajes"}/${id}`;
+
+export function OdometerForm({ id, departed, odometer, mine }: OdometerFormProps) {
+  return (
+    <Form
+      schema={odometerSchema}
+      submitClean
+      defaultValues={{ odometer }}
+      fields={[
+        {
+          name: "odometer",
+          label: "Kilometraje",
+          type: "integer",
+          help: departed ? `Salió con ${departed}.` : "El que marca el vehículo al salir.",
+        },
+      ]}
+      submitLabel={departed ? "Registrar regreso" : "Registrar salida"}
+      onSubmit={(values, confirmed) =>
+        departed ? finishTrip({ id, values }) : startTrip({ id, values, confirmed })
+      }
+      successHref={tripHref(id, mine)}
+    />
+  );
+}
+
+export function UndoStart({ id }: { id: string }) {
+  return (
+    <ConfirmActions
+      actions={[
+        {
+          label: "Deshacer salida",
+          accept: "Sí, deshacer",
+          danger: true,
+          icon: <Undo2 size={15} aria-hidden="true" />,
+          run: (confirmed) => undoStart({ id, confirmed }),
+        },
+      ]}
+    />
+  );
+}
+
+type UndoVisitProps = { tripId: string; saleId: string; size?: "btn-xs" | "btn-sm" };
+
+export function UndoVisit({ tripId, saleId, size = "btn-xs" }: UndoVisitProps) {
+  return (
+    <ConfirmActions
+      size={size}
+      actions={[
+        {
+          label: "Deshacer",
+          accept: "Sí, deshacer",
+          danger: true,
+          run: (confirmed) => undoVisit({ tripId, saleId, confirmed }),
+        },
+      ]}
+    />
+  );
+}
+
+type VisitFormProps = {
+  tripId: string;
+  saleId: string;
+  customer: string;
+  /** En la pantalla del chofer, que captura además ubicación, foto y firma. */
+  mine?: boolean;
+  /** Si hay dónde guardar fotos y firmas. */
+  images?: boolean;
+};
+
+export function VisitForm({ tripId, saleId, customer, mine, images = false }: VisitFormProps) {
+  return (
+    <Form
+      schema={visitSchema}
+      submitClean
+      defaultValues={{
+        result: "DELIVERED" as const,
+        receivedBy: "",
+        reason: "",
+        deliveryNotes: "",
+        photo: "",
+        signature: "",
+        location: null,
+      }}
+      fields={[
+        {
+          name: "result",
+          label: "Qué pasó",
+          type: "select",
+          options: [
+            { value: "DELIVERED", label: "Entregado" },
+            { value: "FAILED", label: "No entregado" },
+          ],
+          help: `Si rechazó solo una parte, regístralo como entregado y ${mine ? "anota qué regresa" : "haz la devolución en la venta"}.`,
+        },
+        {
+          name: "receivedBy",
+          label: "Recibió",
+          when: (form) => form.watch("result") === "DELIVERED",
+          help: `Quien recibió por ${customer}.`,
+        },
+        {
+          name: "deliveryNotes",
+          label: "Notas",
+          when: (form) => form.watch("result") === "DELIVERED",
+          help: "Opcional",
+        },
+        {
+          name: "reason",
+          label: "Motivo",
+          when: (form) => form.watch("result") === "FAILED",
+          help: "El pedido vuelve a quedar surtido, para otro viaje.",
+        },
+        ...(mine
+          ? [
+              {
+                name: "photo" as const,
+                label: "Evidencia",
+                type: "custom" as const,
+                render: (form: UseFormReturn<VisitValues>) => (
+                  <EvidenceFields form={form} images={images} />
+                ),
+              },
+            ]
+          : []),
+      ]}
+      submitLabel="Registrar"
+      onSubmit={(values) => registerVisit({ tripId, saleId, values })}
+      successHref={tripHref(tripId, mine)}
+    />
+  );
+}

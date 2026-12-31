@@ -13,6 +13,8 @@ model User {
   accounts      Account[]
   memberships   Membership[]
   auditLogs     AuditLog[]
+  picked        Sale[]       @relation("pickedBy")
+  delivered     Sale[]       @relation("deliveredBy")
 }
 
 model Session {

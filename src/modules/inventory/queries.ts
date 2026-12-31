@@ -6,6 +6,7 @@ import { db } from "@/core/db";
 import { contains, inDays, PAGE_SIZE, pageArgs, sortBy, type ListParams } from "@/core/list";
 import { decimalText, formatMoney, type Decimal } from "@/core/money";
 import { can } from "@/core/permissions";
+import { toPick, toPickRows } from "./to-pick";
 import { DOCUMENT_TYPES, typeInfo, type DocumentValues, type WarehouseValues } from "./schemas";
 
 const canCost = (ctx: Ctx) => can(ctx.permissions, "stock.cost");
@@ -111,7 +112,7 @@ export async function listStock(ctx: Ctx, params: ListParams) {
   const conditions = [
     Prisma.sql`p."companyId" = ${ctx.companyId} AND p."type" = 'GOOD'`,
     // Lo archivado solo aparece si aún tiene existencias.
-    Prisma.sql`((p."active" AND w."active") OR COALESCE(s.quantity, 0) <> 0)`,
+    Prisma.sql`((p."active" AND w."active") OR COALESCE(s.quantity, 0) <> 0 OR t.quantity > 0)`,
   ];
   if (q)
     conditions.push(
@@ -120,6 +121,7 @@ export async function listStock(ctx: Ctx, params: ListParams) {
   if (filters.almacen) conditions.push(Prisma.sql`w."id" = ${filters.almacen}`);
   if (filters.estado === "con") conditions.push(Prisma.sql`s.quantity > 0`);
   if (filters.estado === "bajo") conditions.push(Prisma.sql`COALESCE(s.quantity, 0) < m."minimum"`);
+  if (filters.estado === "surtir") conditions.push(Prisma.sql`t.quantity > 0`);
   if (filters.estado === "negativas") conditions.push(Prisma.sql`s.quantity < 0`);
   const from = Prisma.sql`
     FROM "Product" p
@@ -129,6 +131,8 @@ export async function listStock(ctx: Ctx, params: ListParams) {
       SELECT "productId", "warehouseId", SUM("quantity") AS quantity
       FROM "StockMove" WHERE "companyId" = ${ctx.companyId} GROUP BY 1, 2
     ) s ON s."productId" = p."id" AND s."warehouseId" = w."id"
+    LEFT JOIN (${toPick(ctx.companyId)}) t
+      ON t."productId" = p."id" AND t."warehouseId" = w."id"
     LEFT JOIN "StockMinimum" m ON m."productId" = p."id" AND m."warehouseId" = w."id"
     WHERE ${Prisma.join(conditions, " AND ")}`;
   type Row = {
@@ -140,6 +144,7 @@ export async function listStock(ctx: Ctx, params: ListParams) {
     warehouse: string;
     cost: Decimal;
     quantity: Decimal;
+    toPick: Decimal;
     minimum: Decimal | null;
   };
   const column = (sql: string) => (dir: string) =>
@@ -151,6 +156,7 @@ export async function listStock(ctx: Ctx, params: ListParams) {
       sku: column('p."sku"'),
       almacen: column('w."name"'),
       existencia: column("COALESCE(s.quantity, 0)"),
+      surtir: column("COALESCE(t.quantity, 0)"),
       minimo: column('m."minimum"'),
       ...(canCost(ctx) && {
         costo: column('p."cost"'),
@@ -162,7 +168,8 @@ export async function listStock(ctx: Ctx, params: ListParams) {
   const [rows, [{ total }]] = await Promise.all([
     db.$queryRaw<Row[]>`
       SELECT p."id" AS "productId", w."id" AS "warehouseId", p."name", p."sku", u."symbol",
-        w."name" AS warehouse, p."cost", COALESCE(s.quantity, 0) AS quantity, m."minimum"
+        w."name" AS warehouse, p."cost", COALESCE(s.quantity, 0) AS quantity,
+        COALESCE(t.quantity, 0) AS "toPick", m."minimum"
       ${from}
       ORDER BY ${Prisma.join(order)}
       LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}`,
@@ -176,6 +183,7 @@ export async function listStock(ctx: Ctx, params: ListParams) {
       sku: r.sku,
       warehouse: r.warehouse,
       quantity: `${r.quantity.toFixed()} ${r.symbol}`,
+      toPick: r.toPick.isZero() ? "" : `${r.toPick.toFixed()} ${r.symbol}`,
       minimum: r.minimum?.toFixed(),
       alert: r.quantity.isNegative() || !!r.minimum?.greaterThan(r.quantity),
       cost: canCost(ctx) ? formatMoney(r.cost.toDecimalPlaces(4)) : undefined,
@@ -193,7 +201,7 @@ export async function getProductStock(ctx: Ctx, productId: string) {
     include: { unit: true, stockMinimums: true },
   });
   if (!product) return null;
-  const [warehouses, sums, lots] = await Promise.all([
+  const [warehouses, sums, lots, pending] = await Promise.all([
     db.warehouse.findMany({ where: { companyId }, orderBy: { name: "asc" } }),
     db.stockMove.groupBy({
       by: ["warehouseId", "lotId"],
@@ -201,6 +209,7 @@ export async function getProductStock(ctx: Ctx, productId: string) {
       _sum: { quantity: true },
     }),
     db.lot.findMany({ where: { companyId, productId } }),
+    toPickRows(db, companyId, [productId]),
   ]);
   const quantity = (n: Decimal) => `${n.toFixed()} ${product.unit.symbol}`;
   const zero = product.cost.times(0);
@@ -222,7 +231,14 @@ export async function getProductStock(ctx: Ctx, productId: string) {
         minimum: product.stockMinimums.find((m) => m.warehouseId === w.id)?.minimum.toFixed() ?? "",
       }))
       .filter((w) => w.active || !w.amount.isZero())
-      .map(({ amount, ...w }) => ({ ...w, quantity: quantity(amount) })),
+      .map(({ amount, ...w }) => {
+        const toPick = pending.find((t) => t.warehouseId === w.id);
+        return {
+          ...w,
+          quantity: quantity(amount),
+          toPick: toPick && quantity(toPick.quantity),
+        };
+      }),
     lots: sums
       .filter((s) => s.lotId && !s._sum.quantity?.isZero())
       .map((s) => {

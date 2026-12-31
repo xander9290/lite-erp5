@@ -66,7 +66,7 @@ export default async function SaleInvoicesPage({ searchParams }: PageProps<"/fac
           {
             label: "Estado",
             render: (i) => (
-              <span className={`badge badge-soft badge-sm whitespace-nowrap ${BADGES[i.status]}`}>
+              <span className={`badge badge-soft badge-sm ${BADGES[i.status]}`}>
                 {SALE_INVOICE_STATUSES[i.status]}
               </span>
             ),

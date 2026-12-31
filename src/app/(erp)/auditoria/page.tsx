@@ -55,6 +55,7 @@ export default async function AuditPage({ searchParams }: PageProps<"/auditoria"
           { label: "Registro", render: (a) => ENTITIES[a.entity] ?? a.entity },
           {
             label: "Datos",
+            wrap: true,
             render: (a) => <code className="text-xs break-all">{JSON.stringify(a.data)}</code>,
           },
         ]}

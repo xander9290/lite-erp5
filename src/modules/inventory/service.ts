@@ -9,6 +9,7 @@ import { can } from "@/core/permissions";
 import { documentFolio } from "@/core/sequence";
 import { typeInfo, type DocumentInput, type MinimumsValues, type WarehouseValues } from "./schemas";
 import { openStock } from "./stock";
+import { toPickRows } from "./to-pick";
 
 /** Un documento puede traer cientos de líneas. */
 const LONG = { timeout: 30_000 };
@@ -151,7 +152,18 @@ export function confirmDocument(ctx: Ctx, id: string, confirmed = false) {
     const doc = await lockDocument(tx, companyId, id);
     if (doc.status !== "DRAFT") throw new UserError("Este movimiento ya no es un borrador.");
     const { free } = await register(tx, doc);
-    if (free && !confirmed) throw new ConfirmError("Hay productos que entrarán con costo cero.");
+    const warnings = free ? ["Hay productos que entrarán con costo cero."] : [];
+    if (doc.type === "ADJUST") {
+      const products = [...new Set(doc.lines.map((l) => l.productId))];
+      const pending = (await toPickRows(tx, companyId, products)).filter(
+        (t) => t.warehouseId === doc.warehouseId,
+      );
+      if (pending.length)
+        warnings.push(
+          `Vendido por surtir: ${pending.map((t) => `${t.name}, ${t.quantity.toFixed()} ${t.symbol}`).join("; ")}. Si lo contaste, réstalo.`,
+        );
+    }
+    if (warnings.length && !confirmed) throw new ConfirmError(warnings.join(" "));
     await audit(tx, ctx, "update", "stockDocument", id, { folio: doc.folio, status: "CONFIRMED" });
   }, LONG);
 }

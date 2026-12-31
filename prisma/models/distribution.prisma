@@ -1,0 +1,60 @@
+enum TripStatus {
+  DRAFT
+  ON_ROUTE
+  DONE
+  CANCELLED
+}
+
+model Trip {
+  id             String     @id @default(uuid())
+  companyId      String
+  company        Company    @relation(fields: [companyId], references: [id])
+  folio          String
+  status         TripStatus @default(DRAFT)
+  vehicleId      String
+  vehicle        Vehicle    @relation(fields: [vehicleId, companyId], references: [id, companyId], onDelete: Restrict)
+  driverId       String
+  driver         Driver     @relation(fields: [driverId, companyId], references: [id, companyId], onDelete: Restrict)
+  date           DateTime   @db.Date
+  notes          String     @default("")
+  departedAt     DateTime?
+  departOdometer Int?
+  returnedAt     DateTime?
+  returnOdometer Int?
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+  stops          TripStop[]
+
+  @@unique([companyId, folio])
+  @@unique([id, companyId])
+  @@index([companyId, date])
+  @@index([vehicleId, status])
+  @@index([driverId, status])
+}
+
+/// Un pedido en un viaje. Si no se entrega, puede ir en otro.
+model TripStop {
+  id         String    @id @default(uuid())
+  companyId  String
+  tripId     String
+  trip       Trip      @relation(fields: [tripId, companyId], references: [id, companyId], onDelete: Cascade)
+  saleId     String
+  sale       Sale      @relation(fields: [saleId, companyId], references: [id, companyId], onDelete: Restrict)
+  /// Orden de entrega.
+  position   Int
+  /// Vacío mientras no se registre qué pasó.
+  delivered  Boolean?
+  visitedAt  DateTime?
+  /// Copia, por si la entrega se deshace después.
+  receivedBy String?
+  /// Por qué no se entregó.
+  reason     String?
+  /// Si las hay; las imágenes están en Cloudinary, con la empresa y el id de este registro.
+  photo      Boolean   @default(false)
+  signature  Boolean   @default(false)
+  /// { lat, lng, accuracy } del celular del chofer; accuracy en metros.
+  location   Json?
+
+  @@unique([tripId, saleId])
+  @@index([saleId])
+}

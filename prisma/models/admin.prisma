@@ -36,6 +36,7 @@ model Company {
   vehicles         Vehicle[]
   drivers          Driver[]
   vehicleServices  VehicleService[]
+  trips            Trip[]
 }
 
 model Role {

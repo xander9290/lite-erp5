@@ -1,5 +1,5 @@
 "use client";
-import { Plus, Trash2 } from "lucide-react";
+import { ArrowUp, Plus, Trash2 } from "lucide-react";
 import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
 import { focusSubmit } from "./focus";
 import type { Option } from "./form";
@@ -45,6 +45,8 @@ type Props<T extends FieldValues> = {
   columns: LineColumn<T>[];
   emptyRow: object;
   help?: ReactNode;
+  /** El orden de las filas importa: se pueden subir. */
+  ordered?: boolean;
   readOnly?: boolean;
 };
 
@@ -57,10 +59,11 @@ export function LinesField<T extends FieldValues>({
   columns,
   emptyRow,
   help,
+  ordered,
   readOnly,
 }: Props<T>) {
   // `keyName` evita que react-hook-form pise el id de cada fila.
-  const { fields, append, remove } = useFieldArray({
+  const { fields, append, remove, move } = useFieldArray({
     control: form.control,
     name: name as unknown as ArrayPath<T>,
     keyName: "key",
@@ -197,7 +200,17 @@ export function LinesField<T extends FieldValues>({
                       </td>
                     );
                   })}
-                  <td>
+                  <td className="text-right whitespace-nowrap">
+                    {!readOnly && ordered && i > 0 && (
+                      <button
+                        type="button"
+                        className="btn btn-square btn-ghost btn-xs"
+                        aria-label={`Subir fila ${i + 1}`}
+                        onClick={() => move(i, i - 1)}
+                      >
+                        <ArrowUp size={14} aria-hidden="true" />
+                      </button>
+                    )}
                     {!readOnly && (
                       <button
                         type="button"

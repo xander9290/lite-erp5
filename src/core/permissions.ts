@@ -14,6 +14,7 @@ export const MODULES = [
   },
   { key: "stock", label: "Inventario", actions: ["read", "write", "confirm"] },
   { key: "warehouse", label: "Almacenes", actions: ["read", "write"] },
+  { key: "delivery", label: "Distribución", actions: ["read", "write"] },
   { key: "fleet", label: "Flota", actions: ["read", "write"] },
   {
     key: "catalog",
@@ -55,6 +56,7 @@ export const SPECIAL = {
     label: "Cancelar facturas de venta ante el SAT",
     needs: ["sale.read"],
   },
+  "delivery.drive": { label: "Ver sus viajes como chofer y registrar sus entregas", needs: [] },
   "sale.margin": { label: "Ver costos y márgenes en ventas", needs: ["sale.read"] },
 } as const;
 

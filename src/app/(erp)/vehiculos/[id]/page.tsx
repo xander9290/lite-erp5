@@ -47,6 +47,10 @@ export default async function VehiclePage({ params }: PageProps<"/vehiculos/[id]
           <Related
             items={[
               { href: `/servicios?vehiculo=${id}`, label: "Servicios", count: services.count },
+              can(ctx.permissions, "delivery.read") && {
+                href: `/viajes?vehiculo=${id}`,
+                label: "Viajes",
+              },
             ]}
           />
         </>

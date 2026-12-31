@@ -38,6 +38,7 @@ La API de Next cambió: consulta `node_modules/next/dist/docs/` antes de usar al
 - Mac. La app corre en el host; PostgreSQL, en Docker (`liteerp5_dev`, puerto 5433). No toques los contenedores de lite-erp4.
 - Primera vez: `cp .env.example .env` y define `BETTER_AUTH_SECRET`; luego `npm install`, `npm run db:up`, `npx prisma migrate dev`, `npm run db:seed`.
 - Timbrado: `SW_SAPIEN_ENV` (`test` o `production`) y `SW_SAPIEN_TOKEN` en `.env`.
+- Fotos y firmas de entregas: `CLOUDINARY_URL` en `.env` (`src/core/cloudinary.ts`).
 - Diario: `npm run db:up` y `npm run dev`.
 - Antes de terminar: `npm run typecheck`, `npm run lint`, `npm test` (usa la base `erp_test`).
 

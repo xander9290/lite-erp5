@@ -26,6 +26,7 @@ model Vehicle {
   createdAt       DateTime         @default(now())
   updatedAt       DateTime         @updatedAt
   services        VehicleService[]
+  trips           Trip[]
 
   @@unique([companyId, plates])
   @@unique([id, companyId])
@@ -48,6 +49,7 @@ model Driver {
   createdAt        DateTime    @default(now())
   updatedAt        DateTime    @updatedAt
   vehicles         Vehicle[]
+  trips            Trip[]
 
   @@unique([membershipId, companyId])
   @@unique([id, companyId])

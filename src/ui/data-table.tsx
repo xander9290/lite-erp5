@@ -8,6 +8,8 @@ type Column<T> = {
   label: string;
   render: (row: T) => ReactNode;
   numeric?: boolean;
+  /** Texto que se lee completo, en varias líneas; lo demás va en una y se recorta. */
+  wrap?: boolean;
   /** Nombre con el que la consulta sabe ordenar por esta columna. */
   sort?: string;
 };
@@ -102,7 +104,7 @@ export function DataTable<T extends { id: string }>({
                         ? "descending"
                         : undefined
                   }
-                  className={`px-4 py-3 ${c.numeric ? "text-right" : ""}`}
+                  className={`px-4 py-3 whitespace-nowrap ${c.numeric ? "text-right" : ""}`}
                 >
                   {header(c)}
                 </th>
@@ -113,20 +115,26 @@ export function DataTable<T extends { id: string }>({
           <tbody>
             {rows.map((row) => (
               <tr key={row.id}>
-                {columns.map((c, i) => (
-                  <td
-                    key={c.label}
-                    className={`px-4 py-2 ${c.numeric ? "text-right tabular-nums" : ""}`}
-                  >
-                    {i === 0 && rowHref ? (
-                      <Link href={rowHref(row)} className="hover:text-primary hover:underline">
-                        {c.render(row)}
-                      </Link>
-                    ) : (
-                      c.render(row)
-                    )}
-                  </td>
-                ))}
+                {columns.map((c, i) => {
+                  const content = c.render(row);
+                  const text = typeof content === "string" && !c.numeric && !c.wrap;
+                  return (
+                    <td
+                      key={c.label}
+                      // Lo recortado se lee al pasar el ratón, y completo en el registro.
+                      title={text ? content : undefined}
+                      className={`px-4 py-2 ${c.wrap ? "" : "whitespace-nowrap"} ${text ? "max-w-60 truncate" : ""} ${c.numeric ? "text-right tabular-nums" : ""}`}
+                    >
+                      {i === 0 && rowHref ? (
+                        <Link href={rowHref(row)} className="hover:text-primary hover:underline">
+                          {content}
+                        </Link>
+                      ) : (
+                        content
+                      )}
+                    </td>
+                  );
+                })}
                 {rowHref && (
                   <td className="py-1">
                     {/* Repite el enlace de la primera columna, solo para el ratón. */}

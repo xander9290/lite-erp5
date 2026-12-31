@@ -2,12 +2,25 @@ import "server-only";
 import { audit } from "@/core/audit";
 import type { Ctx } from "@/core/context";
 import { utc } from "@/core/dates";
-import { db } from "@/core/db";
+import { db, type Tx } from "@/core/db";
 import { UserError } from "@/core/errors";
 import type { DriverInput, ServiceInput, VehicleInput } from "./schemas";
 
 const date = (iso: string | null) => (iso ? utc(iso) : null);
 const archived = ({ active }: { active: boolean }) => (active ? "" : ", que está archivado");
+
+/** El kilometraje del vehículo solo sube; si quedó mal, se corrige en el vehículo. */
+export async function raiseOdometer(tx: Tx, ctx: Ctx, id: string, odometer: number) {
+  const { count } = await tx.vehicle.updateMany({
+    where: {
+      id,
+      companyId: ctx.companyId,
+      OR: [{ odometer: null }, { odometer: { lt: odometer } }],
+    },
+    data: { odometer },
+  });
+  if (count) await audit(tx, ctx, "update", "vehicle", id, { odometer });
+}
 
 export function saveVehicle(ctx: Ctx, id: string | null, input: VehicleInput) {
   const { companyId } = ctx;
@@ -90,18 +103,8 @@ export function saveService(ctx: Ctx, id: string | null, input: ServiceInput) {
       : await tx.vehicleService.create({ data: { ...data, companyId } });
     await audit(tx, ctx, id ? "update" : "create", "vehicleService", service.id, fields);
 
-    // El kilometraje del vehículo solo sube; si quedó mal, se corrige en el vehículo.
-    if (odometer !== null && odometer !== (current && current.odometer) && !input.cancelled) {
-      const { count } = await tx.vehicle.updateMany({
-        where: {
-          id: vehicleId,
-          companyId,
-          OR: [{ odometer: null }, { odometer: { lt: odometer } }],
-        },
-        data: { odometer },
-      });
-      if (count) await audit(tx, ctx, "update", "vehicle", vehicleId, { odometer });
-    }
+    if (odometer !== null && odometer !== (current && current.odometer) && !input.cancelled)
+      await raiseOdometer(tx, ctx, vehicleId, odometer);
     return service;
   });
 }

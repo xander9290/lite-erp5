@@ -194,7 +194,7 @@ export function DocumentForm({
           ],
           help:
             type === "ADJUST"
-              ? "Escribe lo que contaste. Al confirmar se registra la diferencia; lo que no anotes no cambia."
+              ? "Escribe lo que contaste, sin lo vendido por surtir. Al confirmar se registra la diferencia; lo que no anotes no cambia."
               : type === "IN" && canCost
                 ? "Sin costo, entra con el costo promedio actual."
                 : undefined,
@@ -219,7 +219,7 @@ export function DocumentForm({
 
 type MinimumsFormProps = {
   productId: string;
-  warehouses: { id: string; name: string; quantity: string; minimum: string }[];
+  warehouses: { id: string; name: string; quantity: string; minimum: string; toPick?: string }[];
   readOnly?: boolean;
 };
 
@@ -236,7 +236,7 @@ export function MinimumsForm({ productId, warehouses, readOnly }: MinimumsFormPr
         label: w.name,
         section: i ? undefined : "Mínimo por almacén",
         type: "quantity" as const,
-        help: `Hay ${w.quantity}.`,
+        help: `Hay ${w.quantity}${w.toPick ? `, más ${w.toPick} por surtir` : ""}.`,
       }))}
       onSubmit={(values) => saveMinimums({ productId, values })}
     />

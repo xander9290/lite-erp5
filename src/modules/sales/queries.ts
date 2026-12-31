@@ -8,7 +8,7 @@ import { contains, inDates, pageArgs, sortBy, type ListParams } from "@/core/lis
 import { decimalText, Decimal, formatMoney } from "@/core/money";
 import { can } from "@/core/permissions";
 import { CFDI_USES } from "@/core/sat";
-import { addressText, SHIPPING_TYPES, type Address } from "@/core/shipping";
+import { addressText, SHIPPING_TYPES, STAGES, type Address } from "@/core/shipping";
 import { GENERIC_TAX_IDS } from "@/modules/contacts";
 import { availableStock } from "@/modules/inventory";
 import { priceOptions } from "@/modules/price-lists";
@@ -19,14 +19,14 @@ import { customerBalance, deliverable, getsInvoice, LIVE } from "./service";
 /** El público va en la factura global; los extranjeros todavía no se facturan. */
 const [PUBLIC, FOREIGN] = GENERIC_TAX_IDS;
 
-const billing = {
+export const billing = {
   customer: { select: { taxId: true } },
   invoices: { where: { kind: "SALE" }, orderBy: { createdAt: "asc" } },
   globals: { where: { invoice: LIVE }, include: { invoice: true } },
 } satisfies Prisma.SaleInclude;
 
 /** En qué va la factura de una venta. */
-function invoiceState(
+export function invoiceState(
   sale: Prisma.SaleGetPayload<{ include: typeof billing }>,
   fullyReturned: boolean,
 ) {
@@ -52,7 +52,7 @@ function invoiceState(
 }
 
 /** Ventas devueltas por completo: ya no hay qué facturar. */
-async function fullyReturned(companyId: string) {
+export async function fullyReturned(companyId: string) {
   const rows = await db.$queryRaw<{ id: string }[]>`
     SELECT s."id" FROM "Sale" s
     JOIN "SaleReturn" r ON r."saleId" = s."id" AND r."cancelledAt" IS NULL
@@ -488,6 +488,7 @@ export async function getSale(ctx: Ctx, id: string) {
     shipping: s.shippingMethod?.name,
     /** Confirmada, la copia; en borrador, la dirección actual. */
     deliverTo: destination && addressText(destination),
+    stage: s.stage && STAGES[s.stage],
     cfdiUse: s.cfdiUse && `${s.cfdiUse} · ${CFDI_USES[s.cfdiUse]}`,
     invoice: invoiceState(
       s,

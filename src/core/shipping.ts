@@ -8,6 +8,21 @@ export const SHIPPING_TYPES = {
 
 export type ShippingType = keyof typeof SHIPPING_TYPES;
 
+/** En qué va la entrega de una venta confirmada. */
+export const STAGES = {
+  TO_PICK: "Por surtir",
+  PICKED: "Surtido",
+  ON_ROUTE: "En ruta",
+  DELIVERED: "Entregado",
+} as const;
+
+export const TRIP_STATUSES = {
+  DRAFT: "Borrador",
+  ON_ROUTE: "En ruta",
+  DONE: "Terminado",
+  CANCELLED: "Cancelado",
+} as const;
+
 export type Address = {
   label: string;
   street: string;

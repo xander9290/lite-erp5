@@ -165,7 +165,7 @@ async function delivery(
   return { shippingMethodId, address };
 }
 
-/** La dirección como queda en la venta confirmada. */
+/** Tipo de envío y la dirección como queda en la venta confirmada. */
 async function deliverTo(
   tx: Tx,
   {
@@ -177,12 +177,13 @@ async function deliverTo(
   const { type, name } = await tx.shippingMethod.findUniqueOrThrow({
     where: { id: shippingMethodId },
   });
-  if (!SHIPPING_TYPES[type].logistic) return undefined;
+  if (!SHIPPING_TYPES[type].logistic) return { type };
   const found =
     deliveryAddressId && (await tx.contactAddress.findUnique({ where: { id: deliveryAddressId } }));
   if (!found) throw new UserError(`Elige la dirección de entrega: ${name} la necesita.`);
   const { label, street, neighborhood, city, state, zip, country } = found;
-  return { label, street, neighborhood, city, state, zip, country } satisfies Address;
+  const address: Address = { label, street, neighborhood, city, state, zip, country };
+  return { type, address };
 }
 
 /** Con RFC propio la venta lleva su factura; las demás van en la global. */
@@ -292,7 +293,7 @@ export function confirmSale(ctx: Ctx, id: string, confirmed = false) {
         `${customer.name} no tiene lista de precios. Asígnale una para confirmar la venta.`,
       );
 
-    const destination = await deliverTo(tx, sale);
+    const { type: shippingType, address } = await deliverTo(tx, sale);
 
     const { rows, netPrices, subtotal, total } = await buildLines(
       tx,
@@ -354,24 +355,30 @@ export function confirmSale(ctx: Ctx, id: string, confirmed = false) {
     const dueDate = new Date(sale.date);
     if (onCredit) dueDate.setUTCDate(dueDate.getUTCDate() + (customer.paymentTerm?.days ?? 0));
     await writeLines(tx, companyId, id, rows, stock?.costs);
+    // En mostrador, o sin mercancía, no hay nada que surtir.
+    const stage = shippingType === "IN_STORE" || !goods.length ? "DELIVERED" : "TO_PICK";
+    const confirmedAt = new Date();
     await tx.sale.update({
       where: { id },
       data: {
         status: "CONFIRMED",
-        confirmedAt: new Date(),
+        confirmedAt,
+        stage,
+        ...(stage === "DELIVERED" && { deliveredAt: confirmedAt, deliveredById: ctx.userId }),
         customerName: customer.legalName ?? customer.name,
         customerTaxId: customer.taxId,
         subtotal,
         total,
         balance: total,
         dueDate,
-        deliverTo: destination,
+        deliverTo: address,
         stockDocumentId: stock?.id,
       },
     });
     await audit(tx, ctx, "update", "sale", id, {
       folio: sale.folio,
       status: "CONFIRMED",
+      stage,
       total: total.toFixed(2),
       ...(warnings.length && { accepted: warnings }),
     });
@@ -386,6 +393,14 @@ export function cancelSale(ctx: Ctx, id: string, confirmed = false) {
     const isDraft = sale.status === "DRAFT";
     if (!can(ctx.permissions, isDraft ? "sale.write" : "sale.confirm"))
       throw new UserError("No tienes permiso.");
+    if (sale.pickedAt)
+      throw new UserError(
+        sale.stage === "DELIVERED"
+          ? "Esta venta ya se entregó. Registra una devolución."
+          : sale.stage === "ON_ROUTE"
+            ? "Esta venta va en ruta. Registra primero en su viaje qué pasó con la entrega."
+            : "Esta venta ya está surtida. Deshaz primero el surtido.",
+      );
     const active = { where: { saleId: id, companyId, cancelledAt: null } };
     const paid = { saleId: id, companyId, payment: { cancelledAt: null } };
     if (await tx.paymentLine.count({ where: paid }))
@@ -404,7 +419,7 @@ export function cancelSale(ctx: Ctx, id: string, confirmed = false) {
     if (sale.stockDocumentId) await cancelStock(tx, ctx, sale.stockDocumentId);
     await tx.sale.update({
       where: { id },
-      data: { status: "CANCELLED", cancelledAt: new Date(), balance: 0 },
+      data: { status: "CANCELLED", cancelledAt: new Date(), balance: 0, stage: null },
     });
     await audit(tx, ctx, "update", "sale", id, { folio: sale.folio, status: "CANCELLED" });
   }, LONG);
