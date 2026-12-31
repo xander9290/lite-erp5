@@ -51,8 +51,14 @@ export function saveContact(ctx: Ctx, id: string | null, input: ContactInput, co
       if (!(await tx.priceList.findFirst({ where })))
         throw new UserError("La lista de precios no existe o está archivada.");
     }
-    if (canCredit && paymentTermId && paymentTermId !== (current && current.paymentTermId)) {
-      const where = { id: paymentTermId, companyId, active: true };
+    const { supplierTermId } = fields;
+    const terms = [
+      canCredit && paymentTermId !== (current && current.paymentTermId) && paymentTermId,
+      supplierTermId !== (current && current.supplierTermId) && supplierTermId,
+    ];
+    for (const term of terms) {
+      if (!term) continue;
+      const where = { id: term, companyId, active: true };
       if (!(await tx.paymentTerm.findFirst({ where })))
         throw new UserError("El plazo de pago no existe o está archivado.");
     }

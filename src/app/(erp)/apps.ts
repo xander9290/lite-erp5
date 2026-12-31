@@ -1,5 +1,6 @@
 import {
   Package,
+  Receipt,
   ShoppingCart,
   Truck,
   Settings,
@@ -29,6 +30,49 @@ const APPS: { name: string; icon: LucideIcon; items: (MenuItem & { permission: P
       name: "Compras",
       icon: Truck,
       items: [{ href: "/compras", label: "Compras", permission: "purchase.read" }],
+    },
+    {
+      name: "Facturación",
+      icon: Receipt,
+      items: [
+        {
+          href: "/facturas",
+          label: "Facturas de venta",
+          group: "Clientes",
+          permission: "sale.read",
+        },
+        { href: "/por-cobrar", label: "Por cobrar", group: "Clientes", permission: "sale.read" },
+        {
+          href: "/facturas/global",
+          label: "Factura global",
+          group: "Clientes",
+          permission: "sale.stamp",
+        },
+        {
+          href: "/facturas-proveedor",
+          label: "Facturas de proveedor",
+          group: "Proveedores",
+          permission: "supplierInvoice.read",
+        },
+        {
+          href: "/por-pagar",
+          label: "Por pagar",
+          group: "Proveedores",
+          permission: "supplierInvoice.read",
+        },
+        {
+          href: "/pagos",
+          label: "Pagos",
+          group: "Proveedores",
+          permission: "supplierInvoice.read",
+        },
+        {
+          href: "/sin-factura",
+          label: "Recibido sin factura",
+          group: "Proveedores",
+          permission: "supplierInvoice.read",
+        },
+      ],
     },
     {
       name: "Contactos",

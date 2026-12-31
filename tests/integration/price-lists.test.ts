@@ -65,6 +65,7 @@ const customer = (priceListId: string, name = "Cliente") =>
     priceListId,
     creditLimit: "0",
     paymentTermId: "",
+    supplierTermId: "",
     active: true,
     addresses: [],
     people: [],

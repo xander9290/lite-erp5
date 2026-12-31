@@ -4,6 +4,8 @@ model Unit {
   company        Company   @relation(fields: [companyId], references: [id])
   name           String
   symbol         String
+  /// ClaveUnidad del SAT.
+  satCode        String?
   /// Kilos sí, piezas no.
   allowsDecimals Boolean   @default(false)
   active         Boolean   @default(true)
@@ -34,6 +36,13 @@ model Category {
   @@unique([id, companyId])
 }
 
+enum SatTax {
+  ISR
+  IVA
+  IEPS
+  IVA_EXEMPT
+}
+
 enum TaxKind {
   TRANSFER
   WITHHOLDING
@@ -47,6 +56,8 @@ model Tax {
   /// Porcentaje: 16 es 16 %.
   rate      Decimal      @db.Decimal(7, 4)
   kind      TaxKind      @default(TRANSFER)
+  /// Qué impuesto es para el SAT.
+  satTax    SatTax?
   /// Los productos nuevos lo toman.
   isDefault Boolean      @default(false)
   active    Boolean      @default(true)
@@ -76,6 +87,8 @@ model Product {
   company        Company             @relation(fields: [companyId], references: [id])
   sku            String
   barcode        String?
+  /// ClaveProdServ del SAT.
+  satCode        String?
   name           String
   type           ProductType
   unitId         String

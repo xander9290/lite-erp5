@@ -9,8 +9,10 @@ const format = new Intl.NumberFormat("es-MX", {
   maximumFractionDigits: 4,
 });
 
-export const formatMoney = (value: Decimal) =>
-  `${value.lessThan(0) ? "−" : ""}$${format.format(value.abs().toFixed() as `${number}`)}`;
+export const formatMoney = (amount: Decimal | string) => {
+  const value = new Decimal(amount);
+  return `${value.lessThan(0) ? "−" : ""}$${format.format(value.abs().toFixed() as `${number}`)}`;
+};
 
 /** Para campos de formulario: al menos 2 decimales, sin ceros de más. */
 export const decimalText = (value: Decimal, min = 2) =>

@@ -7,6 +7,7 @@ import { ConfirmError, UserError } from "@/core/errors";
 import { Decimal, formatMoney } from "@/core/money";
 import { can } from "@/core/permissions";
 import { documentFolio } from "@/core/sequence";
+import type { Prisma } from "@/generated/prisma/client";
 import { cancelStock, postStock } from "@/modules/inventory";
 import { priceOptions } from "@/modules/price-lists";
 import { priceLines } from "./pricing";
@@ -72,7 +73,11 @@ async function buildLines(tx: Tx, companyId: string, lines: InputLine[]) {
       discount: new Decimal(line.discount),
       lotCode: line.lotCode || null,
       subtotal: amounts.subtotal,
-      taxes: amounts.taxes,
+      taxes: amounts.taxes.map((t, i) => ({
+        ...t,
+        taxId: p.taxes[i].taxId,
+        rate: p.taxes[i].tax.rate.toFixed(),
+      })),
       total: amounts.total,
     } as const;
   });
@@ -96,7 +101,7 @@ async function writeLines(
       companyId,
       saleId,
       unitCost: costs?.get(row.productId) ?? 0,
-      taxes: taxes.map((t) => ({ name: t.name, amount: t.amount.toFixed(2) })),
+      taxes: taxes.map((t) => ({ ...t, amount: t.amount.toFixed(2) })),
     })),
   });
 }
@@ -315,6 +320,10 @@ export function cancelSale(ctx: Ctx, id: string, confirmed = false) {
     const active = { where: { saleId: id, companyId, cancelledAt: null } };
     if (await tx.payment.count(active)) throw new UserError("Anula primero sus cobros.");
     if (await tx.saleReturn.count(active)) throw new UserError("Anula primero sus devoluciones.");
+    const invoice = await tx.saleInvoice.findFirst({
+      where: { companyId, ...LIVE, OR: [{ saleId: id }, { sales: { some: { saleId: id } } }] },
+    });
+    if (invoice) throw mustCancel(invoice.folio);
     if (!confirmed)
       throw new ConfirmError(
         isDraft
@@ -338,6 +347,12 @@ async function lockConfirmed(tx: Tx, companyId: string, id: string) {
 
 const addToBalance = (tx: Tx, id: string, amount: Decimal) =>
   tx.sale.update({ where: { id }, data: { balance: { increment: amount } } });
+
+/** Comprobantes que el SAT aún da por buenos o de los que falta respuesta. */
+const LIVE = {
+  status: { notIn: ["REJECTED", "CANCELLED"] },
+} satisfies Prisma.SaleInvoiceWhereInput;
+const mustCancel = (folio: string) => new UserError(`Cancela primero ${folio} ante el SAT.`);
 
 /** `refund` registra el reembolso de un saldo a favor. */
 export function addPayment(ctx: Ctx, saleId: string, input: PaymentInput, refund: boolean) {
@@ -382,6 +397,10 @@ export function cancelPayment(ctx: Ctx, id: string, confirmed = false) {
     // Se vuelve a leer con la venta bloqueada, por si otro lo anuló mientras tanto.
     const { folio, amount, cancelledAt } = await tx.payment.findUniqueOrThrow({ where: { id } });
     if (cancelledAt) throw new UserError("Ya está anulado.");
+    const invoice = await tx.saleInvoice.findFirst({
+      where: { companyId, paymentId: id, ...LIVE },
+    });
+    if (invoice) throw mustCancel(invoice.folio);
     if (!confirmed) throw new ConfirmError(`Se anulará ${folio} por ${formatMoney(amount.abs())}.`);
     await tx.payment.update({ where: { id }, data: { cancelledAt: new Date() } });
     await addToBalance(tx, found.saleId, amount);
@@ -478,6 +497,15 @@ export function cancelReturn(ctx: Ctx, id: string, confirmed = false) {
       where: { id },
     });
     if (cancelledAt) throw new UserError("Ya está anulada.");
+    // Su nota de crédito, o la global donde ya se descontó.
+    const invoice = await tx.saleInvoice.findFirst({
+      where: {
+        companyId,
+        ...LIVE,
+        OR: [{ returnId: id }, { sales: { some: { returnIds: { has: id } } } }],
+      },
+    });
+    if (invoice) throw mustCancel(invoice.folio);
     if (!confirmed)
       throw new ConfirmError(`Se anulará ${folio} y su mercancía volverá a salir del almacén.`);
     if (stockDocumentId) await cancelStock(tx, ctx, stockDocumentId);

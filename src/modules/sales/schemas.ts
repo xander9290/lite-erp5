@@ -7,14 +7,6 @@ export const STATUSES = {
   CANCELLED: "Cancelada",
 } as const;
 
-export const PAYMENT_METHODS = {
-  CASH: "Efectivo",
-  TRANSFER: "Transferencia",
-  CARD: "Tarjeta",
-  CHECK: "Cheque",
-  OTHER: "Otro",
-} as const;
-
 const quantity = decimal(4, "Escribe una cantidad válida, como 5 o 2.5");
 const date = z.iso.date("Escribe una fecha válida");
 const optionalDecimal = (places: number, message: string) =>

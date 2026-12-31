@@ -1,4 +1,5 @@
 "use client";
+import { cfdiUseOptions, regimeOptions } from "@/core/sat";
 import { customDefaults, customFormFields, type CustomFieldDef } from "@/ui/custom-fields";
 import { Form, type Option } from "@/ui/form";
 import { saveContact } from "../actions";
@@ -22,6 +23,9 @@ const EMPTY: ContactValues = {
   priceListId: "",
   creditLimit: "0.00",
   paymentTermId: "",
+  supplierTermId: "",
+  taxRegime: "",
+  cfdiUse: "",
   active: true,
   addresses: [],
   people: [],
@@ -107,6 +111,29 @@ export function ContactForm({
           options: paymentTerms,
           help: "Cuánto tiene para pagar las ventas a crédito.",
           disabled: !canCredit,
+        },
+        {
+          name: "taxRegime",
+          label: "Régimen fiscal",
+          section: "Datos para facturarle",
+          type: "search",
+          options: regimeOptions,
+          help: "La razón social va como en su constancia, sin S.A. de C.V.",
+        },
+        {
+          name: "cfdiUse",
+          label: "Uso de CFDI",
+          type: "search",
+          options: cfdiUseOptions,
+          help: "El código postal se toma de su dirección fiscal.",
+        },
+        {
+          name: "supplierTermId",
+          label: "Plazo de pago",
+          section: "Condiciones de compra",
+          type: "search",
+          options: paymentTerms,
+          help: "Cuánto da para pagarle sus facturas. Vacío, vencen el mismo día.",
         },
         ...customFormFields<ContactValues>(customFields, values.custom),
         {

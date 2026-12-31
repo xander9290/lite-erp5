@@ -8,7 +8,15 @@ import type { App, MenuItem } from "./apps";
 /** Menús de la aplicación abierta. */
 export function AppNav({ apps }: { apps: App[] }) {
   const pathname = usePathname();
-  const isActive = (i: MenuItem) => pathname === i.href || pathname.startsWith(`${i.href}/`);
+  // La más específica: la factura global está dentro de las facturas.
+  const current = apps
+    .flatMap((a) => a.items)
+    .filter((i) => pathname === i.href || pathname.startsWith(`${i.href}/`))
+    .reduce<MenuItem | undefined>(
+      (a, b) => (a && a.href.length > b.href.length ? a : b),
+      undefined,
+    );
+  const isActive = (i: MenuItem) => i === current;
   const app = apps.find((a) => a.items.some(isActive));
   if (!app) return null;
   const groups = [...new Set(app.items.flatMap((i) => i.group ?? []))];
@@ -38,7 +46,13 @@ export function AppNav({ apps }: { apps: App[] }) {
             </>
           }
         >
-          {links(app.items)}
+          {links(app.items.filter((i) => !i.group))}
+          {groups.map((group) => (
+            <div key={group}>
+              <p className="px-3 pt-2 text-xs font-semibold text-base-content/70">{group}</p>
+              {links(app.items.filter((i) => i.group === group))}
+            </div>
+          ))}
         </Dropdown>
       </div>
       <ul className="hidden items-center gap-1 lg:flex">

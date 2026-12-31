@@ -1,9 +1,10 @@
 import { z } from "zod";
-import { customValues, decimal, optionalText, requiredText } from "@/core/fields";
+import { customValues, decimal, optionalText, requiredText, satKey } from "@/core/fields";
 
 export const unitSchema = z.object({
   name: requiredText("Escribe un nombre", 60),
   symbol: requiredText("Escribe un símbolo", 10),
+  satCode: satKey(/^[A-Z0-9]{2,3}$/, "Son 2 o 3 letras o números, como H87"),
   allowsDecimals: z.boolean(),
   active: z.boolean(),
 });
@@ -20,16 +21,25 @@ export const categorySchema = z.object({
   active: z.boolean(),
 });
 
-export const taxSchema = z.object({
-  name: requiredText("Escribe un nombre", 60),
-  rate: decimal(4, "Escribe una tasa de 0 a 100, como 16 o 10.6667").refine(
-    (v) => Number(v) <= 100,
-    "La tasa no puede pasar de 100",
-  ),
-  kind: z.enum(["TRANSFER", "WITHHOLDING"], "Elige un tipo"),
-  isDefault: z.boolean(),
-  active: z.boolean(),
-});
+export const taxSchema = z
+  .object({
+    name: requiredText("Escribe un nombre", 60),
+    rate: decimal(4, "Escribe una tasa de 0 a 100, como 16 o 10.6667").refine(
+      (v) => Number(v) <= 100,
+      "La tasa no puede pasar de 100",
+    ),
+    kind: z.enum(["TRANSFER", "WITHHOLDING"], "Elige un tipo"),
+    satTax: z
+      .enum(["", "ISR", "IVA", "IEPS", "IVA_EXEMPT"])
+      .transform((v) => v || null)
+      .default(null),
+    isDefault: z.boolean(),
+    active: z.boolean(),
+  })
+  .refine((t) => t.satTax !== "IVA_EXEMPT" || (Number(t.rate) === 0 && t.kind === "TRANSFER"), {
+    message: "El IVA exento es un traslado con tasa 0",
+    path: ["satTax"],
+  });
 
 export const paymentTermSchema = z.object({
   name: requiredText("Escribe un nombre", 60),
@@ -66,6 +76,7 @@ export const productSchema = z
     type: z.enum(["GOOD", "SERVICE"], "Elige un tipo"),
     sku: z.string().trim().toUpperCase().max(40),
     barcode: optionalText(40),
+    satCode: satKey(/^\d{8}$/, "Son 8 dígitos, como 31162800"),
     tracking: z.enum(["NONE", "LOT", "SERIAL"], "Elige un seguimiento").default("NONE"),
     unitId: z.string().min(1, "Elige una unidad"),
     categoryId: z.string().transform((v) => v || null),

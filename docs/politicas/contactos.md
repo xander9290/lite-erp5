@@ -11,6 +11,7 @@ Aprobado el 2026-12-29. Programado, salvo lo que aplica en ventas.
 - **Baja:** se archiva, nunca se borra. Archivado no aparece en documentos nuevos, pero sí en los anteriores.
 - **Vendedor asignado:** opcional. Todos los que pueden ver contactos ven todos.
 - **Crédito:** límite y plazo de pago por cliente; sin crédito, es de contado. Se captura desde la fase 1 y se aplica desde ventas.
+- **Plazo del proveedor:** cuánto da para pagarle; de ahí sale el vencimiento de sus facturas.
 - **Plazos de pago:** catálogo de la empresa (Contado, 15 días, 30 días…). Se archivan, no se borran; usan el permiso de catálogos.
 - **Crédito superado:** la venta requiere autorización de alguien con el permiso especial.
 - **Público en general:** un contacto genérico por empresa.

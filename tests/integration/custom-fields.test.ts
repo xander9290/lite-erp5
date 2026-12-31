@@ -47,6 +47,7 @@ const contact = (ctx: Ctx, custom: Values, id: string | null = null) =>
       priceListId: "",
       creditLimit: "0",
       paymentTermId: "",
+      supplierTermId: "",
       active: true,
       custom,
       addresses: [],

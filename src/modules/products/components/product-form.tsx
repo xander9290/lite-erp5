@@ -39,6 +39,7 @@ export function ProductForm({ id, product, options, customFields, canPrice, read
     type: "GOOD",
     sku: "",
     barcode: "",
+    satCode: "",
     tracking: "NONE",
     unitId: "",
     categoryId: "",
@@ -75,6 +76,11 @@ export function ProductForm({ id, product, options, customFields, canPrice, read
           help: "Si lo dejas vacío, se asigna un folio.",
         },
         { name: "barcode", label: "Código de barras" },
+        {
+          name: "satCode",
+          label: "Clave SAT",
+          help: "8 dígitos del catálogo de productos y servicios. Necesaria para facturar.",
+        },
         {
           name: "unitId",
           label: "Unidad",

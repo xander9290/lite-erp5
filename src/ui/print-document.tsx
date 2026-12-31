@@ -13,12 +13,15 @@ type Props = {
   /** La primera celda es texto; las demás van a la derecha. */
   rows: ReactNode[][];
   totals: { name: string; amount: string }[];
-  notes: string;
+  notes?: string;
+  /** Lo que va al pie, como el timbre de una factura. */
+  children?: ReactNode;
 };
 
 /** Hoja imprimible de un documento. */
 export function PrintDocument(props: Props) {
-  const { company, title, folio, date, alert, facts, columns, rows, totals, notes } = props;
+  const { company, title, folio, date, alert, facts, columns, rows, totals, notes, children } =
+    props;
   const side = (i: number) => (i ? "text-right tabular-nums" : "");
   return (
     // Siempre claro: es una hoja de papel.
@@ -83,6 +86,7 @@ export function PrintDocument(props: Props) {
         </dl>
       )}
       {notes && <p className="mt-6 whitespace-pre-wrap">{notes}</p>}
+      {children}
     </main>
   );
 }

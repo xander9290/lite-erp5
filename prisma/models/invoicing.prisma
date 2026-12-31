@@ -1,0 +1,213 @@
+enum SupplierInvoiceStatus {
+  DRAFT
+  CONFIRMED
+  CANCELLED
+}
+
+/// Factura de un proveedor: aquí nace lo que se le debe.
+model SupplierInvoice {
+  id               String                   @id @default(uuid())
+  companyId        String
+  company          Company                  @relation(fields: [companyId], references: [id])
+  folio            String
+  status           SupplierInvoiceStatus    @default(DRAFT)
+  purchaseId       String
+  purchase         Purchase                 @relation(fields: [purchaseId, companyId], references: [id, companyId])
+  supplierId       String
+  supplier         Contact                  @relation(fields: [supplierId, companyId], references: [id, companyId])
+  /// Copia de la compra.
+  supplierName     String
+  /// Folio del proveedor. Único entre sus facturas vigentes: índice parcial en la migración.
+  reference        String
+  /// Folio fiscal. Único entre las vigentes de la empresa: índice parcial en la migración.
+  uuid             String?
+  date             DateTime                 @db.Date
+  /// Se calcula al confirmar.
+  dueDate          DateTime?                @db.Date
+  /// Lo recibido menos lo devuelto, con impuestos; queda fijo al confirmar.
+  expected         Decimal                  @db.Decimal(18, 2)
+  /// Lo que dice la factura, y lo que se debe.
+  total            Decimal                  @db.Decimal(18, 2)
+  differenceReason String                   @default("")
+  /// Total menos notas y pagos vigentes; negativo es saldo a favor. Cero si no está confirmada.
+  balance          Decimal                  @default(0) @db.Decimal(18, 2)
+  notes            String                   @default("")
+  confirmedAt      DateTime?
+  cancelledAt      DateTime?
+  createdAt        DateTime                 @default(now())
+  updatedAt        DateTime                 @updatedAt
+  receipts         SupplierInvoiceReceipt[]
+  credits          SupplierCredit[]
+  payments         SupplierPaymentLine[]
+
+  @@unique([companyId, folio])
+  @@unique([id, companyId])
+  @@index([companyId, supplierId])
+  @@index([companyId, date])
+  @@index([purchaseId])
+}
+
+/// Recepciones que cubre una factura; se conservan aunque se cancele.
+model SupplierInvoiceReceipt {
+  invoiceId String
+  companyId String
+  invoice   SupplierInvoice @relation(fields: [invoiceId, companyId], references: [id, companyId])
+  receiptId String
+  receipt   Receipt         @relation(fields: [receiptId, companyId], references: [id, companyId])
+
+  @@id([invoiceId, receiptId])
+  @@index([receiptId])
+}
+
+/// Nota de crédito del proveedor.
+model SupplierCredit {
+  id          String          @id @default(uuid())
+  companyId   String
+  invoiceId   String
+  invoice     SupplierInvoice @relation(fields: [invoiceId, companyId], references: [id, companyId])
+  folio       String
+  /// Folio del proveedor.
+  reference   String          @default("")
+  date        DateTime        @db.Date
+  reason      String
+  amount      Decimal         @db.Decimal(18, 2)
+  cancelledAt DateTime?
+  createdAt   DateTime        @default(now())
+
+  @@unique([companyId, folio])
+  @@index([invoiceId])
+}
+
+model SupplierPayment {
+  id           String                @id @default(uuid())
+  companyId    String
+  company      Company               @relation(fields: [companyId], references: [id])
+  folio        String
+  supplierId   String
+  supplier     Contact               @relation(fields: [supplierId, companyId], references: [id, companyId])
+  supplierName String
+  date         DateTime              @db.Date
+  method       PaymentMethod
+  reference    String                @default("")
+  /// Suma de sus líneas. Negativo es reembolso; cero, solo se usó saldo a favor.
+  amount       Decimal               @db.Decimal(18, 2)
+  cancelledAt  DateTime?
+  createdAt    DateTime              @default(now())
+  lines        SupplierPaymentLine[]
+
+  @@unique([companyId, folio])
+  @@unique([id, companyId])
+  @@index([companyId, date])
+  @@index([companyId, supplierId])
+}
+
+model SupplierPaymentLine {
+  paymentId String
+  companyId String
+  payment   SupplierPayment @relation(fields: [paymentId, companyId], references: [id, companyId])
+  invoiceId String
+  invoice   SupplierInvoice @relation(fields: [invoiceId, companyId], references: [id, companyId])
+  /// Negativo usa saldo a favor de la factura.
+  amount    Decimal         @db.Decimal(18, 2)
+
+  @@id([paymentId, invoiceId])
+  @@index([invoiceId])
+}
+
+enum SaleInvoiceStatus {
+  /// Enviada a SW sin respuesta: pudo timbrarse. Solo se puede repetir el mismo envío.
+  PENDING
+  /// SW o el SAT la rechazó; se puede corregir y volver a enviar.
+  REJECTED
+  STAMPED
+  /// Se pidió cancelarla y el SAT aún no confirma.
+  CANCELLING
+  CANCELLED
+}
+
+enum SaleInvoiceKind {
+  SALE
+  /// Complemento de un cobro.
+  PAYMENT
+  /// Nota de crédito de una devolución.
+  CREDIT
+  /// Ventas al público de un periodo.
+  GLOBAL
+}
+
+/// Comprobante (CFDI) de ventas.
+model SaleInvoice {
+  id            String              @id @default(uuid())
+  companyId     String
+  company       Company             @relation(fields: [companyId], references: [id])
+  folio         String
+  status        SaleInvoiceStatus   @default(PENDING)
+  kind          SaleInvoiceKind     @default(SALE)
+  /// Vacía en una global.
+  saleId        String?
+  sale          Sale?               @relation(fields: [saleId, companyId], references: [id, companyId], onDelete: Restrict)
+  /// Cobro de un complemento.
+  paymentId     String?
+  payment       Payment?            @relation(fields: [paymentId, companyId], references: [id, companyId], onDelete: Restrict)
+  /// Devolución de una nota de crédito.
+  returnId      String?
+  return        SaleReturn?         @relation(fields: [returnId, companyId], references: [id, companyId], onDelete: Restrict)
+  /// Solo en una global.
+  dateFrom      DateTime?           @db.Date
+  dateTo        DateTime?           @db.Date
+  sales         GlobalInvoiceSale[]
+  /// Comprobante con errores al que sustituye.
+  replacesId    String?
+  replaces      SaleInvoice?        @relation("replacement", fields: [replacesId, companyId], references: [id, companyId], onDelete: Restrict)
+  replacements  SaleInvoice[]       @relation("replacement")
+  customerName  String
+  customerTaxId String
+  total         Decimal             @db.Decimal(18, 2)
+  /// "test" o "production".
+  environment   String
+  /// Con el mismo, SW devuelve el primer timbre en lugar de timbrar otra vez.
+  customId      String              @unique
+  sentAt        DateTime
+  /// Lo que se envió, tal cual. De aquí salen la impresión y las consultas.
+  payload       String
+  /// Folio fiscal.
+  uuid          String?
+  stampedAt     DateTime?
+  xml           String?
+  /// Sellos, certificados y QR que devolvió SW.
+  stamp         Json                @default("{}")
+  /// Lo último que respondieron SW o el SAT.
+  message       String              @default("")
+  /// Clave del motivo del SAT.
+  cancelReason  String?
+  cancelNote    String              @default("")
+  /// Cuándo recibió el SAT la solicitud.
+  cancelSentAt  DateTime?
+  /// Acuse de la solicitud.
+  receipt       String?
+  cancelledAt   DateTime?
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
+
+  @@unique([companyId, folio])
+  @@unique([companyId, uuid])
+  @@unique([id, companyId])
+  @@index([saleId])
+  @@index([companyId, sentAt])
+}
+
+/// Venta incluida en una factura global.
+model GlobalInvoiceSale {
+  invoiceId String
+  companyId String
+  invoice   SaleInvoice @relation(fields: [invoiceId, companyId], references: [id, companyId])
+  saleId    String
+  sale      Sale        @relation(fields: [saleId, companyId], references: [id, companyId])
+  /// Lo facturado: la venta menos lo ya devuelto.
+  total     Decimal     @db.Decimal(18, 2)
+  /// Devoluciones ya descontadas; no llevan nota de crédito.
+  returnIds String[]
+
+  @@id([invoiceId, saleId])
+  @@index([saleId])
+}

@@ -1,4 +1,5 @@
 "use client";
+import { SAT_TAXES } from "@/core/sat";
 import { Form, type Option } from "@/ui/form";
 import { saveCatalog } from "../actions";
 import {
@@ -40,11 +41,16 @@ export function CatalogForm({ kind, id = "", row, parents = [], readOnly }: Prop
           defaultValues={
             row?.kind === kind
               ? row.values
-              : { name: "", symbol: "", allowsDecimals: false, active: true }
+              : { name: "", symbol: "", satCode: "", allowsDecimals: false, active: true }
           }
           fields={[
             name,
             { name: "symbol", label: "Símbolo" },
+            {
+              name: "satCode",
+              label: "Clave SAT",
+              help: "Para facturar: H87 es pieza, KGM kilogramo, E48 servicio.",
+            },
             {
               name: "allowsDecimals",
               label: "Permite decimales",
@@ -88,6 +94,7 @@ export function CatalogForm({ kind, id = "", row, parents = [], readOnly }: Prop
                   name: "",
                   rate: "",
                   kind: "TRANSFER" as const,
+                  satTax: "" as const,
                   isDefault: false,
                   active: true,
                 }
@@ -103,6 +110,13 @@ export function CatalogForm({ kind, id = "", row, parents = [], readOnly }: Prop
                 { value: "TRANSFER", label: "Traslado (se suma)" },
                 { value: "WITHHOLDING", label: "Retención (se resta)" },
               ],
+            },
+            {
+              name: "satTax",
+              label: "Para el SAT es",
+              type: "select",
+              options: Object.entries(SAT_TAXES).map(([value, label]) => ({ value, label })),
+              help: "Necesario para facturar.",
             },
             {
               name: "isDefault",

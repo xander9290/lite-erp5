@@ -12,6 +12,7 @@ import type {
   CompanyInput,
   CustomFieldInput,
   MemberInput,
+  NewCompanyInput,
   NewUserInput,
   RoleInput,
 } from "./schemas";
@@ -29,7 +30,7 @@ async function grantableRole(tx: Tx, ctx: Ctx, roleId: string) {
   return role;
 }
 
-export function createCompany(userId: string, input: CompanyInput) {
+export function createCompany(userId: string, input: NewCompanyInput) {
   return db.$transaction(async (tx) => {
     const user = await tx.user.findUniqueOrThrow({ where: { id: userId } });
     if (!user.isAdmin) throw new UserError("Solo un administrador del sistema crea empresas.");

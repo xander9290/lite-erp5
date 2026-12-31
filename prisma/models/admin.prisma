@@ -1,28 +1,36 @@
 model Company {
-  id             String          @id @default(uuid())
-  name           String
+  id               String            @id @default(uuid())
+  name             String
   /// Encabeza los folios de sus documentos: "DEMO-VTA-00001".
-  code           String          @unique
-  taxId          String?         @unique
-  createdAt      DateTime        @default(now())
-  updatedAt      DateTime        @updatedAt
-  roles          Role[]
-  memberships    Membership[]
-  sequences      Sequence[]
-  auditLogs      AuditLog[]
-  sessions       Session[]
-  contacts       Contact[]
-  units          Unit[]
-  categories     Category[]
-  taxes          Tax[]
-  products       Product[]
-  priceLists     PriceList[]
-  customFields   CustomField[]
-  warehouses     Warehouse[]
-  stockDocuments StockDocument[]
-  purchases      Purchase[]
-  sales          Sale[]
-  paymentTerms   PaymentTerm[]
+  code             String            @unique
+  taxId            String?           @unique
+  /// Como está en la constancia de situación fiscal.
+  legalName        String?
+  /// Clave del SAT.
+  taxRegime        String?
+  fiscalZip        String?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  roles            Role[]
+  memberships      Membership[]
+  sequences        Sequence[]
+  auditLogs        AuditLog[]
+  sessions         Session[]
+  contacts         Contact[]
+  units            Unit[]
+  categories       Category[]
+  taxes            Tax[]
+  products         Product[]
+  priceLists       PriceList[]
+  customFields     CustomField[]
+  warehouses       Warehouse[]
+  stockDocuments   StockDocument[]
+  purchases        Purchase[]
+  sales            Sale[]
+  supplierInvoices SupplierInvoice[]
+  supplierPayments SupplierPayment[]
+  saleInvoices     SaleInvoice[]
+  paymentTerms     PaymentTerm[]
 }
 
 model Role {

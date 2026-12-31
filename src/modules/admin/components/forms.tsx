@@ -11,6 +11,7 @@ import {
   updateRole,
 } from "../actions";
 import { PermissionMatrix } from "./permission-matrix";
+import { regimeOptions } from "@/core/sat";
 import { companySchema, memberSchema, newUserSchema, roleSchema } from "../schemas";
 
 type CompanyValues = z.input<typeof companySchema>;
@@ -33,8 +34,25 @@ export function CompanyForm({ company }: { company?: CompanyValues }) {
         {
           name: "taxId",
           label: "RFC o identificación fiscal",
-          help: "Opcional",
+          help: "Opcional, salvo para facturar.",
         },
+        ...(company
+          ? [
+              {
+                name: "legalName" as const,
+                label: "Razón social",
+                section: "Datos para facturar",
+                help: "Como en tu constancia de situación fiscal, sin S.A. de C.V.",
+              },
+              {
+                name: "taxRegime" as const,
+                label: "Régimen fiscal",
+                type: "search" as const,
+                options: regimeOptions,
+              },
+              { name: "fiscalZip" as const, label: "Código postal fiscal" },
+            ]
+          : []),
       ]}
       onSubmit={company ? updateCompany : createCompany}
       successHref={company ? undefined : "/empresa"}

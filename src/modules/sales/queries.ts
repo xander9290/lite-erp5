@@ -9,12 +9,14 @@ import { decimalText, Decimal, formatMoney } from "@/core/money";
 import { can } from "@/core/permissions";
 import { availableStock } from "@/modules/inventory";
 import { priceOptions } from "@/modules/price-lists";
-import { PAYMENT_METHODS, type SaleValues } from "./schemas";
+import { PAYMENT_METHODS } from "@/core/payment-methods";
+import { type SaleValues } from "./schemas";
 import { customerBalance } from "./service";
 
 const person = { include: { user: { select: { name: true } } } };
 
-export async function listSales({ companyId }: Ctx, params: ListParams) {
+/** `open` deja solo lo que deben o está a favor, primero lo que vence antes. */
+export async function listSales({ companyId }: Ctx, params: ListParams, open = false) {
   const { q, filters } = params;
   const pending = { status: "CONFIRMED" as const, balance: { gt: 0 } };
   const status = {
@@ -23,9 +25,11 @@ export async function listSales({ companyId }: Ctx, params: ListParams) {
     cancelada: { status: "CANCELLED" as const },
     "por-cobrar": pending,
     vencida: { ...pending, dueDate: { lt: new Date(today()) } },
+    "a-favor": { status: "CONFIRMED" as const, balance: { lt: 0 } },
   }[filters.estado];
   const where = {
     companyId,
+    ...(open && { status: "CONFIRMED" as const, balance: { not: 0 } }),
     ...status,
     date: inDates(params),
     ...(filters.cliente && { customerId: filters.cliente }),
@@ -51,13 +55,14 @@ export async function listSales({ companyId }: Ctx, params: ListParams) {
         {
           folio: (folio) => ({ folio }),
           fecha: (date) => ({ date }),
+          vence: (sort) => ({ dueDate: { sort, nulls: "last" } }),
           cliente: (customerName) => ({ customerName }),
           vendedor: (name) => ({ salesperson: { user: { name } } }),
           atendio: (name) => ({ attendedBy: { user: { name } } }),
           total: (total) => ({ total }),
           saldo: (balance) => ({ balance }),
         },
-        [{ date: "desc" }, { createdAt: "desc" }, { id: "asc" }],
+        [open ? { dueDate: "asc" } : { date: "desc" }, { createdAt: "desc" }, { id: "asc" }],
       ),
       ...pageArgs(params),
     }),
@@ -68,6 +73,7 @@ export async function listSales({ companyId }: Ctx, params: ListParams) {
       id: s.id,
       folio: s.folio,
       date: dateLabel(s.date),
+      dueDate: dateLabel(s.dueDate),
       customer: s.customerName,
       salesperson: s.salesperson.user.name,
       attendedBy: s.attendedBy.user.name,
@@ -77,6 +83,27 @@ export async function listSales({ companyId }: Ctx, params: ListParams) {
       overdue: s.balance.greaterThan(0) && dateText(s.dueDate) < today(),
     })),
     total,
+  };
+}
+
+/** Totales de lo que deben los clientes, lo vencido y lo que tienen a favor. */
+export async function receivableSummary({ companyId }: Ctx) {
+  const sum = async (where: Prisma.SaleWhereInput) =>
+    (
+      await db.sale.aggregate({
+        where: { companyId, status: "CONFIRMED", ...where },
+        _sum: { balance: true },
+      })
+    )._sum.balance ?? new Decimal(0);
+  const [owed, overdue, credit] = await Promise.all([
+    sum({ balance: { gt: 0 } }),
+    sum({ balance: { gt: 0 }, dueDate: { lt: new Date(today()) } }),
+    sum({ balance: { lt: 0 } }),
+  ]);
+  return {
+    owed: formatMoney(owed),
+    overdue: overdue.isZero() ? "" : formatMoney(overdue),
+    credit: credit.isZero() ? "" : formatMoney(credit.negated()),
   };
 }
 

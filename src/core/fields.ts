@@ -15,6 +15,16 @@ export const optionalEmail = z
   .union([z.literal(""), z.email("Correo no válido")], "Correo no válido")
   .transform((v) => v.toLowerCase() || null);
 
+/** Clave de un catálogo del SAT; vacía se guarda como null. */
+export const satKey = (pattern: RegExp, message: string) =>
+  z
+    .string()
+    .trim()
+    .toUpperCase()
+    .refine((v) => !v || pattern.test(v), message)
+    .transform((v) => v || null)
+    .default(null);
+
 /** Valores de campos personalizados; se validan en `resolveCustom`. */
 export const customValues = z.record(z.string(), z.union([z.string(), z.boolean()])).default({});
 

@@ -6,6 +6,7 @@ import { today } from "@/core/dates";
 import { can } from "@/core/permissions";
 import { memberOptions, myMembershipId, HistoryButton } from "@/modules/admin";
 import { countDocuments, warehouseOptions } from "@/modules/inventory";
+import { billableReceipts, countInvoices } from "@/modules/invoicing";
 import {
   AnnulReceiptButton,
   getPurchase,
@@ -45,6 +46,9 @@ export default async function PurchasePage({ params }: PageProps<"/compras/[id]"
       />
     );
   const moves = can(ctx.permissions, "stock.read") ? await countDocuments(ctx, purchase.folio) : 0;
+  const invoices = can(ctx.permissions, "supplierInvoice.read")
+    ? await countInvoices(ctx, { purchaseId: id })
+    : 0;
   const status = (
     <>
       {steps}
@@ -58,6 +62,11 @@ export default async function PurchasePage({ params }: PageProps<"/compras/[id]"
             href: `/movimientos?q=${purchase.folio}`,
             label: "Movimientos",
             count: moves,
+          },
+          invoices > 0 && {
+            href: `/facturas-proveedor?compra=${id}`,
+            label: "Facturas",
+            count: invoices,
           },
         ]}
       />
@@ -90,6 +99,10 @@ export default async function PurchasePage({ params }: PageProps<"/compras/[id]"
 
   const isConfirmed = purchase.status === "CONFIRMED";
   const canReceive = isConfirmed && can(ctx.permissions, "purchase.receive");
+  const canInvoice =
+    isConfirmed &&
+    can(ctx.permissions, "supplierInvoice.write") &&
+    (await billableReceipts(ctx, id)).length > 0;
   const canOpenStock = can(ctx.permissions, "stock.read");
   const { showCosts } = purchase;
   const facts: ComponentProps<typeof Facts>["items"] = [
@@ -169,6 +182,14 @@ export default async function PurchasePage({ params }: PageProps<"/compras/[id]"
         {canReceive && purchase.pending && (
           <Link href={`/compras/${id}/recepcion`} className="btn btn-primary btn-sm">
             Recibir
+          </Link>
+        )}
+        {canInvoice && (
+          <Link
+            href={`/facturas-proveedor/nuevo?compra=${id}`}
+            className={`btn btn-sm ${purchase.pending ? "btn-secondary" : "btn-primary"}`}
+          >
+            Registrar factura
           </Link>
         )}
         {canReceive && purchase.returnable.length > 0 && (

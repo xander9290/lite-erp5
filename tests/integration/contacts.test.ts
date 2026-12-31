@@ -20,6 +20,7 @@ const values: ContactValues = {
   priceListId: "",
   creditLimit: "0",
   paymentTermId: "",
+  supplierTermId: "",
   active: true,
   addresses: [],
   people: [],
@@ -172,7 +173,7 @@ test("el plazo de pago debe ser de la empresa y estar activo", async () => {
   });
   await saveContact(a, contact.id, input({ paymentTermId: id }));
   const labels = async (current?: string) =>
-    (await paymentTermOptions(a, current)).map((t) => t.label);
+    (await paymentTermOptions(a, current ? [current] : [])).map((t) => t.label);
   expect(await labels()).toEqual(["Contado", "15 días", "30 días"]);
   expect(await labels(id)).toContain("45 días");
 });

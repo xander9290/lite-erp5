@@ -10,6 +10,7 @@ import {
   isContactList,
   paymentTermOptions,
 } from "@/modules/contacts";
+import { countInvoices } from "@/modules/invoicing";
 import { priceListOptions } from "@/modules/price-lists";
 import { countPurchases } from "@/modules/purchases";
 import { countSales } from "@/modules/sales";
@@ -40,6 +41,12 @@ export default async function ContactPage({ params }: PageProps<"/contactos/[tip
             label: "Compras",
             count: await countPurchases(ctx, { supplierId: id }),
           },
+        contact.isSupplier &&
+          can(ctx.permissions, "supplierInvoice.read") && {
+            href: `/facturas-proveedor?proveedor=${id}`,
+            label: "Facturas",
+            count: await countInvoices(ctx, { supplierId: id }),
+          },
       ]}
     />
   );
@@ -56,7 +63,10 @@ export default async function ContactPage({ params }: PageProps<"/contactos/[tip
         contact={contact}
         salespeople={await memberOptions(ctx, contact.salespersonId)}
         priceLists={await priceListOptions(ctx, contact.priceListId)}
-        paymentTerms={await paymentTermOptions(ctx, contact.paymentTermId)}
+        paymentTerms={await paymentTermOptions(ctx, [
+          contact.paymentTermId,
+          contact.supplierTermId,
+        ])}
         customFields={await getCustomFields(ctx, "CONTACT")}
         canCredit={can(ctx.permissions, "contact.credit")}
         readOnly={!can(ctx.permissions, "contact.write")}

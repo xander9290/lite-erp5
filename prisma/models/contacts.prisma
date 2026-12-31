@@ -1,35 +1,43 @@
 model Contact {
-  id            String           @id @default(uuid())
-  companyId     String
-  company       Company          @relation(fields: [companyId], references: [id])
-  name          String
-  legalName     String?
+  id               String            @id @default(uuid())
+  companyId        String
+  company          Company           @relation(fields: [companyId], references: [id])
+  name             String
+  legalName        String?
   /// Único por empresa salvo los RFC genéricos: índice parcial en la migración.
-  taxId         String?
-  email         String?
-  phone         String?
-  isCustomer    Boolean          @default(false)
-  isSupplier    Boolean          @default(false)
-  salespersonId String?
-  salesperson   Membership?      @relation(fields: [salespersonId, companyId], references: [id, companyId], onDelete: Restrict)
+  taxId            String?
+  email            String?
+  phone            String?
+  isCustomer       Boolean           @default(false)
+  isSupplier       Boolean           @default(false)
+  salespersonId    String?
+  salesperson      Membership?       @relation(fields: [salespersonId, companyId], references: [id, companyId], onDelete: Restrict)
   /// Sin lista no se le pueden confirmar ventas.
-  priceListId   String?
-  priceList     PriceList?       @relation(fields: [priceListId, companyId], references: [id, companyId], onDelete: Restrict)
-  creditLimit   Decimal          @default(0) @db.Decimal(18, 2)
+  priceListId      String?
+  priceList        PriceList?        @relation(fields: [priceListId, companyId], references: [id, companyId], onDelete: Restrict)
+  creditLimit      Decimal           @default(0) @db.Decimal(18, 2)
   /// Días para pagar las ventas a crédito.
-  paymentTermId String?
-  paymentTerm   PaymentTerm?     @relation(fields: [paymentTermId, companyId], references: [id, companyId], onDelete: Restrict)
+  paymentTermId    String?
+  paymentTerm      PaymentTerm?      @relation("customerTerm", fields: [paymentTermId, companyId], references: [id, companyId], onDelete: Restrict)
+  /// Claves del SAT para facturarle.
+  taxRegime        String?
+  cfdiUse          String?
+  /// Días que da para pagarle.
+  supplierTermId   String?
+  supplierTerm     PaymentTerm?      @relation("supplierTerm", fields: [supplierTermId, companyId], references: [id, companyId], onDelete: Restrict)
   /// Campos personalizados: { id del campo: valor }.
-  custom        Json             @default("{}")
+  custom           Json              @default("{}")
   /// "Público en general": uno por empresa, no se archiva.
-  isGeneric     Boolean          @default(false)
-  active        Boolean          @default(true)
-  createdAt     DateTime         @default(now())
-  updatedAt     DateTime         @updatedAt
-  addresses     ContactAddress[]
-  people        ContactPerson[]
-  sales         Sale[]
-  purchases     Purchase[]
+  isGeneric        Boolean           @default(false)
+  active           Boolean           @default(true)
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  addresses        ContactAddress[]
+  people           ContactPerson[]
+  sales            Sale[]
+  purchases        Purchase[]
+  supplierInvoices SupplierInvoice[]
+  supplierPayments SupplierPayment[]
 
   @@unique([id, companyId])
   @@index([companyId, name])
@@ -83,7 +91,8 @@ model PaymentTerm {
   active    Boolean   @default(true)
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
-  contacts  Contact[]
+  customers Contact[] @relation("customerTerm")
+  suppliers Contact[] @relation("supplierTerm")
 
   @@unique([companyId, name])
   @@unique([id, companyId])

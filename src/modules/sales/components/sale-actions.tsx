@@ -11,7 +11,8 @@ import {
   cancelSale,
   confirmSale,
 } from "../actions";
-import { PAYMENT_METHODS, paymentSchema, returnSchema } from "../schemas";
+import { paymentMethodOptions } from "@/core/payment-methods";
+import { paymentSchema, returnSchema } from "../schemas";
 
 type SaleActionsProps = {
   id: string;
@@ -105,10 +106,7 @@ export function PaymentForm({ saleId, balance, refund, today }: PaymentFormProps
           name: "method",
           label: "Forma de pago",
           type: "select",
-          options: Object.entries(PAYMENT_METHODS).map(([value, label]) => ({
-            value,
-            label,
-          })),
+          options: paymentMethodOptions,
         },
         { name: "reference", label: "Referencia", help: "Opcional" },
       ]}

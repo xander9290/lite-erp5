@@ -27,6 +27,7 @@ Aprobado y programado el 2026-12-29.
 - Superar el límite requiere autorización: cuenta lo que debe más la venta nueva.
 - Cobros parciales o totales, con fecha, forma de pago y referencia. Se anulan, no se borran.
 - Si una devolución deja saldo a favor, se registra el reembolso.
+- **Por cobrar:** en Facturación, las ventas con saldo por vencimiento, facturadas o no. También muestra lo que está a favor del cliente.
 
 ## Autorizaciones
 - Quien tiene el permiso confirma tras un aviso y queda en la auditoría. Quien no lo tiene deja el borrador.

@@ -109,7 +109,11 @@ export function savePurchase(ctx: Ctx, id: string | null, input: PurchaseInput) 
     const purchase = id
       ? await tx.purchase.update({ where: { id, companyId }, data })
       : await tx.purchase.create({
-          data: { ...data, companyId, folio: await documentFolio(tx, companyId, "purchase", "COM-") },
+          data: {
+            ...data,
+            companyId,
+            folio: await documentFolio(tx, companyId, "purchase", "COM-"),
+          },
         });
     await tx.purchaseLine.deleteMany({ where: { purchaseId: purchase.id, companyId } });
     await tx.purchaseLine.createMany({
@@ -155,7 +159,9 @@ export function confirmPurchase(ctx: Ctx, id: string, confirmed = false) {
       if (!p.active || !p.isPurchased)
         throw new UserError(`${p.name} está archivado o ya no se compra.`);
       if (p.unit.symbol !== line.symbol || (p.type === "GOOD") !== line.movesStock)
-        throw new UserError(`${p.name} cambió de tipo o unidad. Quita su línea y agrégala de nuevo.`);
+        throw new UserError(
+          `${p.name} cambió de tipo o unidad. Quita su línea y agrégala de nuevo.`,
+        );
     }
     const free = purchase.lines.filter((l) => l.subtotal.isZero());
     if (free.length && !confirmed)
@@ -233,7 +239,8 @@ export function receivePurchase(ctx: Ctx, purchaseId: string, input: ReceiptInpu
   const { warehouseId, receivedById, reference } = input;
   return db.$transaction(async (tx) => {
     const purchase = await lockConfirmed(tx, companyId, purchaseId);
-    if (purchase.closedAt) throw new UserError("La compra está cerrada. Reábrela para recibir más.");
+    if (purchase.closedAt)
+      throw new UserError("La compra está cerrada. Reábrela para recibir más.");
     await assertWarehouse(tx, companyId, warehouseId);
     await assertMember(tx, companyId, receivedById, true);
     const products = await tx.product.findMany({
@@ -251,7 +258,9 @@ export function receivePurchase(ctx: Ctx, purchaseId: string, input: ReceiptInpu
         throw new UserError(`${line.name}: ${product.unit.name} solo permite cantidades enteras.`);
       const left = leftOf(line, received);
       if (quantity.greaterThan(left))
-        throw new UserError(`${line.name}: solo quedan ${left.toFixed()} ${line.symbol} por recibir.`);
+        throw new UserError(
+          `${line.name}: solo quedan ${left.toFixed()} ${line.symbol} por recibir.`,
+        );
       received.set(line.id, (received.get(line.id) ?? zero).plus(quantity));
 
       const net =
@@ -338,6 +347,12 @@ export function cancelReceipt(ctx: Ctx, id: string, confirmed = false) {
       where: { companyId, receiptLine: { receiptId: id }, return: { cancelledAt: null } },
     });
     if (returned) throw new UserError("Anula primero sus devoluciones.");
+    const billed = await tx.supplierInvoiceReceipt.findFirst({
+      where: { companyId, receiptId: id, invoice: { status: { not: "CANCELLED" } } },
+      include: { invoice: true },
+    });
+    if (billed)
+      throw new UserError(`Está en la factura ${billed.invoice.folio}. Cancélala primero.`);
     if (!confirmed)
       throw new ConfirmError(`Se anulará ${folio} y su mercancía saldrá del almacén.`);
     if (stockDocumentId) await cancelStock(tx, ctx, stockDocumentId);
@@ -422,10 +437,21 @@ export function cancelReturn(ctx: Ctx, id: string, confirmed = false) {
     const found = await tx.purchaseReturn.findFirst({ where: { id, companyId } });
     if (!found) throw new UserError("La devolución no existe.");
     await lockConfirmed(tx, companyId, found.purchaseId);
-    const { folio, cancelledAt, stockDocumentId } = await tx.purchaseReturn.findUniqueOrThrow({
-      where: { id },
-    });
+    const { folio, cancelledAt, createdAt, stockDocumentId } =
+      await tx.purchaseReturn.findUniqueOrThrow({ where: { id } });
     if (cancelledAt) throw new UserError("Ya está anulada.");
+    const billed = await tx.supplierInvoice.findFirst({
+      where: {
+        companyId,
+        status: "CONFIRMED",
+        confirmedAt: { gt: createdAt },
+        receipts: {
+          some: { receipt: { lines: { some: { returns: { some: { returnId: id } } } } } },
+        },
+      },
+    });
+    if (billed)
+      throw new UserError(`La factura ${billed.folio} ya la descuenta. Cancélala primero.`);
     if (!confirmed)
       throw new ConfirmError(`Se anulará ${folio} y su mercancía regresará al almacén.`);
     if (stockDocumentId) await cancelStock(tx, ctx, stockDocumentId);

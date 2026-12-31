@@ -47,7 +47,8 @@ export function Rows<T>({ rows, columns, dimmed, action }: RowsProps<T>) {
   const shown = columns.filter((c) => !!c);
   const side = (c: Column<T>) => (c.numeric ? "text-right" : "");
   return (
-    <div className="overflow-x-auto">
+    // Sin `shrink-0` la hoja la aplasta cuando no cabe todo.
+    <div className="shrink-0 overflow-x-auto">
       <table className="table table-sm">
         <thead>
           <tr>

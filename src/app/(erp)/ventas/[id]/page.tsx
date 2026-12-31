@@ -6,6 +6,7 @@ import { today } from "@/core/dates";
 import { can } from "@/core/permissions";
 import { memberOptions, myMembershipId, HistoryButton } from "@/modules/admin";
 import { countDocuments, usesLots, warehouseOptions } from "@/modules/inventory";
+import { saleInvoices } from "@/modules/invoicing";
 import {
   AnnulButton,
   getSale,
@@ -37,6 +38,7 @@ export default async function SalePage({ params }: PageProps<"/ventas/[id]">) {
       />
     );
   const moves = can(ctx.permissions, "stock.read") ? await countDocuments(ctx, sale.folio) : 0;
+  const invoices = await saleInvoices(ctx, id);
   const status = (
     <>
       {steps}
@@ -51,6 +53,7 @@ export default async function SalePage({ params }: PageProps<"/ventas/[id]">) {
             label: "Movimientos",
             count: moves,
           },
+          ...invoices.links,
         ]}
       />
     </>
@@ -83,6 +86,22 @@ export default async function SalePage({ params }: PageProps<"/ventas/[id]">) {
   }
 
   const isConfirmed = sale.status === "CONFIRMED";
+  const canStamp = can(ctx.permissions, "sale.stamp");
+  /** Enlace al comprobante de un cobro o devolución, o el botón para timbrarlo. */
+  const stamped = ({ invoice, stampHref }: ReturnType<typeof invoices.payment>, needed: boolean) =>
+    invoice ? (
+      <Link href={invoice.href} className="link">
+        {invoice.label}
+      </Link>
+    ) : (
+      needed &&
+      canStamp &&
+      stampHref && (
+        <Link href={stampHref} className="btn btn-secondary btn-xs">
+          Timbrar
+        </Link>
+      )
+    );
   const canCollect = isConfirmed && can(ctx.permissions, "sale.collect");
   const facts: ComponentProps<typeof Facts>["items"] = [
     ["Cliente", sale.customer],
@@ -95,6 +114,7 @@ export default async function SalePage({ params }: PageProps<"/ventas/[id]">) {
     ["Costo", sale.margin?.cost],
     ["Margen", sale.margin && `${sale.margin.amount} (${sale.margin.percent})`],
   ];
+  const hasDocs = (d: ReturnType<typeof invoices.payment>) => !!(d.invoice || d.stampHref);
   const hasLots = sale.lines.some((l) => l.lotCode);
   const hasReturns = sale.lines.some((l) => l.returned);
   const totals = [
@@ -126,6 +146,11 @@ export default async function SalePage({ params }: PageProps<"/ventas/[id]">) {
                   { label: "Forma de pago", render: (p) => p.method },
                   { label: "Referencia", render: (p) => p.reference },
                   { label: "Importe", render: (p) => p.amount, numeric: true },
+                  sale.payments.some((p) => hasDocs(invoices.payment(p.id))) && {
+                    label: "Complemento",
+                    render: (p) =>
+                      stamped(invoices.payment(p.id), !p.cancelled && p.type === "Cobro"),
+                  },
                 ]}
                 action={(p) =>
                   p.cancelled ? "Anulado" : canCollect && <AnnulButton id={p.id} kind="payment" />
@@ -143,6 +168,10 @@ export default async function SalePage({ params }: PageProps<"/ventas/[id]">) {
                   { label: "Fecha", render: (r) => r.date },
                   { label: "Motivo", render: (r) => r.reason },
                   { label: "Importe", render: (r) => r.total, numeric: true },
+                  sale.returns.some((r) => hasDocs(invoices.return(r.id))) && {
+                    label: "Nota de crédito",
+                    render: (r) => stamped(invoices.return(r.id), !r.cancelled),
+                  },
                 ]}
                 action={(r) =>
                   r.cancelled
@@ -163,6 +192,11 @@ export default async function SalePage({ params }: PageProps<"/ventas/[id]">) {
         {canCollect && sale.balanceSign !== 0 && (
           <Link href={`/ventas/${id}/cobro`} className="btn btn-primary btn-sm">
             {sale.balanceSign < 0 ? "Reembolsar" : "Cobrar"}
+          </Link>
+        )}
+        {canStamp && invoices.canInvoice && (
+          <Link href={`/ventas/${id}/factura`} className="btn btn-secondary btn-sm">
+            Facturar
           </Link>
         )}
         {isConfirmed && canConfirm && sale.lines.some((l) => l.left !== "0") && (

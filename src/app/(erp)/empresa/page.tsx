@@ -13,7 +13,14 @@ export default async function CompanyPage() {
     >
       <CompanyForm
         key={company.id}
-        company={{ name: company.name, code: company.code, taxId: company.taxId ?? "" }}
+        company={{
+          name: company.name,
+          code: company.code,
+          taxId: company.taxId ?? "",
+          legalName: company.legalName ?? "",
+          taxRegime: company.taxRegime ?? "",
+          fiscalZip: company.fiscalZip ?? "",
+        }}
       />
     </Sheet>
   );

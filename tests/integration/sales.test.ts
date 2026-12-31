@@ -392,6 +392,28 @@ test("lista: por cobrar, vencidas y búsqueda por quien atendió", async () => {
   expect(await rows("borrador")).toHaveLength(1);
 });
 
+test("por cobrar: solo lo pendiente, primero lo que vence antes, con sus totales", async () => {
+  const later = await sell([{}], { date: "2100-01-01" });
+  const overdue = await sell([{}], { date: "2020-01-01" });
+  const credit = await sell([{}]);
+  const settled = await sell([{}]);
+  await db.sale.update({ where: { id: credit }, data: { balance: -50 } });
+  await db.sale.update({ where: { id: settled }, data: { balance: 0 } });
+  await draft([{}]);
+  const list = async (estado = "") =>
+    (await queries.listSales(a, { q: "", page: 1, filters: { estado } }, true)).rows.map(
+      (s) => s.id,
+    );
+  expect(await list()).toEqual([overdue, credit, later]);
+  expect(await list("vencida")).toEqual([overdue]);
+  expect(await list("a-favor")).toEqual([credit]);
+  expect(await queries.receivableSummary(a)).toEqual({
+    owed: "$208.80",
+    overdue: "$104.40",
+    credit: "$50.00",
+  });
+});
+
 test("lista: orden por total y rango de fechas", async () => {
   await draft([{ quantity: "1" }], { date: "2026-01-31" });
   await draft([{ quantity: "3" }], { date: "2026-02-01" });

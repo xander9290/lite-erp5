@@ -90,6 +90,7 @@ export async function getProduct({ companyId }: Ctx, id: string): Promise<Produc
       type: p.type,
       sku: p.sku,
       barcode: p.barcode ?? "",
+      satCode: p.satCode ?? "",
       tracking: p.tracking,
       unitId: p.unitId,
       categoryId: p.categoryId ?? "",
@@ -212,9 +213,9 @@ export async function getCatalog(
     case "unidades": {
       const u = await db.unit.findFirst({
         where,
-        select: { name: true, symbol: true, allowsDecimals: true, active: true },
+        select: { name: true, symbol: true, satCode: true, allowsDecimals: true, active: true },
       });
-      return u && { kind, values: u };
+      return u && { kind, values: { ...u, satCode: u.satCode ?? "" } };
     }
     case "categorias": {
       const c = await db.category.findFirst({ where });
@@ -223,9 +224,16 @@ export async function getCatalog(
     case "impuestos": {
       const t = await db.tax.findFirst({
         where,
-        select: { name: true, rate: true, kind: true, isDefault: true, active: true },
+        select: {
+          name: true,
+          rate: true,
+          kind: true,
+          satTax: true,
+          isDefault: true,
+          active: true,
+        },
       });
-      return t && { kind, values: { ...t, rate: t.rate.toFixed() } };
+      return t && { kind, values: { ...t, satTax: t.satTax ?? "", rate: t.rate.toFixed() } };
     }
     case "plazos": {
       const t = await db.paymentTerm.findFirst({ where });

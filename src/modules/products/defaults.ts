@@ -1,13 +1,13 @@
 import type { Tx } from "@/core/db";
 
 const units = [
-  { name: "Pieza", symbol: "pza" },
-  { name: "Kilogramo", symbol: "kg", allowsDecimals: true },
-  { name: "Servicio", symbol: "serv" },
+  { name: "Pieza", symbol: "pza", satCode: "H87" },
+  { name: "Kilogramo", symbol: "kg", satCode: "KGM", allowsDecimals: true },
+  { name: "Servicio", symbol: "serv", satCode: "E48" },
 ];
 const taxes = [
-  { name: "IVA 16 %", rate: 16, isDefault: true },
-  { name: "IVA 0 %", rate: 0 },
+  { name: "IVA 16 %", rate: 16, satTax: "IVA" as const, isDefault: true },
+  { name: "IVA 0 %", rate: 0, satTax: "IVA" as const },
 ];
 
 /** Unidades e impuestos con los que nace cada empresa. */

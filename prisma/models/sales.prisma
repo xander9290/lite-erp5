@@ -11,41 +11,43 @@ enum PriceSource {
 }
 
 model Sale {
-  id              String         @id @default(uuid())
+  id              String              @id @default(uuid())
   companyId       String
-  company         Company        @relation(fields: [companyId], references: [id])
+  company         Company             @relation(fields: [companyId], references: [id])
   folio           String
-  status          SaleStatus     @default(DRAFT)
+  status          SaleStatus          @default(DRAFT)
   customerId      String
-  customer        Contact        @relation(fields: [customerId, companyId], references: [id, companyId])
+  customer        Contact             @relation(fields: [customerId, companyId], references: [id, companyId])
   /// Copias del cliente; quedan fijas al confirmar.
   customerName    String
   customerTaxId   String?
   /// El asignado al cliente.
   salespersonId   String
-  salesperson     Membership     @relation("salesperson", fields: [salespersonId, companyId], references: [id, companyId])
+  salesperson     Membership          @relation("salesperson", fields: [salespersonId, companyId], references: [id, companyId])
   /// Quien atendió esta venta; puede ser otro.
   attendedById    String
-  attendedBy      Membership     @relation("attendedBy", fields: [attendedById, companyId], references: [id, companyId])
+  attendedBy      Membership          @relation("attendedBy", fields: [attendedById, companyId], references: [id, companyId])
   warehouseId     String
-  warehouse       Warehouse      @relation(fields: [warehouseId, companyId], references: [id, companyId])
-  date            DateTime       @db.Date
-  dueDate         DateTime?      @db.Date
-  notes           String         @default("")
-  subtotal        Decimal        @db.Decimal(18, 2)
-  total           Decimal        @db.Decimal(18, 2)
+  warehouse       Warehouse           @relation(fields: [warehouseId, companyId], references: [id, companyId])
+  date            DateTime            @db.Date
+  dueDate         DateTime?           @db.Date
+  notes           String              @default("")
+  subtotal        Decimal             @db.Decimal(18, 2)
+  total           Decimal             @db.Decimal(18, 2)
   /// Total menos devoluciones y cobros vigentes; negativo es saldo a favor. Cero si no está confirmada.
-  balance         Decimal        @default(0) @db.Decimal(18, 2)
+  balance         Decimal             @default(0) @db.Decimal(18, 2)
   /// Salida de inventario que generó.
   stockDocumentId String?
-  stockDocument   StockDocument? @relation(fields: [stockDocumentId, companyId], references: [id, companyId], onDelete: Restrict)
+  stockDocument   StockDocument?      @relation(fields: [stockDocumentId, companyId], references: [id, companyId], onDelete: Restrict)
   confirmedAt     DateTime?
   cancelledAt     DateTime?
-  createdAt       DateTime       @default(now())
-  updatedAt       DateTime       @updatedAt
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
   lines           SaleLine[]
   payments        Payment[]
   returns         SaleReturn[]
+  invoices        SaleInvoice[]
+  globals         GlobalInvoiceSale[]
 
   @@unique([companyId, folio])
   @@unique([id, companyId])
@@ -79,7 +81,7 @@ model SaleLine {
   /// Costo promedio al confirmar.
   unitCost    Decimal          @default(0) @db.Decimal(18, 6)
   subtotal    Decimal          @db.Decimal(18, 2)
-  /// Copia: [{ name, amount }]; las retenciones son negativas.
+  /// Copia: [{ name, amount, taxId, rate }]; las retenciones son negativas.
   taxes       Json
   total       Decimal          @db.Decimal(18, 2)
   returns     SaleReturnLine[]
@@ -109,8 +111,10 @@ model Payment {
   amount      Decimal       @db.Decimal(18, 2)
   cancelledAt DateTime?
   createdAt   DateTime      @default(now())
+  invoices    SaleInvoice[]
 
   @@unique([companyId, folio])
+  @@unique([id, companyId])
   @@index([saleId])
 }
 
@@ -128,6 +132,7 @@ model SaleReturn {
   cancelledAt     DateTime?
   createdAt       DateTime         @default(now())
   lines           SaleReturnLine[]
+  invoices        SaleInvoice[]
 
   @@unique([companyId, folio])
   @@unique([id, companyId])

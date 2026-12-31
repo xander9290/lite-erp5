@@ -7,6 +7,11 @@ export const MODULES = [
   { key: "priceList", label: "Listas de precios", actions: ["read"] },
   { key: "sale", label: "Ventas", actions: ["read", "write", "confirm"] },
   { key: "purchase", label: "Compras", actions: ["read", "write", "confirm"] },
+  {
+    key: "supplierInvoice",
+    label: "Facturas de proveedor",
+    actions: ["read", "write", "confirm"],
+  },
   { key: "stock", label: "Inventario", actions: ["read", "write", "confirm"] },
   { key: "warehouse", label: "Almacenes", actions: ["read", "write"] },
   { key: "catalog", label: "Unidades, categorías, impuestos y plazos", actions: ["read", "write"] },
@@ -32,10 +37,19 @@ export const SPECIAL = {
     label: "Recibir y devolver mercancía de compras",
     needs: ["purchase.read"],
   },
+  "supplierInvoice.pay": {
+    label: "Pagar a proveedores y anular pagos",
+    needs: ["supplierInvoice.read"],
+  },
   "sale.price": { label: "Escribir precios libres y descuentos en ventas", needs: ["sale.write"] },
   "sale.belowCost": { label: "Autorizar ventas por debajo del costo", needs: ["sale.confirm"] },
   "sale.credit": { label: "Autorizar ventas sobre el límite de crédito", needs: ["sale.confirm"] },
   "sale.collect": { label: "Registrar y anular cobros", needs: ["sale.read"] },
+  "sale.stamp": { label: "Timbrar facturas de venta", needs: ["sale.read"] },
+  "sale.cancelInvoice": {
+    label: "Cancelar facturas de venta ante el SAT",
+    needs: ["sale.read"],
+  },
   "sale.margin": { label: "Ver costos y márgenes en ventas", needs: ["sale.read"] },
 } as const;
 

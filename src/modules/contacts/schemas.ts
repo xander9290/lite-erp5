@@ -1,6 +1,15 @@
 import { z } from "zod";
-import { customValues, decimal, optionalEmail, optionalText, requiredText } from "@/core/fields";
+import { CFDI_USES, TAX_REGIMES } from "@/core/sat";
+import {
+  customValues,
+  decimal,
+  optionalEmail,
+  optionalText,
+  requiredText,
+  satKey,
+} from "@/core/fields";
 
+const oneOf = (keys: object) => new RegExp(`^(${Object.keys(keys).join("|")})$`);
 const lineId = z.string().optional();
 
 export const ADDRESS_KINDS = {
@@ -68,6 +77,9 @@ export const contactSchema = z
     priceListId: z.string().transform((v) => v || null),
     creditLimit: decimal(2, "Escribe un importe válido, como 1500.50"),
     paymentTermId: z.string().transform((v) => v || null),
+    taxRegime: satKey(oneOf(TAX_REGIMES), "Elige un régimen de la lista"),
+    cfdiUse: satKey(oneOf(CFDI_USES), "Elige un uso de la lista"),
+    supplierTermId: z.string().transform((v) => v || null),
     active: z.boolean(),
     custom: customValues,
     addresses: z

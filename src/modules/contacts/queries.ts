@@ -62,10 +62,10 @@ export const searchContacts = async (
   ).map((c) => ({ value: c.id, label: c.taxId ? `${c.name} · ${c.taxId}` : c.name }));
 
 /** Plazos activos para elegir, más `current` aunque esté archivado. */
-export const paymentTermOptions = async ({ companyId }: Ctx, current?: string) =>
+export const paymentTermOptions = async ({ companyId }: Ctx, current: string[] = []) =>
   (
     await db.paymentTerm.findMany({
-      where: { companyId, OR: [{ active: true }, { id: current ?? "" }] },
+      where: { companyId, OR: [{ active: true }, { id: { in: current } }] },
       orderBy: [{ days: "asc" }, { name: "asc" }],
     })
   ).map((t) => ({ value: t.id, label: t.name }));
@@ -92,6 +92,9 @@ export async function getContact({ companyId }: Ctx, id: string): Promise<Contac
     priceListId: contact.priceListId ?? "",
     creditLimit: contact.creditLimit.toFixed(2),
     paymentTermId: contact.paymentTermId ?? "",
+    taxRegime: contact.taxRegime ?? "",
+    cfdiUse: contact.cfdiUse ?? "",
+    supplierTermId: contact.supplierTermId ?? "",
     active: contact.active,
     custom: contact.custom as CustomValues,
     addresses: contact.addresses.map((a) => ({

@@ -34,9 +34,9 @@ Aprobado el 2026-12-29.
 - Ver, editar y confirmar. Aparte, recibir mercancía y devolverla.
 - Ven costos quienes editan o confirman compras, o tienen el permiso de costos. Quien solo recibe ve cantidades.
 
-## Para Facturación (decidido el 2026-12-29)
-- La deuda con el proveedor nace al registrar su factura, no al pedir ni al recibir.
-- Ahí van también los pagos, vencimientos y días de crédito del proveedor, y el saldo a favor por devoluciones.
+## Facturas y pagos
+- Las facturas del proveedor, sus vencimientos y pagos están en [Facturación](facturacion.md).
+- Una recepción ya facturada no se anula sin cancelar antes su factura; una devolución que la factura ya descuenta, tampoco.
 
 ## Fuera por ahora
-Dólares, repartir fletes o aduana, leer el XML, comparar cotizaciones y un pago para varias compras.
+Dólares, repartir fletes o aduana, leer el XML y comparar cotizaciones.
