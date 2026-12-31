@@ -182,7 +182,12 @@ async function sell({ paid = false, cfdiUse = "" } = {}) {
   await sales.confirmSale(a, id, true);
   if (paid) {
     const { total } = await db.sale.findUniqueOrThrow({ where: { id } });
-    const payment = { amount: total.toFixed(2), date: "2026-12-29", method: "CARD", reference: "" };
+    const payment = {
+      amount: total.toFixed(2),
+      date: "2026-12-29",
+      method: "OTHER",
+      reference: "",
+    };
     await sales.addPayment(a, id, paymentSchema.parse(payment), false);
   }
   return id;
@@ -258,6 +263,19 @@ test("timbra una venta por cobrar en parcialidades, sin cambiar su saldo", async
   );
   await expect(stamp(saleId)).rejects.toThrow("Ya existe");
   await expect(sales.cancelSale(a, saleId, true)).rejects.toThrow("Cancela primero");
+});
+
+test("con varios cobros propone la forma que suma más", async () => {
+  const saleId = await sell();
+  const { total } = await db.sale.findUniqueOrThrow({ where: { id: saleId } });
+  const part = total.times(0.3).toFixed(2);
+  await collect(saleId, part, "DEBIT_CARD");
+  await collect(saleId, part, "DEBIT_CARD");
+  await collect(saleId, total.minus(part).minus(part).toFixed(2), "CREDIT_CARD");
+  expect(await invoicePreview(a, { kind: "SALE", saleId, replacesId: null })).toMatchObject({
+    owed: false,
+    values: { paymentForm: "28" },
+  });
 });
 
 test("una venta cobrada va en una exhibición y pide la forma de pago", async () => {

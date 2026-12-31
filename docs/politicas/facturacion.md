@@ -16,8 +16,8 @@ Aprobado el 2026-12-30. Programados los tres pasos del final.
 - La deuda del cliente nace en la venta. Facturar no cambia su saldo.
 - Una factura por venta, completa y ya confirmada. Se timbra con un botón, nunca sola al confirmar.
 - **En la lista de Ventas** se ve en qué va la factura de cada una, y el filtro "Por facturar" junta las que faltan y las rechazadas. No incluye las que van en la global ni las devueltas por completo.
-- **Forma de pago:** ya cobrada sale en una exhibición (PUE). Si debe algo sale en parcialidades (PPD) y cada cobro posterior lleva su complemento.
-- **Datos fiscales:** empresa y cliente llevan régimen y código postal fiscal; el cliente, también uso de CFDI. Productos, unidades, impuestos y formas de pago llevan su clave del SAT. Si falta algo se avisa todo junto antes de enviar. El código postal del cliente es el de su dirección fiscal. Con tarjeta u otra forma de cobro se elige la clave al timbrar.
+- **Forma de pago:** ya cobrada sale en una exhibición (PUE), aunque se haya cobrado en varias partes; se propone la forma que suma más. Si debe algo sale en parcialidades (PPD) y cada cobro posterior lleva su complemento.
+- **Datos fiscales:** empresa y cliente llevan régimen y código postal fiscal; el cliente, también uso de CFDI. Productos, unidades, impuestos y formas de pago llevan su clave del SAT. Si falta algo se avisa todo junto antes de enviar. El código postal del cliente es el de su dirección fiscal. Al cobrar se distingue tarjeta de crédito y de débito; con "Otro" se elige la clave al timbrar.
 - **Estados (`EMP-FAC-00001`):** sin respuesta, rechazada, timbrada, cancelación en proceso y cancelada. Una rechazada se corrige y se timbra con el mismo folio.
 - **Todavía no se facturan:** al RFC genérico (van en la global), con importes en cero o con IVA e IEPS a la vez.
 - **Complementos (`EMP-CPG-00001`):** uno por cobro, desde el cobro, con todas las facturas en parcialidades que cubre. Una venta que se factura después lleva el suyo aparte. El SAT pide timbrarlo a más tardar el día 5 del mes siguiente al cobro. Un cobro con complemento no se anula sin cancelarlo antes.

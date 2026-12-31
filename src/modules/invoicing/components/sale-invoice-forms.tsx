@@ -47,7 +47,7 @@ export function StampForm({ saleId, replacesId, values, owed }: StampFormProps) 
                 label: "Forma de pago",
                 type: "search" as const,
                 options: paymentFormOptions,
-                help: "Con la que se cobró la mayor parte. Si fue tarjeta, elige crédito o débito.",
+                help: "Con la que se cobró la mayor parte.",
               },
             ]),
       ]}
@@ -98,7 +98,7 @@ export function StampPaymentForm({
   return (
     <PaymentFormForm
       paymentForm={paymentForm}
-      help="Con la que se recibió este cobro. Si fue tarjeta, elige crédito o débito."
+      help="Con la que se recibió este cobro."
       submit={(values) => stampPayment({ ...of, paymentId, values })}
     />
   );

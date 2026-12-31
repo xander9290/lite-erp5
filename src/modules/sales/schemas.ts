@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { paymentMethods } from "@/core/payment-methods";
 import { decimal } from "@/core/fields";
 import { CFDI_USES } from "@/core/sat";
 
@@ -57,7 +58,7 @@ export const paymentSchema = z.object({
     "Escribe un importe mayor que cero",
   ),
   date,
-  method: z.enum(["CASH", "TRANSFER", "CARD", "CHECK", "OTHER"], "Elige la forma de pago"),
+  method: z.enum(paymentMethods, "Elige la forma de pago"),
   reference: z.string().trim().max(120),
 });
 

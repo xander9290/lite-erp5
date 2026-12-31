@@ -176,8 +176,27 @@ export const paymentInvoices = ({ companyId }: Ctx, paymentId: string) =>
     orderBy: { createdAt: "asc" },
   });
 
-/** Forma de pago del SAT; con tarjeta u otra hay que elegirla. */
-const FORMS = { CASH: "01", TRANSFER: "03", CHECK: "02", CARD: "", OTHER: "" };
+/** Forma de pago del SAT; vacía si hay que elegirla. */
+const FORMS = {
+  CASH: "01",
+  CHECK: "02",
+  TRANSFER: "03",
+  CREDIT_CARD: "04",
+  DEBIT_CARD: "28",
+  CARD: "",
+  OTHER: "",
+};
+
+type Paid = { amount: Prisma.Decimal; payment: { method: keyof typeof FORMS } };
+
+/** El SAT pide la forma con la que se cubrió la mayor cantidad, sumando sus cobros. */
+function mainForm(payments: Paid[]) {
+  const sums = new Map<keyof typeof FORMS, Prisma.Decimal>();
+  for (const { amount, payment } of payments)
+    sums.set(payment.method, amount.plus(sums.get(payment.method) ?? 0));
+  const [main] = [...sums].sort(([, a], [, b]) => b.abs().comparedTo(a.abs()));
+  return main && FORMS[main[0]];
+}
 
 /** De dónde sale lo que se va a timbrar. */
 async function subject(companyId: string, target: Target) {
@@ -212,11 +231,9 @@ async function subject(companyId: string, target: Target) {
     },
   });
   if (!sale) return null;
-  // El SAT pide la del cobro mayor cuando hubo varios.
-  const used =
-    target.kind === "SALE"
-      ? sale.payments[0]
-      : sale.payments.findLast((p) => p.amount.isNegative());
+  const form = mainForm(
+    target.kind === "SALE" ? sale.payments : sale.payments.filter((p) => p.amount.isNegative()),
+  );
   return {
     ...sale,
     trail: [
@@ -224,12 +241,10 @@ async function subject(companyId: string, target: Target) {
       { href: `/ventas/${sale.id}`, label: sale.folio },
     ],
     owed: target.kind === "SALE" && sale.balance.greaterThan(0),
-    paymentForm: used
-      ? FORMS[used.payment.method]
-      : // Sin reembolso, la nota solo baja lo que se debía: el SAT propone condonación.
-        target.kind === "CREDIT" && !sale.balance.isNegative()
-        ? "15"
-        : "",
+    paymentForm:
+      form ??
+      // Sin reembolso, la nota solo baja lo que se debía: el SAT propone condonación.
+      (target.kind === "CREDIT" && !sale.balance.isNegative() ? "15" : ""),
   };
 }
 
@@ -301,10 +316,6 @@ export async function globalPreview(
     (best, s) => (best && best.total.gte(s.total) ? best : s),
     undefined,
   );
-  const payment = largest?.sale.payments.reduce<(typeof largest.sale.payments)[number] | undefined>(
-    (best, p) => (best && best.amount.gte(p.amount) ? best : p),
-    undefined,
-  );
   return {
     from: showDate(period.from),
     to: showDate(period.to),
@@ -312,7 +323,7 @@ export async function globalPreview(
     missing: sales.length ? missing : [],
     total: formatMoney(total),
     expected: total.toFixed(2),
-    paymentForm: payment ? FORMS[payment.payment.method] : "",
+    paymentForm: mainForm(largest?.sale.payments ?? []) ?? "",
     sales: sales.map((s) => ({
       id: s.sale.id,
       folio: s.sale.folio,

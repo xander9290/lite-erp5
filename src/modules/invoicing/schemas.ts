@@ -7,7 +7,7 @@ import {
   PERIODICITIES,
   type Periodicity,
 } from "@/core/sat";
-import { PAYMENT_METHODS } from "@/core/payment-methods";
+import { paymentMethods } from "@/core/payment-methods";
 
 export const STATUSES = {
   DRAFT: "Borrador",
@@ -61,10 +61,7 @@ export const creditSchema = z.object({
 
 export const paymentSchema = z.object({
   date,
-  method: z.enum(
-    Object.keys(PAYMENT_METHODS) as (keyof typeof PAYMENT_METHODS)[],
-    "Elige la forma de pago",
-  ),
+  method: z.enum(paymentMethods, "Elige la forma de pago"),
   reference: z.string().trim().max(120),
   /** Por id de factura, siempre positivo; en una con saldo a favor, cuánto se usa. */
   amounts: z.record(
