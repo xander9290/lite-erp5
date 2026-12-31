@@ -149,7 +149,7 @@ export function ProductForm({ id, product, options, customFields, canPrice, read
         ...customFormFields<ProductValues>(customFields, values.custom),
       ]}
       onSubmit={(values, confirmed) => saveProduct({ id: id ?? null, values, confirmed })}
-      successHref={(savedId) => (id ? undefined : `/productos/${savedId}`)}
+      successHref={id ? undefined : (savedId) => `/productos/${savedId}`}
     />
   );
 }

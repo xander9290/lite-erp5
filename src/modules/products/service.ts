@@ -8,7 +8,15 @@ import { Decimal } from "@/core/money";
 import { can } from "@/core/permissions";
 import { nextFolio } from "@/core/sequence";
 import { categoryTree, MAX_LEVELS } from "./category-tree";
+import type { ShippingType } from "@/core/shipping";
 import { CATALOGS, type CatalogInput, type ProductInput } from "./schemas";
+
+/** El tipo decide qué pidió cada venta: no cambia si ya se usó. */
+async function checkShipping(tx: Tx, companyId: string, id: string | null, type: ShippingType) {
+  const used = id && { shippingMethodId: id, companyId, shippingMethod: { type: { not: type } } };
+  if (used && (await tx.sale.count({ where: used })))
+    throw new UserError("Ya se usó en ventas: archívala y crea otra con el tipo nuevo.");
+}
 
 /** Que quepa en cuatro niveles, sin ciclos y sin activas debajo de archivadas. */
 async function checkCategory(
@@ -37,6 +45,7 @@ export function saveCatalog({ companyId, ...ctx }: Ctx, id: string | null, input
   const where = { id: id ?? "", companyId };
   return db.$transaction(async (tx) => {
     if (input.kind === "categorias") await checkCategory(tx, companyId, id, input.values);
+    if (input.kind === "envios") await checkShipping(tx, companyId, id, input.values.type);
     const save = () => {
       switch (input.kind) {
         case "unidades":
@@ -55,6 +64,10 @@ export function saveCatalog({ companyId, ...ctx }: Ctx, id: string | null, input
           return id
             ? tx.paymentTerm.update({ where, data: input.values })
             : tx.paymentTerm.create({ data: { ...input.values, companyId } });
+        case "envios":
+          return id
+            ? tx.shippingMethod.update({ where, data: input.values })
+            : tx.shippingMethod.create({ data: { ...input.values, companyId } });
       }
     };
     const { entity } = CATALOGS[input.kind];

@@ -20,6 +20,7 @@ export default async function ProductPage({ params }: PageProps<"/productos/[id]
   const stock = can(ctx.permissions, "stock.read") ? await getProductStock(ctx, id) : null;
   return (
     <Sheet
+      create={can(ctx.permissions, "product.write") && "/productos/nuevo"}
       trail={[{ href: "/productos", label: "Productos" }]}
       title={product.name}
       tools={

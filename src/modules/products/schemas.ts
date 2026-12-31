@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { SHIPPING_TYPES, type ShippingType } from "@/core/shipping";
 import { customValues, decimal, optionalText, requiredText, satKey } from "@/core/fields";
 
 export const unitSchema = z.object({
@@ -51,12 +52,19 @@ export const paymentTermSchema = z.object({
   active: z.boolean(),
 });
 
+export const shippingMethodSchema = z.object({
+  name: requiredText("Escribe un nombre", 60),
+  type: z.enum(Object.keys(SHIPPING_TYPES) as ShippingType[], "Elige un tipo"),
+  active: z.boolean(),
+});
+
 /** Los catálogos sencillos comparten pantallas; la clave es su URL y `entity`, su nombre en auditoría. */
 export const CATALOGS = {
   unidades: { title: "Unidades", create: "Nueva unidad", entity: "unit" },
   categorias: { title: "Categorías", create: "Nueva categoría", entity: "category" },
   impuestos: { title: "Impuestos", create: "Nuevo impuesto", entity: "tax" },
   plazos: { title: "Plazos de pago", create: "Nuevo plazo", entity: "paymentTerm" },
+  envios: { title: "Formas de envío", create: "Nueva forma de envío", entity: "shippingMethod" },
 } as const;
 
 export type CatalogKind = keyof typeof CATALOGS;
@@ -68,6 +76,7 @@ export const catalogSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("categorias"), values: categorySchema }),
   z.object({ kind: z.literal("impuestos"), values: taxSchema }),
   z.object({ kind: z.literal("plazos"), values: paymentTermSchema }),
+  z.object({ kind: z.literal("envios"), values: shippingMethodSchema }),
 ]);
 
 export const productSchema = z

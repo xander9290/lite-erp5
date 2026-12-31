@@ -50,7 +50,7 @@ export function WarehouseForm({ id, warehouse, readOnly }: WarehouseFormProps) {
           : []),
       ]}
       onSubmit={(values) => saveWarehouse({ id: id ?? null, values })}
-      successHref={(savedId) => (id ? undefined : `/almacenes/${savedId}`)}
+      successHref={id ? undefined : (savedId) => `/almacenes/${savedId}`}
     />
   );
 }

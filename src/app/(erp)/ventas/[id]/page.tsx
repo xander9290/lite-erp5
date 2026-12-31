@@ -15,6 +15,7 @@ import {
   saleCustomer,
   SaleForm,
   saleProducts,
+  shippingOptions,
 } from "@/modules/sales";
 import { Amounts, Facts, Rows } from "@/ui/document-view";
 import { Sheet, SheetActions } from "@/ui/sheet";
@@ -65,7 +66,7 @@ export default async function SalePage({ params }: PageProps<"/ventas/[id]">) {
   if (sale.status === "DRAFT" && canWrite) {
     const values = (await getSaleValues(ctx, id))!;
     return (
-      <Sheet trail={trail} title={sale.folio} status={status} tools={tools}>
+      <Sheet create="/ventas/nuevo" trail={trail} title={sale.folio} status={status} tools={tools}>
         <SaleForm
           sale={{ id, folio: sale.folio, values }}
           customer={await saleCustomer(ctx, values.customerId)}
@@ -75,6 +76,7 @@ export default async function SalePage({ params }: PageProps<"/ventas/[id]">) {
           )}
           warehouses={await warehouseOptions(ctx, [values.warehouseId])}
           members={await memberOptions(ctx, values.salespersonId, values.attendedById)}
+          shipping={await shippingOptions(ctx, values.shippingMethodId)}
           me={await myMembershipId(ctx)}
           today={today()}
           lots={await usesLots(ctx)}
@@ -113,6 +115,8 @@ export default async function SalePage({ params }: PageProps<"/ventas/[id]">) {
     ["Vence", sale.dueDate && `${sale.dueDate}${sale.overdue ? " (vencida)" : ""}`],
     ["Factura", sale.invoice?.label],
     ["Uso de CFDI", sale.cfdiUse],
+    ["Distribución", sale.shipping],
+    ["Entregar en", sale.deliverTo],
     ["Costo", sale.margin?.cost],
     ["Margen", sale.margin && `${sale.margin.amount} (${sale.margin.percent})`],
   ];
@@ -192,6 +196,7 @@ export default async function SalePage({ params }: PageProps<"/ventas/[id]">) {
           )}
         </>
       }
+      create={canWrite && "/ventas/nuevo"}
       trail={trail}
       title={sale.folio}
       status={status}

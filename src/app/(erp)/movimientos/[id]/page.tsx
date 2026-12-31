@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { pageContext } from "@/core/context";
 import { can } from "@/core/permissions";
 import {
+  DOCUMENT_TYPES,
   DocumentActions,
   DocumentForm,
   getDocument,
@@ -25,6 +26,7 @@ export default async function StockDocumentPage({ params }: PageProps<"/movimien
   const canWrite = can(ctx.permissions, "stock.write");
   const canConfirm = can(ctx.permissions, "stock.confirm");
   const showCost = can(ctx.permissions, "stock.cost");
+  const slug = Object.entries(DOCUMENT_TYPES).find(([, t]) => t.type === values.type)![0];
   const isDraft = status === "DRAFT";
   const lineLots = values.lines.some((l) => l.lotCode);
   const hasLots = moves.some((m) => m.lot);
@@ -49,6 +51,7 @@ export default async function StockDocumentPage({ params }: PageProps<"/movimien
           )}
         </>
       }
+      create={!automatic && canWrite && `/movimientos/nuevo?tipo=${slug}`}
       trail={[{ href: "/movimientos", label: "Movimientos" }]}
       tools={can(ctx.permissions, "audit.read") && <HistoryButton entity="stockDocument" id={id} />}
       title={`${typeInfo(values.type).label} ${folio}`}

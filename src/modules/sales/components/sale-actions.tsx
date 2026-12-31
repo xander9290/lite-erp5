@@ -92,8 +92,9 @@ export function PaymentForm({ saleId, balance, refund, today }: PaymentFormProps
   return (
     <Form
       schema={paymentSchema}
+      submitClean
       defaultValues={{
-        amount: "",
+        amount: balance,
         date: today,
         method: "CASH" as const,
         reference: "",

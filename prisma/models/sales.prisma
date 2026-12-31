@@ -11,45 +11,52 @@ enum PriceSource {
 }
 
 model Sale {
-  id              String              @id @default(uuid())
-  companyId       String
-  company         Company             @relation(fields: [companyId], references: [id])
-  folio           String
-  status          SaleStatus          @default(DRAFT)
-  customerId      String
-  customer        Contact             @relation(fields: [customerId, companyId], references: [id, companyId])
+  id                String              @id @default(uuid())
+  companyId         String
+  company           Company             @relation(fields: [companyId], references: [id])
+  folio             String
+  status            SaleStatus          @default(DRAFT)
+  customerId        String
+  customer          Contact             @relation(fields: [customerId, companyId], references: [id, companyId])
   /// Copias del cliente; quedan fijas al confirmar.
-  customerName    String
-  customerTaxId   String?
+  customerName      String
+  customerTaxId     String?
   /// El asignado al cliente.
-  salespersonId   String
-  salesperson     Membership          @relation("salesperson", fields: [salespersonId, companyId], references: [id, companyId])
+  salespersonId     String
+  salesperson       Membership          @relation("salesperson", fields: [salespersonId, companyId], references: [id, companyId])
   /// Quien atendió esta venta; puede ser otro.
-  attendedById    String
-  attendedBy      Membership          @relation("attendedBy", fields: [attendedById, companyId], references: [id, companyId])
-  warehouseId     String
-  warehouse       Warehouse           @relation(fields: [warehouseId, companyId], references: [id, companyId])
-  date            DateTime            @db.Date
-  dueDate         DateTime?           @db.Date
-  notes           String              @default("")
+  attendedById      String
+  attendedBy        Membership          @relation("attendedBy", fields: [attendedById, companyId], references: [id, companyId])
+  warehouseId       String
+  warehouse         Warehouse           @relation(fields: [warehouseId, companyId], references: [id, companyId])
+  date              DateTime            @db.Date
+  dueDate           DateTime?           @db.Date
+  notes             String              @default("")
   /// El que pidió el cliente; se propone al facturar.
-  cfdiUse         String?
-  subtotal        Decimal             @db.Decimal(18, 2)
-  total           Decimal             @db.Decimal(18, 2)
+  cfdiUse           String?
+  shippingMethodId  String?
+  shippingMethod    ShippingMethod?     @relation(fields: [shippingMethodId, companyId], references: [id, companyId], onDelete: Restrict)
+  /// Solo en envíos logísticos. Queda vacía si se borra del cliente.
+  deliveryAddressId String?
+  deliveryAddress   ContactAddress?     @relation(fields: [deliveryAddressId], references: [id], onDelete: SetNull)
+  /// Copia de la dirección al confirmar.
+  deliverTo         Json?
+  subtotal          Decimal             @db.Decimal(18, 2)
+  total             Decimal             @db.Decimal(18, 2)
   /// Total menos devoluciones y cobros vigentes; negativo es saldo a favor. Cero si no está confirmada.
-  balance         Decimal             @default(0) @db.Decimal(18, 2)
+  balance           Decimal             @default(0) @db.Decimal(18, 2)
   /// Salida de inventario que generó.
-  stockDocumentId String?
-  stockDocument   StockDocument?      @relation(fields: [stockDocumentId, companyId], references: [id, companyId], onDelete: Restrict)
-  confirmedAt     DateTime?
-  cancelledAt     DateTime?
-  createdAt       DateTime            @default(now())
-  updatedAt       DateTime            @updatedAt
-  lines           SaleLine[]
-  payments        PaymentLine[]
-  returns         SaleReturn[]
-  invoices        SaleInvoice[]
-  globals         GlobalInvoiceSale[]
+  stockDocumentId   String?
+  stockDocument     StockDocument?      @relation(fields: [stockDocumentId, companyId], references: [id, companyId], onDelete: Restrict)
+  confirmedAt       DateTime?
+  cancelledAt       DateTime?
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+  lines             SaleLine[]
+  payments          PaymentLine[]
+  returns           SaleReturn[]
+  invoices          SaleInvoice[]
+  globals           GlobalInvoiceSale[]
 
   @@unique([companyId, folio])
   @@unique([id, companyId])
@@ -98,6 +105,29 @@ enum PaymentMethod {
   CARD
   CHECK
   OTHER
+}
+
+enum ShippingType {
+  IN_STORE
+  PICKUP
+  LOCAL
+  FOREIGN
+}
+
+/// Forma de envío; el tipo decide qué pide la venta.
+model ShippingMethod {
+  id        String       @id @default(uuid())
+  companyId String
+  company   Company      @relation(fields: [companyId], references: [id])
+  name      String
+  type      ShippingType
+  active    Boolean      @default(true)
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+  sales     Sale[]
+
+  @@unique([companyId, name])
+  @@unique([id, companyId])
 }
 
 /// Cobro de un cliente: cubre una o varias de sus ventas.

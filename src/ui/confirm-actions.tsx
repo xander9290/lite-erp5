@@ -1,6 +1,6 @@
 "use client";
 import type { ReactNode } from "react";
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import type { ActionResult } from "@/core/action";
 
 type ConfirmAction = {
@@ -24,6 +24,11 @@ type Props = {
 export function ConfirmActions({ actions, disabled, title, size = "btn-sm" }: Props) {
   const [result, setResult] = useState<ActionResult & { of?: string }>({});
   const [pending, start] = useTransition();
+  const pressed = useRef<HTMLButtonElement>(null);
+  // El botón pierde el foco mientras está deshabilitado; se le regresa para poder aceptar.
+  useEffect(() => {
+    if (!pending && document.activeElement === document.body) pressed.current?.focus();
+  }, [pending]);
   const run = (action: ConfirmAction) =>
     start(async () => {
       const confirmed = result.of === action.label && !!result.confirm;
@@ -44,7 +49,12 @@ export function ConfirmActions({ actions, disabled, title, size = "btn-sm" }: Pr
             className={`btn ${size} ${style}`}
             disabled={pending || disabled}
             title={title}
-            onClick={() => run(action)}
+            onClick={(e) => {
+              pressed.current = e.currentTarget;
+              run(action);
+            }}
+            // Dejar Enter presionado no debe aceptar el aviso.
+            onKeyDown={(e) => e.repeat && e.preventDefault()}
           >
             {action.icon}
             {asking ? action.accept : action.label}

@@ -16,6 +16,8 @@ Next.js 16, React 19, TypeScript estricto, PostgreSQL, Prisma 7, Zod, React Hook
 La API de Next cambió: consulta `node_modules/next/dist/docs/` antes de usar algo dudoso. Prisma queda en 7 porque Better Auth no admite 8.
 
 ## Interfaz
+- Piensa en el usuario hábil con el teclado: cada proceso debe poder hacerse sin el mouse, y tras cada acción el foco queda donde sigue el trabajo (como Agregar línea, que lo lleva a la primera columna).
+- En una hoja, Enter avanza de campo (`focusNext`, `src/ui/focus.ts`): al final de la última línea agrega otra y en una línea vacía pasa a Guardar. Un formulario de captura lleva `successHref` solo al crear, y así empieza con el foco en su primer campo.
 - Sigue la apariencia Zephyr de lite-erp4 (`src/app/globals.css`, claro y oscuro). Usa los colores del tema (`primary`, `base-200`…), nunca valores fijos.
 - Listas: `sort` en la columna y `dates` en `DataTable`; la consulta los aplica con `sortBy` y `inDates` (`@db.Date`) o `inDays` (con hora), de `src/core/list.ts`.
 - Cada pantalla es una `Sheet` (`src/ui/sheet.tsx`): ruta a la izquierda y acciones a la derecha, siempre visibles; solo se desplaza el cuerpo. Con `fill` para listas. Las hojas relacionadas van en `below`.
@@ -24,6 +26,7 @@ La API de Next cambió: consulta `node_modules/next/dist/docs/` antes de usar al
 - `Form` avisa al salir con cambios sin guardar; lo que navega sin un enlace pasa por `leave` (`src/ui/leave-warning.tsx`).
 - Un documento confirmado o cancelado no se pinta como formulario: `Facts`, `Rows` y `Amounts` (`src/ui/document-view.tsx`).
 - Cada registro lleva `HistoryButton` en `tools`, para quien tenga `audit.read`. Un dato nuevo que se audite necesita su etiqueta en `src/modules/admin/history.ts`.
+- Un registro ya creado lleva `create` en su `Sheet` (botón Nuevo), para quien pueda crearlos.
 - La `Sheet` pone el título de la pestaña; una pantalla sin hoja lleva su `<title>`.
 - Guardar no saca del registro; en una ventana usa `onSaved`.
 - En `status` de la `Sheet` van las etapas (`Steps`) y los enlaces a otros registros (`Related`).

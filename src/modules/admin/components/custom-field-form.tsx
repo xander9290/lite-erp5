@@ -77,7 +77,7 @@ export function CustomFieldForm({ id, field }: { id?: string; field?: CustomFiel
           : []),
       ]}
       onSubmit={(values) => saveCustomField({ id: id ?? null, values })}
-      successHref={(savedId) => (id ? undefined : `/campos/${savedId}`)}
+      successHref={id ? undefined : (savedId) => `/campos/${savedId}`}
     />
   );
 }

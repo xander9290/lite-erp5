@@ -44,6 +44,9 @@ export const saleSchema = z.object({
     .string()
     .refine((v) => !v || Object.hasOwn(CFDI_USES, v), "Elige un uso de la lista")
     .transform((v) => v || null),
+  shippingMethodId: z.string().transform((v) => v || null),
+  /** Solo cuenta si la forma de envío es logística. */
+  deliveryAddressId: z.string().transform((v) => v || null),
   notes: z.string().trim().max(1000),
   lines: z.array(lineSchema).min(1, "Agrega al menos un producto").max(500),
 });

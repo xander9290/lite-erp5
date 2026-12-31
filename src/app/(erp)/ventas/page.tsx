@@ -40,14 +40,7 @@ export default async function SalesPage({ searchParams }: PageProps<"/ventas">) 
           { label: "Folio", sort: "folio", render: (s) => s.folio },
           { label: "Fecha", sort: "fecha", render: (s) => s.date },
           { label: "Cliente", sort: "cliente", render: (s) => s.customer },
-          {
-            label: "Factura",
-            render: (s) => (
-              <span className={s.invoice?.alert ? "font-semibold text-warning" : ""}>
-                {s.invoice?.label}
-              </span>
-            ),
-          },
+          { label: "Distribución", sort: "distribucion", render: (s) => s.shipping },
           { label: "Vendedor", sort: "vendedor", render: (s) => s.salesperson },
           { label: "Atendió", sort: "atendio", render: (s) => s.attendedBy },
           {
@@ -55,6 +48,14 @@ export default async function SalesPage({ searchParams }: PageProps<"/ventas">) 
             render: (s) => (
               <span className={`badge badge-soft badge-sm ${BADGES[s.status]}`}>
                 {SALE_STATUSES[s.status]}
+              </span>
+            ),
+          },
+          {
+            label: "Factura",
+            render: (s) => (
+              <span className={s.invoice?.alert ? "font-semibold text-warning" : ""}>
+                {s.invoice?.label}
               </span>
             ),
           },

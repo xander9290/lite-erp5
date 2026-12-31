@@ -10,6 +10,7 @@ export default async function UserPage({ params }: PageProps<"/usuarios/[id]">) 
   if (!member) notFound();
   return (
     <Sheet
+      create={can(ctx.permissions, "user.write") && "/usuarios/nuevo"}
       trail={[{ href: "/usuarios", label: "Usuarios" }]}
       tools={
         can(ctx.permissions, "audit.read") && <HistoryButton entity="user" id={member.userId} />

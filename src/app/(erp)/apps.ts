@@ -24,7 +24,15 @@ const APPS: { name: string; icon: LucideIcon; items: (MenuItem & { permission: P
     {
       name: "Ventas",
       icon: ShoppingCart,
-      items: [{ href: "/ventas", label: "Ventas", permission: "sale.read" }],
+      items: [
+        { href: "/ventas", label: "Ventas", permission: "sale.read" },
+        {
+          href: "/catalogos/envios",
+          label: "Formas de envío",
+          group: "Configuración",
+          permission: "catalog.read",
+        },
+      ],
     },
     {
       name: "Compras",

@@ -68,7 +68,7 @@ export function PriceListForm({
       ]}
       onSubmit={(values) => savePriceList({ id: id ?? null, values })}
       onSaved={onSaved}
-      successHref={(savedId) => (id || onSaved ? undefined : `/listas/${savedId}`)}
+      successHref={id || onSaved ? undefined : (savedId) => `/listas/${savedId}`}
     />
   );
 }

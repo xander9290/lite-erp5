@@ -20,6 +20,8 @@ export default async function PrintSalePage({ params }: PageProps<"/imprimir/ven
         ["Vendedor", sale.salesperson],
         ["Atendió", sale.attendedBy],
         ["Vence", sale.dueDate],
+        ["Distribución", sale.shipping],
+        ["Entregar en", sale.deliverTo],
       ]}
       columns={["Producto", "Cantidad", "Precio", "Desc.", "Importe"]}
       rows={sale.lines.map((l) => [

@@ -2,7 +2,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { RotateCcw, Save } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
   get,
   useForm,
@@ -18,6 +18,7 @@ import { DateField } from "./date-field";
 import { LinesField, type LineColumn } from "./lines-field";
 import { isNumberKind, NumberField, type NumberKind } from "./number-field";
 import { SheetActions, useInSheet } from "./sheet";
+import { focusNext, focusSubmit } from "./focus";
 import { SearchField } from "./search-field";
 import { LeaveWarning } from "./leave-warning";
 import { TagsField } from "./tags-field";
@@ -31,6 +32,8 @@ export type Field<T extends FieldValues> = {
   section?: string;
   /** Puede ser una función para mostrar algo calculado con los demás campos. */
   help?: string | ((form: UseFormReturn<T>) => ReactNode);
+  /** Solo aparece mientras se cumpla con lo capturado. */
+  when?: (form: UseFormReturn<T>) => boolean;
   /** Se muestra sin poder editarse; el servidor también debe ignorarlo. */
   disabled?: boolean;
 } & (
@@ -105,6 +108,8 @@ export function Form<T extends FieldValues>({
     // `raw` envía lo que escribió el usuario; el servidor vuelve a validar y transformar.
     resolver: zodResolver(schema, undefined, { raw: true }),
     defaultValues,
+    // Los buscadores no le dan su campo a react-hook-form; el foco se lleva abajo.
+    shouldFocusError: false,
   });
   const { register, handleSubmit, setError, formState } = form;
   const { errors, isSubmitting, isDirty } = formState;
@@ -121,6 +126,25 @@ export function Form<T extends FieldValues>({
     loaded.current = shown;
     form.reset(JSON.parse(shown) as DefaultValues<T>);
   }, [shown, form]);
+
+  const element = useRef<HTMLFormElement>(null);
+  const creating = inSheet && !!successHref && !readOnly;
+  useEffect(() => {
+    if (creating)
+      element.current?.querySelector<HTMLElement>("input:enabled, select:enabled")?.focus();
+  }, [creating]);
+  // Tras un intento fallido, el foco va al primer error o regresa al botón.
+  const { submitCount } = formState;
+  useEffect(() => {
+    if (!submitCount || !element.current) return;
+    const wrong = [
+      ...element.current.querySelectorAll<HTMLElement>(
+        ":is(input, select, textarea)[aria-invalid=true]",
+      ),
+    ].find((e) => e.checkVisibility());
+    if (wrong) wrong.focus();
+    else if (document.activeElement === document.body) focusSubmit(element.current);
+  }, [submitCount]);
 
   const tabs = fields.filter(isTab);
   const [tab, setTab] = useState(tabs[0]?.name);
@@ -164,6 +188,7 @@ export function Form<T extends FieldValues>({
   );
 
   function renderField(field: Exclude<Field<T>, { type: "lines" }>) {
+    if (field.when && !field.when(form)) return null;
     const { name, label, help } = field;
     const helpText = typeof help === "function" ? help(form) : help;
     const message = (get(errors, name) as { message?: string } | undefined)?.message;
@@ -330,7 +355,16 @@ export function Form<T extends FieldValues>({
   return (
     // Cualquier cambio descarta el aviso: habría que revisarlo de nuevo.
     <form
+      ref={element}
       id={id}
+      // En una hoja, Enter avanza al siguiente campo en lugar de guardar.
+      onKeyDown={(e) => {
+        const field = e.target as HTMLElement;
+        if (!inSheet || e.key !== "Enter" || e.defaultPrevented) return;
+        if (!field.matches("input, select")) return;
+        e.preventDefault();
+        if (!e.repeat) focusNext(field);
+      }}
       onSubmit={submit}
       onChange={() => {
         setConfirm(undefined);
@@ -373,6 +407,14 @@ export function Form<T extends FieldValues>({
             <div
               role="tablist"
               className="tabs-border tabs overflow-x-auto border-b border-base-300 px-2"
+              onKeyDown={(e) => {
+                const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+                const next = tabs[tabs.findIndex((t) => t.name === tab) + (step ?? 0)];
+                if (!step || !next) return;
+                e.preventDefault();
+                setTab(next.name);
+                document.getElementById(`${id}-${next.name}-tab`)?.focus();
+              }}
             >
               {tabs.map((t) => (
                 // No es <button>: el fieldset de solo lectura lo deshabilitaría.
@@ -382,6 +424,8 @@ export function Form<T extends FieldValues>({
                   role="tab"
                   id={`${id}-${t.name}-tab`}
                   aria-selected={t.name === tab}
+                  // Tab entra a la pestaña abierta; las flechas cambian de pestaña.
+                  tabIndex={t.name === tab ? 0 : -1}
                   aria-controls={`${id}-${t.name}-panel`}
                   className={`tab font-medium ${t.name === tab ? "tab-active text-primary" : ""}`}
                   onClick={(e) => {

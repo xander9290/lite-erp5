@@ -121,6 +121,7 @@ export async function recordHistory({ companyId }: Ctx, entity: string, entityId
     db.unit.findMany(query),
     db.priceList.findMany(query),
     db.paymentTerm.findMany(query),
+    db.shippingMethod.findMany(query),
     db.product.findMany(query),
     db.role.findMany(query),
   ]);

@@ -96,7 +96,7 @@ export function InvoiceForm({ id, purchaseId, values, receipts, canConfirm }: In
       ]}
       submitClean={!id}
       onSubmit={(values) => saveInvoice({ id: id ?? null, purchaseId, values })}
-      successHref={(savedId) => (id ? undefined : `/facturas-proveedor/${savedId}`)}
+      successHref={id ? undefined : (savedId) => `/facturas-proveedor/${savedId}`}
       actions={(isDirty) =>
         id && <InvoiceActions id={id} canConfirm={canConfirm} canCancel disabled={isDirty} />
       }

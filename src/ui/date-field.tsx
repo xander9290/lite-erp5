@@ -161,6 +161,8 @@ export function DateField<T extends FieldValues>(props: Props<T>) {
         />
         <button
           type="button"
+          // Con el teclado se abre con la flecha hacia abajo.
+          tabIndex={-1}
           aria-label="Abrir calendario"
           aria-expanded={open}
           disabled={props.disabled}

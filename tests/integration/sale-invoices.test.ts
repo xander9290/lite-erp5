@@ -43,6 +43,7 @@ let a: Ctx;
 let rfc: string;
 let me: string;
 let list: string;
+let counter: string;
 let customer: string;
 let product: string;
 
@@ -96,6 +97,11 @@ beforeEach(async () => {
       fiscalZip: "42501",
     },
   });
+  counter = (
+    await db.shippingMethod.create({
+      data: { companyId: a.companyId, name: "Mostrador", type: "IN_STORE" },
+    })
+  ).id;
   list = (await db.priceList.create({ data: { companyId, name: "Mayoreo", discount: 10 } })).id;
   customer = (
     await db.contact.create({
@@ -157,6 +163,8 @@ async function sell({ paid = false, cfdiUse = "" } = {}) {
       attendedById: me,
       date: "2026-12-29",
       cfdiUse,
+      shippingMethodId: counter,
+      deliveryAddressId: "",
       notes: "",
       lines: [
         {

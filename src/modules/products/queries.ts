@@ -7,6 +7,7 @@ import { decimalText, formatMoney } from "@/core/money";
 import type { CustomValues } from "@/ui/custom-fields";
 import { categoryTree, MAX_LEVELS } from "./category-tree";
 import { priceWithTaxes } from "./pricing";
+import { SHIPPING_TYPES } from "@/core/shipping";
 import type { CatalogKind, CatalogValues, ProductValues } from "./schemas";
 
 export async function listProducts({ companyId }: Ctx, params: ListParams) {
@@ -200,6 +201,16 @@ export async function listCatalog({ companyId }: Ctx, kind: CatalogKind, params:
         total,
       };
     }
+    case "envios": {
+      const [rows, total] = await Promise.all([
+        db.shippingMethod.findMany(args),
+        db.shippingMethod.count({ where }),
+      ]);
+      return {
+        rows: rows.map((m) => ({ id: m.id, name: m.name, detail: SHIPPING_TYPES[m.type].label })),
+        total,
+      };
+    }
   }
 }
 
@@ -238,6 +249,10 @@ export async function getCatalog(
     case "plazos": {
       const t = await db.paymentTerm.findFirst({ where });
       return t && { kind, values: { name: t.name, days: String(t.days), active: t.active } };
+    }
+    case "envios": {
+      const m = await db.shippingMethod.findFirst({ where });
+      return m && { kind, values: { name: m.name, type: m.type, active: m.active } };
     }
   }
 }

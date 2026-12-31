@@ -8,6 +8,7 @@ import { documentSchema } from "@/modules/inventory/schemas";
 import { adjustPriceList } from "@/modules/price-lists/service";
 import * as queries from "@/modules/sales/queries";
 import { collectSchema, paymentSchema, saleSchema, type SaleValues } from "@/modules/sales/schemas";
+import { saveCatalog } from "@/modules/products/service";
 import * as service from "@/modules/sales/service";
 import { newCompany } from "./helpers";
 
@@ -17,6 +18,7 @@ let a: Ctx;
 let me: string;
 let warehouse: string;
 let list: string;
+let counter: string;
 let customer: string;
 let product: string;
 
@@ -25,6 +27,11 @@ beforeEach(async () => {
   const { companyId } = a;
   me = await myMembershipId(a);
   warehouse = (await db.warehouse.findFirstOrThrow({ where: { companyId } })).id;
+  counter = (
+    await db.shippingMethod.create({
+      data: { companyId: a.companyId, name: "Mostrador", type: "IN_STORE" },
+    })
+  ).id;
   list = (await db.priceList.create({ data: { companyId, name: "Mayoreo", discount: 10 } })).id;
   customer = await newCustomer();
   product = await newProduct();
@@ -92,6 +99,8 @@ const parse = (lines: LineInput[], changes = {}) =>
     attendedById: me,
     date: "2026-12-29",
     cfdiUse: "",
+    shippingMethodId: counter,
+    deliveryAddressId: "",
     notes: "",
     lines: lines.map((l) => ({
       productId: product,
@@ -482,4 +491,67 @@ test("lista: orden por total y rango de fechas", async () => {
   ]);
   for (const sort of ["folio", "fecha", "cliente", "vendedor", "atendio", "saldo"])
     expect(await dates({ sort })).toHaveLength(3);
+});
+
+test("distribución: lo logístico pide dirección de entrega del cliente y guarda su copia", async () => {
+  const { companyId } = a;
+  const method = async (name: string, type: "PICKUP" | "LOCAL") =>
+    (await saveCatalog(a, null, { kind: "envios", values: { name, type, active: true } })).id;
+  const address = async (contactId: string, kind: "DELIVERY" | "FISCAL", label: string) =>
+    (
+      await db.contactAddress.create({
+        data: { contactId, kind, label, street: "Uno 1", country: "México", position: 0 },
+      })
+    ).id;
+  const pickup = await method("Recoge", "PICKUP");
+  const local = await method("Reparto", "LOCAL");
+  const home = await address(customer, "DELIVERY", "Bodega");
+  const fiscal = await address(customer, "FISCAL", "Oficina");
+  const foreign = await address(await newCustomer(), "DELIVERY", "Otra");
+  expect(await queries.saleCustomer(a, customer)).toMatchObject({
+    addresses: [{ value: home }],
+    addressId: home,
+  });
+  const second = await address(customer, "DELIVERY", "Sucursal");
+  await db.contactAddress.update({ where: { id: second }, data: { isPrimary: true } });
+  expect((await queries.saleCustomer(a, customer))!.addressId).toBe("");
+
+  for (const deliveryAddressId of [fiscal, foreign])
+    await expect(draft([{}], { shippingMethodId: local, deliveryAddressId })).rejects.toThrow(
+      "ya no es de entrega",
+    );
+  const pending = await draft([{}], { shippingMethodId: local });
+  await expect(service.confirmSale(a, pending.id, true)).rejects.toThrow("Elige la dirección");
+
+  const unset = await draft([{}], { shippingMethodId: "" });
+  await expect(service.confirmSale(a, unset.id, true)).rejects.toThrow("Elige la distribución");
+
+  // En tienda la dirección no cuenta.
+  const inStore = await sell([{}], { shippingMethodId: pickup, deliveryAddressId: home });
+  expect(await get(inStore)).toMatchObject({ deliveryAddressId: null, deliverTo: null });
+
+  const id = await sell([{}], { shippingMethodId: local, deliveryAddressId: home });
+  await db.contactAddress.delete({ where: { id: home } });
+  expect(await queries.getSale(a, id)).toMatchObject({
+    shipping: "Reparto",
+    deliverTo: "Bodega, Uno 1",
+  });
+
+  const change = { name: "Reparto", type: "PICKUP" as const, active: true };
+  await expect(saveCatalog(a, local, { kind: "envios", values: change })).rejects.toThrow(
+    "Ya se usó en ventas",
+  );
+  await saveCatalog(a, local, {
+    kind: "envios",
+    values: { ...change, type: "LOCAL", active: false },
+  });
+  expect(await queries.shippingOptions(a)).toEqual([
+    { value: counter, label: "Mostrador", logistic: false },
+    { value: pickup, label: "Recoge", logistic: false },
+  ]);
+  expect(await queries.shippingOptions(a, local)).toHaveLength(3);
+  await expect(draft([{}], { shippingMethodId: local })).rejects.toThrow("está archivada");
+  const b = await newCompany();
+  expect(b.companyId).not.toBe(companyId);
+  expect(await queries.shippingOptions(b)).toEqual([]);
 });

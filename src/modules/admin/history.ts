@@ -1,4 +1,5 @@
 import { showDate } from "@/core/dates";
+import { SHIPPING_TYPES } from "@/core/shipping";
 
 type Data = Record<string, unknown>;
 export type HistoryEntry = { action: string; data: unknown };
@@ -25,6 +26,7 @@ const LABELS: Record<string, string> = {
   dateFrom: "Desde",
   dateTo: "Hasta",
   days: "Días",
+  deliverTo: "Entregar en",
   differenceReason: "Motivo de la diferencia",
   discount: "Descuento general",
   email: "Correo",
@@ -59,6 +61,7 @@ const LABELS: Record<string, string> = {
   salespersonId: "Vendedor",
   satCode: "Clave SAT",
   satTax: "Impuesto del SAT",
+  shippingMethodId: "Distribución",
   sku: "SKU",
   supplierTermId: "Plazo del proveedor",
   supplierId: "Proveedor",
@@ -84,6 +87,7 @@ const VALUES: Record<string, string> = {
   TRANSFER: "Traslado",
   WITHHOLDING: "Retención",
   IVA_EXEMPT: "IVA exento",
+  ...Object.fromEntries(Object.entries(SHIPPING_TYPES).map(([type, { label }]) => [type, label])),
 };
 
 const isObject = (v: unknown): v is Data => !!v && typeof v === "object" && !Array.isArray(v);

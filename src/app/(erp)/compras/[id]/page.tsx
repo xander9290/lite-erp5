@@ -79,7 +79,13 @@ export default async function PurchasePage({ params }: PageProps<"/compras/[id]"
   if (purchase.status === "DRAFT" && canWrite) {
     const values = (await getPurchaseValues(ctx, id))!;
     return (
-      <Sheet trail={trail} title={purchase.folio} status={status} tools={tools}>
+      <Sheet
+        create="/compras/nuevo"
+        trail={trail}
+        title={purchase.folio}
+        status={status}
+        tools={tools}
+      >
         <PurchaseForm
           purchase={{ id, folio: purchase.folio, values }}
           products={await purchaseProducts(
@@ -173,6 +179,7 @@ export default async function PurchasePage({ params }: PageProps<"/compras/[id]"
           )}
         </>
       }
+      create={canWrite && "/compras/nuevo"}
       trail={trail}
       title={purchase.folio}
       status={status}

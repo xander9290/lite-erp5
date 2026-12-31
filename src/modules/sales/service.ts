@@ -8,6 +8,7 @@ import { Decimal, formatMoney } from "@/core/money";
 import { can } from "@/core/permissions";
 import { documentFolio } from "@/core/sequence";
 import type { Prisma } from "@/generated/prisma/client";
+import { addressText, SHIPPING_TYPES, type Address } from "@/core/shipping";
 import { GENERIC_TAX_IDS } from "@/modules/contacts";
 import { cancelStock, postStock } from "@/modules/inventory";
 import { priceOptions } from "@/modules/price-lists";
@@ -136,6 +137,54 @@ function checkFreePrices(
   }
 }
 
+/** Direcciones de un cliente donde se le puede entregar. */
+export const deliverable = {
+  kind: { in: ["DELIVERY", "BOTH"] },
+} satisfies Prisma.ContactAddressWhereInput;
+
+/** Revisa la forma de envío y su dirección; sin logística no se guarda dirección. */
+async function delivery(
+  tx: Tx,
+  companyId: string,
+  { customerId, shippingMethodId, deliveryAddressId }: SaleInput,
+  current: string | null | undefined,
+) {
+  const method =
+    shippingMethodId &&
+    (await tx.shippingMethod.findFirst({ where: { id: shippingMethodId, companyId } }));
+  if (shippingMethodId && (!method || (!method.active && current !== shippingMethodId)))
+    throw new UserError("La forma de envío no existe o está archivada.");
+  const address =
+    method && SHIPPING_TYPES[method.type].logistic && deliveryAddressId
+      ? await tx.contactAddress.findFirst({
+          where: { id: deliveryAddressId, contactId: customerId, ...deliverable },
+        })
+      : null;
+  if (method && SHIPPING_TYPES[method.type].logistic && deliveryAddressId && !address)
+    throw new UserError("La dirección ya no es de entrega de este cliente. Elige otra.");
+  return { shippingMethodId, address };
+}
+
+/** La dirección como queda en la venta confirmada. */
+async function deliverTo(
+  tx: Tx,
+  {
+    shippingMethodId,
+    deliveryAddressId,
+  }: { shippingMethodId: string | null; deliveryAddressId: string | null },
+) {
+  if (!shippingMethodId) throw new UserError("Elige la distribución: cómo se entrega la venta.");
+  const { type, name } = await tx.shippingMethod.findUniqueOrThrow({
+    where: { id: shippingMethodId },
+  });
+  if (!SHIPPING_TYPES[type].logistic) return undefined;
+  const found =
+    deliveryAddressId && (await tx.contactAddress.findUnique({ where: { id: deliveryAddressId } }));
+  if (!found) throw new UserError(`Elige la dirección de entrega: ${name} la necesita.`);
+  const { label, street, neighborhood, city, state, zip, country } = found;
+  return { label, street, neighborhood, city, state, zip, country } satisfies Address;
+}
+
 /** Con RFC propio la venta lleva su factura; las demás van en la global. */
 export const getsInvoice = (taxId: string | null) => !!taxId && !GENERIC_TAX_IDS.includes(taxId);
 
@@ -151,6 +200,12 @@ export function saveSale(ctx: Ctx, id: string | null, input: SaleInput) {
       where: { id: customerId, companyId, active: true, isCustomer: true },
     });
     if (!customer) throw new UserError("El cliente no existe o está archivado.");
+    const { shippingMethodId, address } = await delivery(
+      tx,
+      companyId,
+      input,
+      current?.shippingMethodId,
+    );
     const cfdiUse = getsInvoice(customer.taxId) ? input.cfdiUse : null;
     if (!(await tx.warehouse.count({ where: { id: warehouseId, companyId, active: true } })))
       throw new UserError("El almacén no existe o está archivado.");
@@ -175,6 +230,8 @@ export function saveSale(ctx: Ctx, id: string | null, input: SaleInput) {
       attendedById,
       date: new Date(input.date),
       cfdiUse,
+      shippingMethodId,
+      deliveryAddressId: address?.id ?? null,
       notes,
       subtotal,
       total,
@@ -192,6 +249,8 @@ export function saveSale(ctx: Ctx, id: string | null, input: SaleInput) {
       salespersonId,
       attendedById,
       cfdiUse,
+      shippingMethodId,
+      deliverTo: address && addressText(address),
       total: total.toFixed(2),
       lines: rows.map((r) => ({
         productId: r.productId,
@@ -232,6 +291,8 @@ export function confirmSale(ctx: Ctx, id: string, confirmed = false) {
       throw new UserError(
         `${customer.name} no tiene lista de precios. Asígnale una para confirmar la venta.`,
       );
+
+    const destination = await deliverTo(tx, sale);
 
     const { rows, netPrices, subtotal, total } = await buildLines(
       tx,
@@ -304,6 +365,7 @@ export function confirmSale(ctx: Ctx, id: string, confirmed = false) {
         total,
         balance: total,
         dueDate,
+        deliverTo: destination,
         stockDocumentId: stock?.id,
       },
     });

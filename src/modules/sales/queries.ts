@@ -8,12 +8,13 @@ import { contains, inDates, pageArgs, sortBy, type ListParams } from "@/core/lis
 import { decimalText, Decimal, formatMoney } from "@/core/money";
 import { can } from "@/core/permissions";
 import { CFDI_USES } from "@/core/sat";
+import { addressText, SHIPPING_TYPES, type Address } from "@/core/shipping";
 import { GENERIC_TAX_IDS } from "@/modules/contacts";
 import { availableStock } from "@/modules/inventory";
 import { priceOptions } from "@/modules/price-lists";
 import { PAYMENT_METHODS } from "@/core/payment-methods";
 import { type SaleValues } from "./schemas";
-import { customerBalance, getsInvoice, LIVE } from "./service";
+import { customerBalance, deliverable, getsInvoice, LIVE } from "./service";
 
 /** El público va en la factura global; los extranjeros todavía no se facturan. */
 const [PUBLIC, FOREIGN] = GENERIC_TAX_IDS;
@@ -105,7 +106,12 @@ export async function listSales({ companyId }: Ctx, params: ListParams, open = f
   const [rows, total] = await Promise.all([
     db.sale.findMany({
       where,
-      include: { salesperson: person, attendedBy: person, ...billing },
+      include: {
+        salesperson: person,
+        attendedBy: person,
+        shippingMethod: { select: { name: true } },
+        ...billing,
+      },
       orderBy: sortBy<Prisma.SaleOrderByWithRelationInput>(
         params,
         {
@@ -115,6 +121,7 @@ export async function listSales({ companyId }: Ctx, params: ListParams, open = f
           cliente: (customerName) => ({ customerName }),
           vendedor: (name) => ({ salesperson: { user: { name } } }),
           atendio: (name) => ({ attendedBy: { user: { name } } }),
+          distribucion: (name) => ({ shippingMethod: { name } }),
           total: (total) => ({ total }),
           saldo: (balance) => ({ balance }),
         },
@@ -133,6 +140,7 @@ export async function listSales({ companyId }: Ctx, params: ListParams, open = f
       customer: s.customerName,
       salesperson: s.salesperson.user.name,
       attendedBy: s.attendedBy.user.name,
+      shipping: s.shippingMethod?.name,
       status: s.status,
       invoice: invoiceState(s, returned.includes(s.id)),
       total: formatMoney(s.total),
@@ -349,10 +357,25 @@ export async function saleProducts(ctx: Ctx, ids: string[]) {
 export type SaleProduct = Awaited<ReturnType<typeof saleProducts>>[number];
 
 /** Lo que el vendedor necesita saber del cliente elegido. */
+/** Formas de envío activas, más la que ya tenga la venta. */
+export const shippingOptions = async ({ companyId }: Ctx, current = "") =>
+  (
+    await db.shippingMethod.findMany({
+      where: { companyId, OR: [{ active: true }, { id: current }] },
+      orderBy: { name: "asc" },
+    })
+  ).map((m) => ({ value: m.id, label: m.name, logistic: SHIPPING_TYPES[m.type].logistic }));
+export type ShippingOption = Awaited<ReturnType<typeof shippingOptions>>[number];
+
 export async function saleCustomer({ companyId }: Ctx, id: string) {
   const c = await db.contact.findFirst({
     where: { id, companyId, isCustomer: true },
-    include: { priceList: true, paymentTerm: true, salesperson: true },
+    include: {
+      priceList: true,
+      paymentTerm: true,
+      salesperson: true,
+      addresses: { where: deliverable, orderBy: { position: "asc" } },
+    },
   });
   if (!c) return null;
   return {
@@ -360,6 +383,9 @@ export async function saleCustomer({ companyId }: Ctx, id: string) {
     priceListName: c.priceList?.name,
     getsInvoice: getsInvoice(c.taxId),
     cfdiUse: c.cfdiUse ?? "",
+    addresses: c.addresses.map((a) => ({ value: a.id, label: addressText(a) })),
+    /** Solo se propone si es la única; entre varias, la elige el vendedor. */
+    addressId: c.addresses.length === 1 ? c.addresses[0].id : "",
     salespersonId: c.salesperson?.active ? c.salesperson.id : null,
     credit: c.creditLimit.greaterThan(0)
       ? [formatMoney(c.creditLimit), c.paymentTerm?.name].filter(Boolean).join(", ")
@@ -385,6 +411,8 @@ export async function getSaleValues({ companyId }: Ctx, id: string): Promise<Sal
       attendedById: s.attendedById,
       date: dateText(s.date),
       cfdiUse: s.cfdiUse ?? "",
+      shippingMethodId: s.shippingMethodId ?? "",
+      deliveryAddressId: s.deliveryAddressId ?? "",
       notes: s.notes,
       lines: s.lines.map((l) => ({
         productId: l.productId,
@@ -419,6 +447,8 @@ export async function getSale(ctx: Ctx, id: string) {
       payments: { include: { payment: true }, orderBy: { payment: { createdAt: "asc" } } },
       returns: { orderBy: { createdAt: "asc" } },
       ...billing,
+      shippingMethod: true,
+      deliveryAddress: true,
     },
   });
   if (!s) return null;
@@ -438,6 +468,7 @@ export async function getSale(ctx: Ctx, id: string) {
     cost = cost.plus(l.unitCost.times(left));
   }
   const margin = sold.minus(cost);
+  const destination = (s.deliverTo as Address | null) ?? s.deliveryAddress;
   return {
     id: s.id,
     folio: s.folio,
@@ -454,6 +485,9 @@ export async function getSale(ctx: Ctx, id: string) {
     dueDate: dateLabel(s.dueDate),
     overdue: s.balance.greaterThan(0) && dateText(s.dueDate) < today(),
     notes: s.notes,
+    shipping: s.shippingMethod?.name,
+    /** Confirmada, la copia; en borrador, la dirección actual. */
+    deliverTo: destination && addressText(destination),
     cfdiUse: s.cfdiUse && `${s.cfdiUse} · ${CFDI_USES[s.cfdiUse]}`,
     invoice: invoiceState(
       s,

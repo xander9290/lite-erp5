@@ -8,6 +8,7 @@ const ACTIONS: Record<string, string> = { create: "Creó", update: "Modificó" }
 const ENTITIES: Record<string, string> = {
   category: "Categoría",
   paymentTerm: "Plazo de pago",
+  shippingMethod: "Forma de envío",
   company: "Empresa",
   contact: "Contacto",
   customField: "Campo personalizado",

@@ -11,6 +11,7 @@ export default async function CustomFieldPage({ params }: PageProps<"/campos/[id
   if (!field) notFound();
   return (
     <Sheet
+      create="/campos/nuevo"
       trail={[{ href: "/campos", label: "Campos personalizados" }]}
       tools={can(ctx.permissions, "audit.read") && <HistoryButton entity="customField" id={id} />}
       title={field.label}

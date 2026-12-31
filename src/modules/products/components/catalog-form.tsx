@@ -1,10 +1,12 @@
 "use client";
 import { SAT_TAXES } from "@/core/sat";
+import { SHIPPING_TYPES, type ShippingType } from "@/core/shipping";
 import { Form, type Option } from "@/ui/form";
 import { saveCatalog } from "../actions";
 import {
   categorySchema,
   paymentTermSchema,
+  shippingMethodSchema,
   taxSchema,
   unitSchema,
   type CatalogKind,
@@ -23,7 +25,7 @@ export function CatalogForm({ kind, id = "", row, parents = [], readOnly }: Prop
   const save = (input: CatalogValues) => saveCatalog({ id: id || null, input });
   const common = {
     readOnly,
-    successHref: (savedId: string) => (id ? undefined : `/catalogos/${kind}/${savedId}`),
+    successHref: id ? undefined : (savedId: string) => `/catalogos/${kind}/${savedId}`,
   };
   const name = { name: "name", label: "Nombre" } as const;
   const active = {
@@ -135,6 +137,31 @@ export function CatalogForm({ kind, id = "", row, parents = [], readOnly }: Prop
           schema={paymentTermSchema}
           defaultValues={row?.kind === kind ? row.values : { name: "", days: "", active: true }}
           fields={[name, { name: "days", label: "Días", type: "integer" }, active]}
+          onSubmit={(values) => save({ kind, values })}
+        />
+      );
+    case "envios":
+      return (
+        <Form
+          {...common}
+          schema={shippingMethodSchema}
+          defaultValues={
+            row?.kind === kind ? row.values : { name: "", type: "" as ShippingType, active: true }
+          }
+          fields={[
+            name,
+            {
+              name: "type",
+              label: "Tipo",
+              type: "select",
+              options: Object.entries(SHIPPING_TYPES).map(([value, t]) => ({
+                value,
+                label: `${t.label} (${t.logistic ? "logístico" : "servicio en tienda"})`,
+              })),
+              help: "Los logísticos piden la dirección de entrega del cliente.",
+            },
+            active,
+          ]}
           onSubmit={(values) => save({ kind, values })}
         />
       );

@@ -22,6 +22,7 @@ export default async function CollectionPage({ params }: PageProps<"/cobros/[id]
   const needsComplement = missing.has(id);
   return (
     <Sheet
+      create={can(ctx.permissions, "sale.collect") && "/cobros/nuevo"}
       trail={[{ href: "/cobros", label: "Cobros" }]}
       title={payment.folio}
       tools={can(ctx.permissions, "audit.read") && <HistoryButton entity="payment" id={id} />}

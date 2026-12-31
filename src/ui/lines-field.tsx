@@ -1,6 +1,7 @@
 "use client";
 import { Plus, Trash2 } from "lucide-react";
-import type { ReactNode } from "react";
+import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
+import { focusSubmit } from "./focus";
 import type { Option } from "./form";
 import { DateField } from "./date-field";
 import { isNumberKind, NumberField, type NumberKind } from "./number-field";
@@ -46,6 +47,8 @@ type Props<T extends FieldValues> = {
   readOnly?: boolean;
 };
 
+const FIELD = "input:enabled, select:enabled";
+
 /** Relación o2m: filas editables dentro del formulario. */
 export function LinesField<T extends FieldValues>({
   form,
@@ -61,12 +64,40 @@ export function LinesField<T extends FieldValues>({
     name: name as unknown as ArrayPath<T>,
     keyName: "key",
   });
+  const body = useRef<HTMLTableSectionElement>(null);
+  const add = useRef<HTMLButtonElement>(null);
+  /** Fila que recibe el foco cuando cambie el número de filas. */
+  const target = useRef<number>(undefined);
+  // El foco propio de react-hook-form se salta los buscadores y cae en la segunda columna.
+  useEffect(() => {
+    if (target.current === undefined) return;
+    const row = body.current?.rows[Math.min(target.current, fields.length - 1)];
+    target.current = undefined;
+    (row?.querySelector<HTMLElement>(FIELD) ?? add.current)?.focus();
+  }, [fields.length]);
+
+  /** Enter en una última línea vacía termina la captura. */
+  function finish(e: KeyboardEvent<HTMLElement>) {
+    const last = fields.length - 1;
+    const input = e.target as HTMLInputElement;
+    if (e.key !== "Enter" || !last || input !== body.current?.rows[last]?.querySelector(FIELD))
+      return;
+    if (input.value || input.hasAttribute("aria-activedescendant")) return;
+    const row = form.getValues(`${name}.${last}` as Path<T>) as Record<string, unknown>;
+    if (Object.entries(emptyRow).some(([key, value]) => row[key] !== value)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const owner = input.form;
+    remove(last);
+    if (owner) focusSubmit(owner);
+  }
+
   const errors = form.formState.errors;
   const listError = get(errors, name) as
     { message?: string; root?: { message?: string } } | undefined;
   const message = listError?.root?.message ?? listError?.message;
   return (
-    <div className="flex min-w-0 flex-col">
+    <div data-lines className="flex min-w-0 flex-col">
       {fields.length > 0 && (
         <div className="overflow-x-auto">
           <table className="lines table">
@@ -86,7 +117,7 @@ export function LinesField<T extends FieldValues>({
                 </th>
               </tr>
             </thead>
-            <tbody>
+            <tbody ref={body} onKeyDownCapture={finish}>
               {fields.map((row, i) => (
                 <tr key={row.key}>
                   <td className="tabular-nums opacity-60">{i + 1}</td>
@@ -164,7 +195,11 @@ export function LinesField<T extends FieldValues>({
                         type="button"
                         className="btn btn-square btn-ghost btn-xs"
                         aria-label={`Quitar fila ${i + 1}`}
-                        onClick={() => remove(i)}
+                        onClick={(e) => {
+                          // Con el teclado, el clic no trae posición.
+                          if (e.detail === 0) target.current = i;
+                          remove(i);
+                        }}
                       >
                         <Trash2 size={14} aria-hidden="true" />
                       </button>
@@ -179,9 +214,14 @@ export function LinesField<T extends FieldValues>({
       <div className="flex flex-wrap items-start gap-3 p-3 empty:hidden">
         {!readOnly && (
           <button
+            ref={add}
+            data-add-line
             type="button"
             className="btn btn-secondary btn-sm"
-            onClick={() => append(emptyRow as FieldArray<T, ArrayPath<T>>)}
+            onClick={() => {
+              target.current = fields.length;
+              append(emptyRow as FieldArray<T, ArrayPath<T>>, { shouldFocus: false });
+            }}
           >
             <Plus size={15} aria-hidden="true" />
             Agregar línea

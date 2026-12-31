@@ -182,7 +182,7 @@ export function ContactForm({
         },
       ]}
       onSubmit={(values, confirmed) => saveContact({ id: id ?? null, values, confirmed })}
-      successHref={(savedId) => (id ? undefined : `/contactos/${list}/${savedId}`)}
+      successHref={id ? undefined : (savedId) => `/contactos/${list}/${savedId}`}
     />
   );
 }

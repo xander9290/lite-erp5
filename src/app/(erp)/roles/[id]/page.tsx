@@ -11,6 +11,7 @@ export default async function RolePage({ params }: PageProps<"/roles/[id]">) {
   if (!role) notFound();
   return (
     <Sheet
+      create="/roles/nuevo"
       trail={[{ href: "/roles", label: "Roles" }]}
       tools={can(ctx.permissions, "audit.read") && <HistoryButton entity="role" id={role.id} />}
       title={role.name}

@@ -12,6 +12,7 @@ export default async function CatalogRowPage({ params }: PageProps<"/catalogos/[
   if (!row) notFound();
   return (
     <Sheet
+      create={can(ctx.permissions, "catalog.write") && `/catalogos/${tipo}/nuevo`}
       trail={[{ href: `/catalogos/${tipo}`, label: CATALOGS[row.kind].title }]}
       tools={
         can(ctx.permissions, "audit.read") && (

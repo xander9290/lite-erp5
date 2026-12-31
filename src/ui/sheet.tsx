@@ -11,6 +11,8 @@ type Props = {
   /** Pantallas anteriores en la ruta de navegación. */
   trail?: LinkTo[];
   action?: LinkTo | false;
+  /** En un registro ya creado: la pantalla para crear otro. */
+  create?: string | false;
   tools?: ReactNode;
   /** Para listas: el contenido se encarga de su propio desplazamiento. */
   fill?: boolean;
@@ -36,7 +38,17 @@ export function SheetActions({ children }: { children: ReactNode }) {
  * Hoja: marco común de listas y formularios. Llena la pantalla y solo se desplaza su cuerpo,
  * para que ruta, acciones y etapas sigan a la vista. Dentro de otra, mide lo que su contenido.
  */
-export function Sheet({ title, trail = [], action, tools, fill, status, children, below }: Props) {
+export function Sheet({
+  title,
+  trail = [],
+  action,
+  create,
+  tools,
+  fill,
+  status,
+  children,
+  below,
+}: Props) {
   const [header, setHeader] = useState<HTMLElement | null>(null);
   const nested = useInSheet();
   return (
@@ -62,6 +74,12 @@ export function Sheet({ title, trail = [], action, tools, fill, status, children
             </li>
           </ol>
         </nav>
+        {create && (
+          <Link href={create} className="btn btn-ghost btn-sm">
+            <Plus size={15} aria-hidden="true" />
+            Nuevo
+          </Link>
+        )}
         {tools}
         {action && (
           <Link

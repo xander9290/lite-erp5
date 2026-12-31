@@ -75,7 +75,7 @@ export function RoleForm({ id, role }: { id?: string; role?: RoleValues }) {
         },
       ]}
       onSubmit={(values) => (id ? updateRole({ id, ...values }) : createRole(values))}
-      successHref={(savedId) => (id ? undefined : `/roles/${savedId}`)}
+      successHref={id ? undefined : (savedId) => `/roles/${savedId}`}
     />
   );
 }

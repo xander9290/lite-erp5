@@ -16,6 +16,7 @@ export default async function PaymentPage({ params }: PageProps<"/pagos/[id]">) 
   if (!payment) notFound();
   return (
     <Sheet
+      create={can(ctx.permissions, "supplierInvoice.pay") && "/pagos/nuevo"}
       trail={[{ href: "/pagos", label: "Pagos" }]}
       title={payment.folio}
       tools={

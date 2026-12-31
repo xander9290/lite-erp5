@@ -15,7 +15,7 @@ import {
   saveSale,
 } from "../actions";
 import { priceLines } from "../pricing";
-import type { SaleCustomer, SaleProduct } from "../queries";
+import type { SaleCustomer, SaleProduct, ShippingOption } from "../queries";
 import { saleSchema, type SaleValues } from "../schemas";
 import { SaleActions } from "./sale-actions";
 
@@ -40,7 +40,8 @@ function PriceSourceCell({ form, row, products, canPrice }: CellProps & { canPri
       aria-label={`Precio de, fila ${row + 1}`}
       className="select w-full select-sm"
       value={line.source}
-      disabled={!product}
+      // No espera los precios: con Enter se pasa siempre por las mismas columnas.
+      disabled={!line.productId}
       onChange={(e) => {
         const source = e.target.value;
         // El precio libre parte del que ya tenía la línea.
@@ -199,6 +200,7 @@ type Props = {
   products?: SaleProduct[];
   warehouses: Option[];
   members: Option[];
+  shipping: ShippingOption[];
   /** Quien usa el sistema. */
   me: string;
   today: string;
@@ -233,6 +235,7 @@ export function SaleForm(props: Props) {
       shouldDirty: true,
     });
     form.setValue("cfdiUse", next.getsInvoice ? next.cfdiUse : "", { shouldDirty: true });
+    form.setValue("deliveryAddressId", next.addressId, { shouldDirty: true });
     // Las líneas que seguían la lista del cliente anterior toman la del nuevo.
     form.getValues("lines").forEach((l, i) => {
       if (l.source === defaultSource)
@@ -262,6 +265,8 @@ export function SaleForm(props: Props) {
           attendedById: me,
           date: props.today,
           cfdiUse: "",
+          shippingMethodId: "",
+          deliveryAddressId: "",
           notes: "",
           lines: [emptyRow],
         }
@@ -292,23 +297,36 @@ export function SaleForm(props: Props) {
           help: "Quien atendió esta venta.",
         },
         { name: "warehouseId", label: "Almacén", type: "search", options: warehouses },
-        ...(customer?.getsInvoice
-          ? [
-              {
-                name: "cfdiUse" as const,
-                label: "Uso de CFDI",
-                section: "Venta",
-                type: "search" as const,
-                options: cfdiUseOptions,
-                help: "Nace con el habitual del cliente. Cámbialo si pidió otro para esta venta.",
-              },
-            ]
-          : []),
         {
-          name: "date",
-          label: "Fecha",
-          section: customer?.getsInvoice ? undefined : "Venta",
-          type: "date",
+          name: "cfdiUse",
+          label: "Uso de CFDI",
+          section: "Venta",
+          type: "search",
+          options: cfdiUseOptions,
+          when: () => !!customer?.getsInvoice,
+          help: "Nace con el habitual del cliente. Cámbialo si pidió otro para esta venta.",
+        },
+        { name: "date", label: "Fecha", type: "date" },
+        {
+          name: "shippingMethodId",
+          label: "Distribución",
+          type: "search",
+          options: props.shipping,
+          help: props.shipping.length
+            ? undefined
+            : "Las formas de envío se crean en Ventas › Configuración.",
+        },
+        {
+          name: "deliveryAddressId",
+          label: "Entregar en",
+          type: "search",
+          options: customer?.addresses ?? [],
+          when: (form) =>
+            !!props.shipping.find((s) => s.value === form.watch("shippingMethodId"))?.logistic,
+          help:
+            customer && !customer.addresses.length
+              ? "No tiene direcciones de entrega. Agrégale una en Contactos."
+              : undefined,
         },
         {
           name: "lines",

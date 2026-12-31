@@ -3,7 +3,7 @@ import { today } from "@/core/dates";
 import { can } from "@/core/permissions";
 import { memberOptions, myMembershipId } from "@/modules/admin";
 import { usesLots, warehouseOptions } from "@/modules/inventory";
-import { SaleForm } from "@/modules/sales";
+import { SaleForm, shippingOptions } from "@/modules/sales";
 import { Sheet } from "@/ui/sheet";
 import { Steps } from "@/ui/steps";
 
@@ -18,6 +18,7 @@ export default async function NewSalePage() {
       <SaleForm
         warehouses={await warehouseOptions(ctx)}
         members={await memberOptions(ctx)}
+        shipping={await shippingOptions(ctx)}
         me={await myMembershipId(ctx)}
         today={today()}
         lots={await usesLots(ctx)}

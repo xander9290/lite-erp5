@@ -65,6 +65,7 @@ model ContactAddress {
   zip          String?
   country      String
   isPrimary    Boolean     @default(false)
+  sales        Sale[]
 
   @@index([contactId])
 }

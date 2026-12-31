@@ -10,6 +10,8 @@ Aprobado y programado el 2026-12-29.
 - **Uso de CFDI:** nace con el habitual del cliente y el vendedor lo cambia si pidió otro para esa venta. Se propone al facturar, donde todavía puede cambiarse. No aparece en ventas que van en la factura global.
 - Al confirmar guarda su propia copia de cliente, precios e impuestos.
 
+- **Distribución:** forma de envío y dirección de entrega, en [Distribución](distribucion.md).
+
 ## Precio y descuento
 - La línea nace con el precio de la lista del cliente. Una columna permite elegir otra lista activa o el precio base.
 - La línea guarda el precio y de qué lista salió. El volumen cuenta la suma del producto en toda la venta.
