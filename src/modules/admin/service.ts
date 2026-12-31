@@ -6,9 +6,10 @@ import { db, type Tx } from "@/core/db";
 import { UserError } from "@/core/errors";
 import { can } from "@/core/permissions";
 import { createContactDefaults } from "@/modules/contacts";
-import { createDefaultWarehouse } from "@/modules/inventory";
+import { createDefaultBranch } from "@/modules/inventory";
 import { createProductDefaults } from "@/modules/products";
 import type {
+  BranchInput,
   CompanyInput,
   CustomFieldInput,
   MemberInput,
@@ -40,10 +41,12 @@ export function createCompany(userId: string, input: NewCompanyInput) {
     const role = await tx.role.create({
       data: { companyId: company.id, name: "Administrador", permissions: ["*"] },
     });
-    await tx.membership.create({ data: { userId, companyId: company.id, roleId: role.id } });
+    await tx.membership.create({
+      data: { userId, companyId: company.id, roleId: role.id, allBranches: true },
+    });
     await createContactDefaults(tx, company.id);
     await createProductDefaults(tx, company.id);
-    await createDefaultWarehouse(tx, company.id);
+    await createDefaultBranch(tx, company.id);
     await audit(tx, { userId, companyId: company.id }, "create", "company", company.id, input);
     return company;
   });
@@ -57,6 +60,43 @@ export function updateCompany(ctx: Ctx, input: CompanyInput) {
     });
     await audit(tx, ctx, "update", "company", ctx.companyId, input);
   });
+}
+
+export function saveBranch(ctx: Ctx, id: string | null, input: BranchInput) {
+  const { companyId } = ctx;
+  return db.$transaction(async (tx) => {
+    if (id && !input.active) {
+      if (await tx.warehouse.count({ where: { companyId, branchId: id, active: true } }))
+        throw new UserError("Tiene almacenes activos. Archívalos o pásalos a otra sucursal.");
+      if (!(await tx.branch.count({ where: { companyId, active: true, NOT: { id } } })))
+        throw new UserError("Debe quedar al menos una sucursal activa.");
+    }
+    const branch = id
+      ? await tx.branch.update({ where: { id, companyId }, data: input })
+      : await tx.branch.create({ data: { ...input, companyId } });
+    await audit(tx, ctx, id ? "update" : "create", "branch", branch.id, input);
+    return branch;
+  });
+}
+
+/** Las sucursales que se darán a un usuario; nadie da acceso a una donde no trabaja. */
+async function grantableBranches(
+  tx: Tx,
+  ctx: Ctx,
+  input: Pick<MemberInput, "allBranches" | "branchIds">,
+) {
+  const { allBranches } = input;
+  const found = await tx.branch.findMany({
+    where: {
+      companyId: ctx.companyId,
+      active: true,
+      ...(!allBranches && { id: { in: input.branchIds } }),
+    },
+  });
+  if (!found.length) throw new UserError("La sucursal no existe o está archivada.");
+  if (!found.every((b) => ctx.branchIds.includes(b.id)))
+    throw new UserError("No puedes dar acceso a sucursales donde tú no trabajas.");
+  return { allBranches, branches: allBranches ? [] : found.map(({ id }) => ({ id })) };
 }
 
 export function saveRole(ctx: Ctx, id: string | null, input: RoleInput) {
@@ -87,10 +127,22 @@ export async function createUser(ctx: Ctx, input: NewUserInput) {
         data: { userId: user.id, accountId: user.id, providerId: "credential", password },
       });
     }
+    const { allBranches, branches } = await grantableBranches(tx, ctx, input);
     const member = await tx.membership.create({
-      data: { userId: user.id, companyId: ctx.companyId, roleId: input.roleId },
+      data: {
+        userId: user.id,
+        companyId: ctx.companyId,
+        roleId: input.roleId,
+        allBranches,
+        branches: { connect: branches },
+      },
     });
-    await audit(tx, ctx, "create", "user", user.id, { email: user.email, roleId: input.roleId });
+    await audit(tx, ctx, "create", "user", user.id, {
+      email: user.email,
+      roleId: input.roleId,
+      allBranches,
+      branchIds: branches.map((b) => b.id),
+    });
     return member;
   });
 }
@@ -106,8 +158,18 @@ export function updateMember(ctx: Ctx, id: string, input: MemberInput) {
     if (member.userId === ctx.userId) throw new UserError("No puedes cambiar tu propio acceso.");
     assertCovers(ctx, member.role.permissions);
     await grantableRole(tx, ctx, input.roleId);
-    await tx.membership.update({ where: { id, companyId: ctx.companyId }, data: input });
-    await audit(tx, ctx, "update", "user", member.userId, input);
+    const { allBranches, branches } = await grantableBranches(tx, ctx, input);
+    const { roleId, active } = input;
+    await tx.membership.update({
+      where: { id, companyId: ctx.companyId },
+      data: { roleId, active, allBranches, branches: { set: branches } },
+    });
+    await audit(tx, ctx, "update", "user", member.userId, {
+      roleId,
+      active,
+      allBranches,
+      branchIds: branches.map((b) => b.id),
+    });
   });
 }
 

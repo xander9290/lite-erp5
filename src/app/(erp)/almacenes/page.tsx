@@ -35,6 +35,7 @@ export default async function WarehousesPage({ searchParams }: PageProps<"/almac
         {...await listWarehouses(ctx, params)}
         columns={[
           { label: "Nombre", render: (w) => w.name },
+          { label: "Sucursal", render: (w) => w.branch.name },
           {
             label: "Existencias negativas",
             render: (w) => (w.allowNegative ? "Permitidas" : "No permitidas"),

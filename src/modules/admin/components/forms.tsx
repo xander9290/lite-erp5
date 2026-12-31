@@ -9,10 +9,19 @@ import {
   updateCompany,
   updateMember,
   updateRole,
+  saveBranch,
 } from "../actions";
 import { PermissionMatrix } from "./permission-matrix";
 import { regimeOptions } from "@/core/sat";
-import { companySchema, memberSchema, newUserSchema, roleSchema } from "../schemas";
+import {
+  branchSchema,
+  companySchema,
+  memberSchema,
+  newPassword,
+  newUserSchema,
+  roleSchema,
+  type BranchValues,
+} from "../schemas";
 
 type CompanyValues = z.input<typeof companySchema>;
 type RoleValues = z.input<typeof roleSchema>;
@@ -60,6 +69,62 @@ export function CompanyForm({ company }: { company?: CompanyValues }) {
   );
 }
 
+export function BranchForm({ id, branch }: { id?: string; branch?: BranchValues }) {
+  return (
+    <Form
+      schema={branchSchema}
+      defaultValues={branch ?? { name: "", code: "", address: "", zip: "", active: true }}
+      fields={[
+        { name: "name", label: "Nombre" },
+        {
+          name: "code",
+          label: "Código",
+          help: "Va en los folios después del de la empresa, como DEMO-MTZ-VTA-00001. Un código nuevo empieza su numeración.",
+        },
+        { name: "address", label: "Dirección", help: "Opcional; sale en las ventas impresas." },
+        {
+          name: "zip",
+          label: "Código postal",
+          help: "Lugar de expedición de sus facturas. Vacío usa el de la empresa.",
+        },
+        ...(branch
+          ? [
+              {
+                name: "active" as const,
+                label: "Activa",
+                type: "checkbox" as const,
+                help: "Desactívala para archivarla. Debe quedar sin almacenes activos.",
+              },
+            ]
+          : []),
+      ]}
+      onSubmit={(values) => saveBranch({ id: id ?? null, values })}
+      successHref={id ? undefined : (savedId) => `/sucursales/${savedId}`}
+    />
+  );
+}
+
+/** Con una sola sucursal no hay nada que elegir. */
+const branchFields = (branches: Option[]) =>
+  branches.length > 1
+    ? [
+        {
+          name: "allBranches" as const,
+          label: "Todas las sucursales",
+          type: "checkbox" as const,
+          help: "También las que se abran después.",
+        },
+        {
+          name: "branchIds" as const,
+          label: "Sucursales",
+          type: "tags" as const,
+          options: branches,
+          when: (form: { watch: (name: "allBranches") => boolean }) => !form.watch("allBranches"),
+          help: "Donde puede capturar, confirmar y cancelar.",
+        },
+      ]
+    : [];
+
 export function RoleForm({ id, role }: { id?: string; role?: RoleValues }) {
   return (
     <Form
@@ -80,11 +145,18 @@ export function RoleForm({ id, role }: { id?: string; role?: RoleValues }) {
   );
 }
 
-export function NewUserForm({ roles }: { roles: Option[] }) {
+export function NewUserForm({ roles, branches }: { roles: Option[]; branches: Option[] }) {
   return (
     <Form
       schema={newUserSchema}
-      defaultValues={{ name: "", email: "", password: "", roleId: "" }}
+      defaultValues={{
+        name: "",
+        email: "",
+        password: "",
+        roleId: "",
+        allBranches: branches.length < 2,
+        branchIds: [],
+      }}
       fields={[
         { name: "name", label: "Nombre" },
         { name: "email", label: "Correo", type: "email", autoComplete: "off" },
@@ -96,6 +168,7 @@ export function NewUserForm({ roles }: { roles: Option[] }) {
           help: "Si el correo ya tiene cuenta, conserva su nombre y contraseña actuales.",
         },
         { name: "roleId", label: "Rol", type: "search", options: roles },
+        ...branchFields(branches),
       ]}
       onSubmit={createUser}
       successHref={(id) => `/usuarios/${id}`}
@@ -107,10 +180,12 @@ export function MemberForm({
   id,
   member,
   roles,
+  branches,
 }: {
   id: string;
   member: MemberValues;
   roles: Option[];
+  branches: Option[];
 }) {
   return (
     <Form
@@ -118,20 +193,21 @@ export function MemberForm({
       defaultValues={member}
       fields={[
         { name: "roleId", label: "Rol", type: "search", options: roles },
+        ...branchFields(branches),
         {
           name: "active",
           label: "Puede entrar a esta empresa",
           type: "checkbox",
         },
       ]}
-      onSubmit={(values) => updateMember({ id, ...values })}
+      onSubmit={(values) => updateMember({ id, values })}
     />
   );
 }
 
 const passwordSchema = z.object({
   currentPassword: z.string().min(1, "Escribe tu contraseña actual"),
-  newPassword: newUserSchema.shape.password,
+  newPassword: newPassword,
 });
 
 export function PasswordForm() {

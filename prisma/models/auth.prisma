@@ -28,6 +28,9 @@ model Session {
   /// Empresa activa. Se valida contra Membership en cada petición.
   companyId String?
   company   Company? @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  /// Sucursal activa; se valida igual.
+  branchId  String?
+  branch    Branch?  @relation(fields: [branchId], references: [id], onDelete: SetNull)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 

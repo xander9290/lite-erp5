@@ -90,6 +90,7 @@ export async function listSales({ companyId }: Ctx, params: ListParams, open = f
     ...status,
     date: inDates(params),
     ...(filters.cliente && { customerId: filters.cliente }),
+    ...(filters.sucursal && { warehouse: { branchId: filters.sucursal } }),
     ...(filters.producto && {
       lines: { some: { productId: filters.producto } },
     }),
@@ -434,7 +435,7 @@ export async function getSale(ctx: Ctx, id: string) {
     where: { id, companyId },
     include: {
       company: true,
-      warehouse: true,
+      warehouse: { include: { branch: true } },
       salesperson: person,
       attendedBy: person,
       lines: {
@@ -481,6 +482,7 @@ export async function getSale(ctx: Ctx, id: string) {
     attendedBy: s.attendedBy.user.name,
     warehouseId: s.warehouseId,
     warehouse: s.warehouse.name,
+    branch: s.warehouse.branch,
     date: dateLabel(s.date),
     dueDate: dateLabel(s.dueDate),
     overdue: s.balance.greaterThan(0) && dateText(s.dueDate) < today(),

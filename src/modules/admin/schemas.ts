@@ -21,6 +21,24 @@ export const companySchema = z.object({
   fiscalZip: satKey(/^\d{5}$/, "Son 5 dígitos"),
 });
 
+export const branchSchema = z.object({
+  name,
+  code: companySchema.shape.code,
+  address: z.string().trim().max(300),
+  /** Vacío toma el de la empresa. */
+  zip: companySchema.shape.fiscalZip,
+  active: z.boolean(),
+});
+
+/** Dónde trabaja un usuario. */
+const branches = {
+  allBranches: z.boolean(),
+  branchIds: z.array(z.string()),
+};
+const hasBranch = (v: { allBranches: boolean; branchIds: string[] }) =>
+  v.allBranches || v.branchIds.length > 0;
+const NO_BRANCH = { path: ["branchIds"], message: "Elige al menos una sucursal" };
+
 export const roleSchema = z.object({
   name,
   permissions: z
@@ -29,17 +47,25 @@ export const roleSchema = z.object({
     .transform(withImplied),
 });
 
-export const newUserSchema = z.object({
-  name,
-  email: z.string().trim().toLowerCase().pipe(z.email("Correo no válido")),
-  password: z.string().min(10, "Mínimo 10 caracteres").max(128),
-  roleId: z.string().min(1, "Elige un rol"),
-});
+export const newPassword = z.string().min(10, "Mínimo 10 caracteres").max(128);
 
-export const memberSchema = z.object({
-  roleId: z.string().min(1, "Elige un rol"),
-  active: z.boolean(),
-});
+export const newUserSchema = z
+  .object({
+    name,
+    email: z.string().trim().toLowerCase().pipe(z.email("Correo no válido")),
+    password: newPassword,
+    roleId: z.string().min(1, "Elige un rol"),
+    ...branches,
+  })
+  .refine(hasBranch, NO_BRANCH);
+
+export const memberSchema = z
+  .object({
+    roleId: z.string().min(1, "Elige un rol"),
+    ...branches,
+    active: z.boolean(),
+  })
+  .refine(hasBranch, NO_BRANCH);
 
 export const customFieldSchema = z
   .object({
@@ -69,6 +95,8 @@ export type CustomFieldInput = z.output<typeof customFieldSchema>;
 export type CompanyInput = z.output<typeof companySchema>;
 /** Los datos fiscales pueden llegar después. */
 export type NewCompanyInput = Pick<CompanyInput, "name" | "code" | "taxId"> & Partial<CompanyInput>;
+export type BranchValues = z.input<typeof branchSchema>;
+export type BranchInput = z.output<typeof branchSchema>;
 export type RoleInput = z.output<typeof roleSchema>;
 export type NewUserInput = z.output<typeof newUserSchema>;
 export type MemberInput = z.output<typeof memberSchema>;

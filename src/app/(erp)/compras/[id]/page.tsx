@@ -73,8 +73,9 @@ export default async function PurchasePage({ params }: PageProps<"/compras/[id]"
     </>
   );
   const tools = can(ctx.permissions, "audit.read") && <HistoryButton entity="purchase" id={id} />;
-  const canWrite = can(ctx.permissions, "purchase.write");
-  const canConfirm = can(ctx.permissions, "purchase.confirm");
+  const isMine = ctx.branchIds.includes(purchase.branchId);
+  const canWrite = isMine && can(ctx.permissions, "purchase.write");
+  const canConfirm = isMine && can(ctx.permissions, "purchase.confirm");
 
   if (purchase.status === "DRAFT" && canWrite) {
     const values = (await getPurchaseValues(ctx, id))!;
@@ -93,7 +94,10 @@ export default async function PurchasePage({ params }: PageProps<"/compras/[id]"
             values.lines.map((l) => l.productId),
             values.supplierId,
           )}
-          warehouses={await warehouseOptions(ctx, [values.warehouseId])}
+          warehouses={await warehouseOptions(ctx, {
+            branchId: purchase.branchId,
+            current: [values.warehouseId],
+          })}
           members={await memberOptions(ctx, values.buyerId)}
           me={await myMembershipId(ctx)}
           today={today()}
@@ -104,7 +108,7 @@ export default async function PurchasePage({ params }: PageProps<"/compras/[id]"
   }
 
   const isConfirmed = purchase.status === "CONFIRMED";
-  const canReceive = isConfirmed && can(ctx.permissions, "purchase.receive");
+  const canReceive = isMine && isConfirmed && can(ctx.permissions, "purchase.receive");
   const canInvoice =
     isConfirmed &&
     can(ctx.permissions, "supplierInvoice.write") &&
@@ -179,7 +183,7 @@ export default async function PurchasePage({ params }: PageProps<"/compras/[id]"
           )}
         </>
       }
-      create={canWrite && "/compras/nuevo"}
+      create={can(ctx.permissions, "purchase.write") && "/compras/nuevo"}
       trail={trail}
       title={purchase.folio}
       status={status}

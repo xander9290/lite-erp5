@@ -8,7 +8,7 @@ import { Steps } from "@/ui/steps";
 
 export default async function NewPurchasePage({ searchParams }: PageProps<"/compras/nuevo">) {
   const ctx = await pageContext("purchase.write");
-  const warehouses = await warehouseOptions(ctx);
+  const warehouses = await warehouseOptions(ctx, ctx);
   const { faltantes } = await searchParams;
   const warehouse = warehouses.find((w) => w.value === faltantes);
   const suggestion = warehouse && (await suggestedLines(ctx, warehouse.value));

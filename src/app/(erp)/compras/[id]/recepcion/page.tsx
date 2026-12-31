@@ -21,7 +21,7 @@ export default async function ReceiptPage({ params }: PageProps<"/compras/[id]/r
       <ReceiptForm
         purchaseId={id}
         warehouseId={purchase.warehouseId}
-        warehouses={await warehouseOptions(ctx)}
+        warehouses={await warehouseOptions(ctx, { branchId: purchase.branchId })}
         members={await memberOptions(ctx)}
         me={await myMembershipId(ctx)}
         lines={purchase.lines

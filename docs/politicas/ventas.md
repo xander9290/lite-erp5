@@ -4,7 +4,7 @@ Aprobado y programado el 2026-12-29.
 
 ## Documento
 - Un solo documento: borrador, confirmado o cancelado. El borrador se imprime como cotización.
-- **Folio:** código de la empresa, tipo y consecutivo, como `DEMO-VTA-00001`. Aplica a todos los documentos (ventas, cobros, devoluciones e inventario). El código se define en Empresa; cambiarlo solo afecta folios nuevos.
+- **Folio:** código de la empresa, de la sucursal, tipo y consecutivo, como `DEMO-MTZ-VTA-00001`. Los cobros y facturas van sin [sucursal](sucursales.md). El código se define en Empresa; cambiarlo solo afecta folios nuevos.
 - **Vendedor:** el asignado al cliente; si no tiene, quien captura.
 - **Atendió:** quien atendió esa venta, que puede ser otro vendedor o de otra sucursal. Nace con quien captura.
 - **Uso de CFDI:** nace con el habitual del cliente y el vendedor lo cambia si pidió otro para esa venta. Se propone al facturar, donde todavía puede cambiarse. No aparece en ventas que van en la factura global.

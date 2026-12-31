@@ -15,6 +15,7 @@ export default async function PrintSalePage({ params }: PageProps<"/imprimir/ven
       date={sale.date}
       alert={sale.status === "CANCELLED" && SALE_STATUSES.CANCELLED}
       facts={[
+        ["Sucursal", sale.branch.address && `${sale.branch.name}, ${sale.branch.address}`],
         ["Cliente", sale.customer],
         ["RFC", sale.customerTaxId],
         ["Vendedor", sale.salesperson],

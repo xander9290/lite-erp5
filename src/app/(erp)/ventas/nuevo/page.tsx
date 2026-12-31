@@ -16,7 +16,7 @@ export default async function NewSalePage() {
       title="Nueva venta"
     >
       <SaleForm
-        warehouses={await warehouseOptions(ctx)}
+        warehouses={await warehouseOptions(ctx, ctx)}
         members={await memberOptions(ctx)}
         shipping={await shippingOptions(ctx)}
         me={await myMembershipId(ctx)}

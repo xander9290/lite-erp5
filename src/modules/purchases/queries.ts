@@ -28,6 +28,7 @@ export async function listPurchases(ctx: Ctx, params: ListParams) {
     ...status,
     date: inDates(params),
     ...(filters.proveedor && { supplierId: filters.proveedor }),
+    ...(filters.sucursal && { warehouse: { branchId: filters.sucursal } }),
     ...(filters.producto && {
       lines: { some: { productId: filters.producto } },
     }),
@@ -325,6 +326,7 @@ export async function getPurchase(ctx: Ctx, id: string) {
     buyer: p.buyer.user.name,
     warehouseId: p.warehouseId,
     warehouse: p.warehouse.name,
+    branchId: p.warehouse.branchId,
     date: dateLabel(p.date),
     expectedDate: dateLabel(p.expectedDate),
     late: p.pending && !!p.expectedDate && dateText(p.expectedDate) < today(),

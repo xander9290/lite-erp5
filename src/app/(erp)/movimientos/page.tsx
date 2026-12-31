@@ -3,6 +3,7 @@ import Link from "next/link";
 import { pageContext } from "@/core/context";
 import { listParams } from "@/core/list";
 import { can } from "@/core/permissions";
+import { branchFilter } from "@/modules/admin";
 import { DOCUMENT_TYPES, listDocuments, STATUSES } from "@/modules/inventory";
 import { DataTable } from "@/ui/data-table";
 import { Dropdown } from "@/ui/dropdown";
@@ -12,7 +13,7 @@ const BADGES = { DRAFT: "badge-ghost", CONFIRMED: "badge-success", CANCELLED: "b
 
 export default async function StockDocumentsPage({ searchParams }: PageProps<"/movimientos">) {
   const ctx = await pageContext("stock.read");
-  const params = await listParams(searchParams, ["tipo", "estado"]);
+  const params = await listParams(searchParams, ["tipo", "estado", "sucursal"]);
   const types = Object.entries(DOCUMENT_TYPES);
   return (
     <Sheet
@@ -64,6 +65,7 @@ export default async function StockDocumentsPage({ searchParams }: PageProps<"/m
               ...Object.entries(STATUSES).map(([value, label]) => ({ value, label })),
             ],
           },
+          ...(await branchFilter(ctx)),
         ]}
         {...await listDocuments(ctx, params)}
         columns={[

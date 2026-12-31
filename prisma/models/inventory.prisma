@@ -2,6 +2,8 @@ model Warehouse {
   id              String           @id @default(uuid())
   companyId       String
   company         Company          @relation(fields: [companyId], references: [id])
+  branchId        String
+  branch          Branch           @relation(fields: [branchId, companyId], references: [id, companyId])
   name            String
   allowNegative   Boolean          @default(false)
   active          Boolean          @default(true)

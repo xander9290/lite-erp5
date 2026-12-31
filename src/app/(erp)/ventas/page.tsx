@@ -1,6 +1,7 @@
 import { pageContext } from "@/core/context";
 import { listParams } from "@/core/list";
 import { can } from "@/core/permissions";
+import { branchFilter } from "@/modules/admin";
 import { listSales, SALE_STATUSES } from "@/modules/sales";
 import { DataTable } from "@/ui/data-table";
 import { Sheet } from "@/ui/sheet";
@@ -9,7 +10,7 @@ const BADGES = { DRAFT: "badge-ghost", CONFIRMED: "badge-success", CANCELLED: "b
 
 export default async function SalesPage({ searchParams }: PageProps<"/ventas">) {
   const ctx = await pageContext("sale.read");
-  const params = await listParams(searchParams, ["estado", "cliente", "producto"]);
+  const params = await listParams(searchParams, ["estado", "cliente", "producto", "sucursal"]);
   return (
     <Sheet
       fill
@@ -34,6 +35,7 @@ export default async function SalesPage({ searchParams }: PageProps<"/ventas">) 
               { value: "cancelada", label: "Canceladas" },
             ],
           },
+          ...(await branchFilter(ctx)),
         ]}
         {...await listSales(ctx, params)}
         columns={[

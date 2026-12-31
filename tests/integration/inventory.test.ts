@@ -25,6 +25,7 @@ beforeEach(async () => {
 
 const warehouse = (name: string, changes = {}) => ({
   name,
+  branchId: a.branchId,
   allowNegative: false,
   active: true,
   ...changes,
@@ -84,7 +85,7 @@ const cost = async (id: string) =>
 test("solo el confirmado mueve existencias, y una sola vez", async () => {
   const p = await newProduct(a);
   const doc = await draft("IN", [{ productId: p, quantity: "10", unitCost: "5" }]);
-  expect(doc.folio).toMatch(/^[A-Z0-9]{8}-ENT-00001$/);
+  expect(doc.folio).toMatch(/^[A-Z0-9]{8}-MTZ-ENT-00001$/);
   expect(await stock(p)).toBe(0);
   await service.confirmDocument(a, doc.id);
   expect(await stock(p, main)).toBe(10);
@@ -105,7 +106,11 @@ test("la salida no deja negativos, salvo que el almacén lo permita", async () =
   const { id } = await draft("OUT", lines);
   await expect(service.confirmDocument(a, id)).rejects.toThrow("hay 1 pza y se necesitan 2");
   expect(await stock(p)).toBe(3);
-  await service.saveWarehouse(a, main, warehouse("Almacén principal", { allowNegative: true }));
+  await service.saveWarehouse(
+    a,
+    main,
+    warehouse("Almacén principal", { branchId: a.branchId, allowNegative: true }),
+  );
   await service.confirmDocument(a, id);
   expect(await stock(p)).toBe(-1);
   // Una entrada que no alcanza a cubrir el faltante se acepta.
@@ -197,7 +202,11 @@ test("lotes: exigen código, caducidad consistente y nunca quedan negativos", as
     post("IN", [{ productId: p, lotCode: "A1", expiresAt: "2027-02-28" }]),
   ).rejects.toThrow("ya existe con caducidad 31/01/2027");
   await expect(post("OUT", [{ productId: p, lotCode: "ZZ" }])).rejects.toThrow("no existe el lote");
-  await service.saveWarehouse(a, main, warehouse("Almacén principal", { allowNegative: true }));
+  await service.saveWarehouse(
+    a,
+    main,
+    warehouse("Almacén principal", { branchId: a.branchId, allowNegative: true }),
+  );
   await expect(post("OUT", [{ productId: p, quantity: "6", lotCode: "A1" }])).rejects.toThrow(
     "hay 5 pza de ese lote",
   );

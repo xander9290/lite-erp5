@@ -6,6 +6,7 @@ import { Sheet } from "@/ui/sheet";
 
 const ACTIONS: Record<string, string> = { create: "Creó", update: "Modificó" };
 const ENTITIES: Record<string, string> = {
+  branch: "Sucursal",
   category: "Categoría",
   paymentTerm: "Plazo de pago",
   shippingMethod: "Forma de envío",

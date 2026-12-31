@@ -22,7 +22,7 @@ export default async function PurchaseReturnPage({
       <PurchaseReturnForm
         purchaseId={id}
         warehouseId={purchase.warehouseId}
-        warehouses={await warehouseOptions(ctx)}
+        warehouses={await warehouseOptions(ctx, { branchId: purchase.branchId })}
         lines={purchase.returnable}
       />
     </Sheet>

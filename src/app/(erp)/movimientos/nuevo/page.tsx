@@ -21,7 +21,8 @@ export default async function NewStockDocumentPage({
       <DocumentForm
         key={info.type}
         type={info.type}
-        warehouses={await warehouseOptions(ctx)}
+        warehouses={await warehouseOptions(ctx, ctx)}
+        destinations={await warehouseOptions(ctx)}
         lots={await usesLots(ctx)}
         canCost={can(ctx.permissions, "stock.cost")}
       />

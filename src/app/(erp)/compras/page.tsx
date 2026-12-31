@@ -2,6 +2,7 @@ import Link from "next/link";
 import { pageContext } from "@/core/context";
 import { listParams } from "@/core/list";
 import { can } from "@/core/permissions";
+import { branchFilter } from "@/modules/admin";
 import { warehouseOptions } from "@/modules/inventory";
 import { listPurchases, PURCHASE_STATUSES } from "@/modules/purchases";
 import { DataTable } from "@/ui/data-table";
@@ -12,7 +13,7 @@ const BADGES = { DRAFT: "badge-ghost", CONFIRMED: "badge-success", CANCELLED: "b
 
 export default async function PurchasesPage({ searchParams }: PageProps<"/compras">) {
   const ctx = await pageContext("purchase.read");
-  const params = await listParams(searchParams, ["estado", "proveedor", "producto"]);
+  const params = await listParams(searchParams, ["estado", "proveedor", "producto", "sucursal"]);
   const canWrite = can(ctx.permissions, "purchase.write");
   const purchases = await listPurchases(ctx, params);
   return (
@@ -23,7 +24,7 @@ export default async function PurchasesPage({ searchParams }: PageProps<"/compra
       tools={
         canWrite && (
           <Dropdown end variant="btn-secondary" label="Sugerir por mínimos">
-            {(await warehouseOptions(ctx)).map((w) => (
+            {(await warehouseOptions(ctx, ctx)).map((w) => (
               <Link
                 key={w.value}
                 href={`/compras/nuevo?faltantes=${w.value}`}
@@ -53,6 +54,7 @@ export default async function PurchasesPage({ searchParams }: PageProps<"/compra
               { value: "cancelada", label: "Canceladas" },
             ],
           },
+          ...(await branchFilter(ctx)),
         ]}
         {...purchases}
         columns={[

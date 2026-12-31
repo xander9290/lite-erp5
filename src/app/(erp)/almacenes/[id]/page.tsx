@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { pageContext } from "@/core/context";
 import { can } from "@/core/permissions";
 import { getWarehouse, WarehouseForm } from "@/modules/inventory";
-import { HistoryButton } from "@/modules/admin";
+import { branchOptions, HistoryButton } from "@/modules/admin";
 import { Sheet } from "@/ui/sheet";
 
 export default async function WarehousePage({ params }: PageProps<"/almacenes/[id]">) {
@@ -20,6 +20,7 @@ export default async function WarehousePage({ params }: PageProps<"/almacenes/[i
       <WarehouseForm
         id={id}
         warehouse={warehouse}
+        branches={await branchOptions(ctx, [warehouse.branchId])}
         readOnly={!can(ctx.permissions, "warehouse.write")}
       />
     </Sheet>

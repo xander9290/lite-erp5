@@ -49,6 +49,7 @@ export const sameTarget = (t: Target, i: Pick<SaleInvoice, "kind" | "paymentId" 
 
 export const saleInclude = {
   company: true,
+  warehouse: { include: { branch: true } },
   customer: { include: { addresses: { where: { kind: { not: "DELIVERY" } } } } },
   lines: {
     orderBy: { position: "asc" },
@@ -138,7 +139,10 @@ export async function draft(
   const shared = {
     folio: input.folio,
     issuedAt: local(new Date()),
-    company: sale.company,
+    company: {
+      ...sale.company,
+      fiscalZip: sale.warehouse.branch.zip ?? sale.company.fiscalZip,
+    },
     paymentForm: input.paymentForm,
   };
   if (target.kind === "SALE") {

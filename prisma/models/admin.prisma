@@ -11,6 +11,7 @@ model Company {
   fiscalZip        String?
   createdAt        DateTime          @default(now())
   updatedAt        DateTime          @updatedAt
+  branches         Branch[]
   roles            Role[]
   memberships      Membership[]
   sequences        Sequence[]
@@ -39,6 +40,29 @@ model Company {
   trips            Trip[]
 }
 
+/// Lugar de trabajo de una empresa. Sus documentos son los de sus almacenes.
+model Branch {
+  id          String       @id @default(uuid())
+  companyId   String
+  company     Company      @relation(fields: [companyId], references: [id])
+  name        String
+  /// Va en los folios después del código de la empresa: "DEMO-MTZ-VTA-00001".
+  code        String
+  address     String       @default("")
+  /// Lugar de expedición de sus facturas; vacío toma el de la empresa.
+  zip         String?
+  active      Boolean      @default(true)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  warehouses  Warehouse[]
+  memberships Membership[]
+  sessions    Session[]
+
+  @@unique([companyId, name])
+  @@unique([companyId, code])
+  @@unique([id, companyId])
+}
+
 model Role {
   id          String       @id @default(uuid())
   companyId   String
@@ -64,6 +88,9 @@ model Membership {
   /// La llave compuesta impide asignar un rol de otra empresa.
   role          Role       @relation(fields: [roleId, companyId], references: [id, companyId])
   active        Boolean    @default(true)
+  /// También las que se abran después; si no, solo las de `branches`.
+  allBranches   Boolean    @default(false)
+  branches      Branch[]
   createdAt     DateTime   @default(now())
   updatedAt     DateTime   @updatedAt
   contacts      Contact[]

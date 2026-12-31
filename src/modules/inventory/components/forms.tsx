@@ -21,17 +21,40 @@ import {
 type WarehouseFormProps = {
   id?: string;
   warehouse?: WarehouseValues;
+  branches: Option[];
+  /** La que se propone al crear. */
+  branchId?: string;
   readOnly?: boolean;
 };
 
-export function WarehouseForm({ id, warehouse, readOnly }: WarehouseFormProps) {
+export function WarehouseForm({
+  id,
+  warehouse,
+  branches,
+  branchId = "",
+  readOnly,
+}: WarehouseFormProps) {
   return (
     <Form
       readOnly={readOnly}
       schema={warehouseSchema}
-      defaultValues={warehouse ?? { name: "", allowNegative: false, active: true }}
+      defaultValues={
+        warehouse ?? {
+          name: "",
+          branchId,
+          allowNegative: false,
+          active: true,
+        }
+      }
       fields={[
         { name: "name", label: "Nombre" },
+        {
+          name: "branchId",
+          label: "Sucursal",
+          type: "search",
+          options: branches,
+          help: "Al cambiarla, sus documentos pasan a la otra sucursal; los folios no cambian.",
+        },
         {
           name: "allowNegative",
           label: "Permitir negativos",
@@ -98,6 +121,8 @@ export function DocumentActions({ id, canConfirm, canCancel, disabled }: Documen
 type DocumentFormProps = {
   type: DocumentValues["type"];
   warehouses: Option[];
+  /** A dónde puede entrar un traspaso: también otras sucursales. */
+  destinations?: Option[];
   document?: { id: string; values: DocumentValues };
   /** Muestra las columnas de lote o serie y caducidad. */
   lots: boolean;
@@ -109,6 +134,7 @@ type DocumentFormProps = {
 export function DocumentForm({
   type,
   warehouses,
+  destinations = [],
   document,
   lots,
   canCost,
@@ -149,7 +175,7 @@ export function DocumentForm({
                 name: "toWarehouseId" as const,
                 label: "Entra a",
                 type: "search" as const,
-                options: warehouses,
+                options: destinations,
               },
             ]
           : []),

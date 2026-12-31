@@ -4,7 +4,7 @@ import { db } from "@/core/db";
 import { contains, inDays, pageArgs, type ListParams } from "@/core/list";
 import { formatDateTime } from "@/core/dates";
 import { history } from "./history";
-import type { CustomFieldValues } from "./schemas";
+import type { BranchValues, CustomFieldValues } from "./schemas";
 
 export async function listMembers({ companyId }: Ctx, params: ListParams) {
   const where = {
@@ -17,6 +17,8 @@ export async function listMembers({ companyId }: Ctx, params: ListParams) {
       select: {
         id: true,
         active: true,
+        allBranches: true,
+        branches: { select: { name: true }, orderBy: { name: "asc" } },
         user: { select: { name: true, email: true } },
         role: { select: { name: true } },
       },
@@ -36,9 +38,60 @@ export const getMember = ({ companyId }: Ctx, id: string) =>
       userId: true,
       roleId: true,
       active: true,
+      allBranches: true,
+      branches: { select: { id: true } },
       user: { select: { name: true, email: true } },
     },
   });
+
+export async function listBranches({ companyId }: Ctx, params: ListParams) {
+  const { q, filters } = params;
+  const where = {
+    companyId,
+    active: filters.estado !== "archivadas",
+    OR: [{ name: contains(q) }, { code: contains(q) }],
+  };
+  const [rows, total] = await Promise.all([
+    db.branch.findMany({
+      where,
+      include: { warehouses: { where: { active: true }, orderBy: { name: "asc" } } },
+      orderBy: { name: "asc" },
+      ...pageArgs(params),
+    }),
+    db.branch.count({ where }),
+  ]);
+  return { rows, total };
+}
+
+export async function getBranch({ companyId }: Ctx, id: string): Promise<BranchValues | null> {
+  const branch = await db.branch.findFirst({
+    where: { id, companyId },
+    select: { name: true, code: true, address: true, zip: true, active: true },
+  });
+  return branch && { ...branch, zip: branch.zip ?? "" };
+}
+
+/** Sucursales activas para elegir, más las que `current` ya usa. */
+export const branchOptions = async ({ companyId }: Ctx, current: string[] = []) =>
+  (
+    await db.branch.findMany({
+      where: { companyId, OR: [{ active: true }, { id: { in: current } }] },
+      orderBy: { name: "asc" },
+    })
+  ).map((b) => ({ value: b.id, label: b.name }));
+
+/** Filtro de sucursal para una lista, solo si la empresa tiene varias. */
+export async function branchFilter(ctx: Ctx) {
+  const options = await branchOptions(ctx);
+  if (options.length < 2) return [];
+  return [
+    {
+      name: "sucursal",
+      label: "Sucursal",
+      options: [{ value: "", label: "Todas las sucursales" }, ...options],
+    },
+  ];
+}
 
 export async function listRoles({ companyId }: Ctx, params: ListParams) {
   const where = { companyId, name: contains(params.q) };
@@ -117,6 +170,7 @@ export async function recordHistory({ companyId }: Ctx, entity: string, entityId
     db.customField.findMany({ where: query.where, select: { id: true, label: true } }),
     db.contact.findMany(query),
     db.warehouse.findMany(query),
+    db.branch.findMany(query),
     db.category.findMany(query),
     db.unit.findMany(query),
     db.priceList.findMany(query),

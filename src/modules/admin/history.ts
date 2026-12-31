@@ -10,11 +10,15 @@ export type Change = { label: string; from?: string; to?: string };
 /** Los que no están aquí, como folios y datos internos, no se muestran. */
 const LABELS: Record<string, string> = {
   active: "Activo",
+  address: "Dirección",
+  allBranches: "Todas las sucursales",
   allowsDecimals: "Admite decimales",
   addresses: "Direcciones",
   amount: "Importe",
   attendedById: "Atendió",
   barcode: "Código de barras",
+  branchId: "Sucursal",
+  branchIds: "Sucursales",
   brand: "Marca",
   buyerId: "Comprador",
   cancelled: "Anulado",
@@ -111,6 +115,7 @@ const LABELS: Record<string, string> = {
   vehicleId: "Vehículo",
   warehouseId: "Almacén",
   year: "Año",
+  zip: "Código postal",
 };
 const VALUES: Record<string, string> = {
   GOOD: "Bien",

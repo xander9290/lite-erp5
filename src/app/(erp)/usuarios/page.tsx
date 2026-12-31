@@ -23,6 +23,10 @@ export default async function UsersPage({ searchParams }: PageProps<"/usuarios">
           { label: "Nombre", render: (m) => m.user.name },
           { label: "Correo", render: (m) => m.user.email },
           { label: "Rol", render: (m) => m.role.name },
+          {
+            label: "Sucursales",
+            render: (m) => (m.allBranches ? "Todas" : m.branches.map((b) => b.name).join(", ")),
+          },
           { label: "Acceso", render: (m) => (m.active ? "Activo" : "Inactivo") },
         ]}
         rowHref={canWrite ? (m) => `/usuarios/${m.id}` : undefined}

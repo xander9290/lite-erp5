@@ -18,7 +18,12 @@ export async function listWarehouses({ companyId }: Ctx, params: ListParams) {
     name: contains(params.q),
   };
   const [rows, total] = await Promise.all([
-    db.warehouse.findMany({ where, orderBy: { name: "asc" }, ...pageArgs(params) }),
+    db.warehouse.findMany({
+      where,
+      include: { branch: true },
+      orderBy: { name: "asc" },
+      ...pageArgs(params),
+    }),
     db.warehouse.count({ where }),
   ]);
   return { rows, total };
@@ -27,17 +32,25 @@ export async function listWarehouses({ companyId }: Ctx, params: ListParams) {
 export const getWarehouse = ({ companyId }: Ctx, id: string): Promise<WarehouseValues | null> =>
   db.warehouse.findFirst({
     where: { id, companyId },
-    select: { name: true, allowNegative: true, active: true },
+    select: { name: true, branchId: true, allowNegative: true, active: true },
   });
 
-/** Almacenes activos para elegir, más los que `current` ya usa. */
-export const warehouseOptions = async ({ companyId }: Ctx, current: string[] = []) =>
-  (
-    await db.warehouse.findMany({
-      where: { companyId, OR: [{ active: true }, { id: { in: current } }] },
-      orderBy: { name: "asc" },
-    })
-  ).map((w) => ({ value: w.id, label: w.name }));
+/** Almacenes activos para elegir, más los que `current` ya usa; de toda la empresa o de `branchId`. */
+export async function warehouseOptions(
+  { companyId }: Ctx,
+  { branchId, current = [] }: { branchId?: string; current?: string[] } = {},
+) {
+  const rows = await db.warehouse.findMany({
+    where: { companyId, branchId, OR: [{ active: true }, { id: { in: current } }] },
+    include: { branch: true },
+    orderBy: { name: "asc" },
+  });
+  const several = rows.some((w) => w.branchId !== rows[0].branchId);
+  return rows.map((w) => ({
+    value: w.id,
+    label: several ? `${w.name} · ${w.branch.name}` : w.name,
+  }));
+}
 
 /** ¿Algún producto lleva lotes o series? Si no, no se muestran esas columnas. */
 export const usesLots = async ({ companyId }: Ctx) =>
@@ -305,6 +318,12 @@ export async function listDocuments({ companyId }: Ctx, params: ListParams) {
     companyId,
     type,
     status,
+    ...(filters.sucursal && {
+      OR: [
+        { warehouse: { branchId: filters.sucursal } },
+        { toWarehouse: { branchId: filters.sucursal } },
+      ],
+    }),
     AND: [
       { OR: [{ folio: contains(q) }, { reason: contains(q) }] },
       // La fecha que se muestra: cuando se confirmó o, si es borrador, cuando se creó.
@@ -388,6 +407,7 @@ export async function getDocument(ctx: Ctx, id: string) {
     folio: d.folio,
     status: d.status,
     automatic: d.automatic,
+    branchId: d.warehouse.branchId,
     values,
     warehouse: d.warehouse.name,
     toWarehouse: d.toWarehouse?.name,

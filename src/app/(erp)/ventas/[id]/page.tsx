@@ -65,8 +65,10 @@ export default async function SalePage({ params }: PageProps<"/ventas/[id]">) {
     </>
   );
   const tools = can(ctx.permissions, "audit.read") && <HistoryButton entity="sale" id={id} />;
-  const canWrite = can(ctx.permissions, "sale.write");
-  const canConfirm = can(ctx.permissions, "sale.confirm");
+  // La puede consultar, cobrar y facturar cualquiera con el permiso; lo demás, su sucursal.
+  const isMine = ctx.branchIds.includes(sale.branch.id);
+  const canWrite = isMine && can(ctx.permissions, "sale.write");
+  const canConfirm = isMine && can(ctx.permissions, "sale.confirm");
 
   if (sale.status === "DRAFT" && canWrite) {
     const values = (await getSaleValues(ctx, id))!;
@@ -79,7 +81,10 @@ export default async function SalePage({ params }: PageProps<"/ventas/[id]">) {
             ctx,
             values.lines.map((l) => l.productId),
           )}
-          warehouses={await warehouseOptions(ctx, [values.warehouseId])}
+          warehouses={await warehouseOptions(ctx, {
+            branchId: sale.branch.id,
+            current: [values.warehouseId],
+          })}
           members={await memberOptions(ctx, values.salespersonId, values.attendedById)}
           shipping={await shippingOptions(ctx, values.shippingMethodId)}
           me={await myMembershipId(ctx)}
@@ -115,6 +120,7 @@ export default async function SalePage({ params }: PageProps<"/ventas/[id]">) {
     ["RFC", sale.customerTaxId],
     ["Vendedor", sale.salesperson],
     ["Atendió", sale.attendedBy],
+    ["Sucursal", ctx.company.branches.length > 1 && sale.branch.name],
     ["Almacén", sale.warehouse],
     ["Fecha", sale.date],
     ["Vence", sale.dueDate && `${sale.dueDate}${sale.overdue ? " (vencida)" : ""}`],
@@ -202,7 +208,7 @@ export default async function SalePage({ params }: PageProps<"/ventas/[id]">) {
           )}
         </>
       }
-      create={canWrite && "/ventas/nuevo"}
+      create={can(ctx.permissions, "sale.write") && "/ventas/nuevo"}
       trail={trail}
       title={sale.folio}
       status={status}

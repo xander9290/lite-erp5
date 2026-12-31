@@ -146,7 +146,7 @@ const limited = (...permissions: string[]): Ctx => ({
 test("confirmar descuenta mercancía, calcula importes y usa el código de la empresa", async () => {
   const { id, folio } = await draft([{ quantity: "2" }]);
   const { code } = await db.company.findUniqueOrThrow({ where: { id: a.companyId } });
-  expect(folio).toBe(`${code}-VTA-00001`);
+  expect(folio).toBe(`${code}-MTZ-VTA-00001`);
   expect(await stock()).toBe(10);
   await service.confirmSale(a, id);
   const sale = await get(id);
@@ -258,7 +258,12 @@ test("sin existencias no se vende, salvo donde se permita; los servicios no desc
   const { id } = await draft([{ quantity: "11" }]);
   await expect(service.confirmSale(a, id, true)).rejects.toThrow("hay 10 pza y se necesitan 11");
   expect((await get(id)).status).toBe("DRAFT");
-  await saveWarehouse(a, warehouse, { name: "Almacén", allowNegative: true, active: true });
+  await saveWarehouse(a, warehouse, {
+    name: "Almacén",
+    branchId: a.branchId,
+    allowNegative: true,
+    active: true,
+  });
   await service.confirmSale(a, id, true);
   expect(await stock()).toBe(-1);
   const service_ = await newProduct({ type: "SERVICE", unit: "Servicio" });

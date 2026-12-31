@@ -1,7 +1,7 @@
 import { KeyRound } from "lucide-react";
 import Link from "next/link";
 import { pageContext } from "@/core/context";
-import { CompanySwitcher } from "@/modules/admin";
+import { BranchSwitcher, CompanySwitcher } from "@/modules/admin";
 import { Dropdown } from "@/ui/dropdown";
 import { SignOut } from "@/ui/sign-out";
 import { ThemeToggle } from "@/ui/theme-toggle";
@@ -9,7 +9,7 @@ import { AppNav } from "./app-nav";
 import { allowedApps } from "./apps";
 
 export default async function ErpLayout({ children }: LayoutProps<"/">) {
-  const { user, companies, companyId, permissions } = await pageContext();
+  const { user, companies, companyId, branches, branchId, permissions } = await pageContext();
   const words = user.name.trim().split(/\s+/);
   const initials = [words[0], ...(words.length > 1 ? [words.at(-1)!] : [])].map((w) => w[0]);
   return (
@@ -21,9 +21,15 @@ export default async function ErpLayout({ children }: LayoutProps<"/">) {
         <AppNav apps={allowedApps(permissions).map(({ name, items }) => ({ name, items }))} />
         <div className="ml-auto flex items-center gap-2">
           <CompanySwitcher
-            companies={companies.map(({ id, name }) => ({ id, name }))}
+            items={companies.map(({ id, name }) => ({ id, name }))}
             current={companyId}
           />
+          {branches.length > 1 && (
+            <BranchSwitcher
+              items={branches.map(({ id, name }) => ({ id, name }))}
+              current={branchId}
+            />
+          )}
           <ThemeToggle />
           <Dropdown
             end

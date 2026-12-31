@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { pageContext } from "@/core/context";
 import { can } from "@/core/permissions";
-import { getMember, MemberForm, roleOptions, HistoryButton } from "@/modules/admin";
+import { branchOptions, getMember, MemberForm, roleOptions, HistoryButton } from "@/modules/admin";
 import { Sheet } from "@/ui/sheet";
 
 export default async function UserPage({ params }: PageProps<"/usuarios/[id]">) {
@@ -23,7 +23,16 @@ export default async function UserPage({ params }: PageProps<"/usuarios/[id]">) 
       ) : (
         <MemberForm
           id={member.id}
-          member={{ roleId: member.roleId, active: member.active }}
+          member={{
+            roleId: member.roleId,
+            active: member.active,
+            allBranches: member.allBranches,
+            branchIds: member.branches.map((b) => b.id),
+          }}
+          branches={await branchOptions(
+            ctx,
+            member.branches.map((b) => b.id),
+          )}
           roles={await roleOptions(ctx)}
         />
       )}

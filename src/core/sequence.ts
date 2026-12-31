@@ -15,8 +15,24 @@ export async function nextFolio(tx: Tx, companyId: string, key: string, prefix: 
   return seq.prefix + String(seq.next - 1).padStart(seq.padding, "0");
 }
 
-/** Folio de un documento, con el código de su empresa: "DEMO-VTA-00001". */
-export async function documentFolio(tx: Tx, companyId: string, key: string, prefix: string) {
+/**
+ * Folio de un documento, con el código de su empresa: "DEMO-COB-00001".
+ * Con su almacén lleva también el de la sucursal, con numeración propia: "DEMO-MTZ-VTA-00001".
+ */
+export async function documentFolio(
+  tx: Tx,
+  companyId: string,
+  key: string,
+  prefix: string,
+  warehouseId?: string,
+) {
   const { code } = await tx.company.findUniqueOrThrow({ where: { id: companyId } });
-  return `${code}-${await nextFolio(tx, companyId, key, prefix)}`;
+  if (!warehouseId) return `${code}-${await nextFolio(tx, companyId, key, prefix)}`;
+  const { branch } = await tx.warehouse.findUniqueOrThrow({
+    where: { id: warehouseId, companyId },
+    include: { branch: true },
+  });
+  // La numeración es del código y no de la sucursal: si cambia, no se repite ningún folio.
+  const folio = await nextFolio(tx, companyId, `${branch.code}.${key}`, prefix);
+  return `${code}-${branch.code}-${folio}`;
 }

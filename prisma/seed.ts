@@ -2,7 +2,7 @@ import { hashPassword } from "better-auth/crypto";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../src/generated/prisma/client.ts";
 import { createContactDefaults } from "../src/modules/contacts/defaults.ts";
-import { createDefaultWarehouse } from "../src/modules/inventory/defaults.ts";
+import { createDefaultBranch } from "../src/modules/inventory/defaults.ts";
 import { createProductDefaults } from "../src/modules/products/defaults.ts";
 
 const { DATABASE_URL, SEED_EMAIL, SEED_PASSWORD, NODE_ENV } = process.env;
@@ -22,7 +22,7 @@ if (await db.user.findUnique({ where: { email: SEED_EMAIL } })) {
     });
     await createContactDefaults(tx, company.id);
     await createProductDefaults(tx, company.id);
-    await createDefaultWarehouse(tx, company.id);
+    await createDefaultBranch(tx, company.id);
     const user = await tx.user.create({
       data: { name: "Administrador", email: SEED_EMAIL, isAdmin: true },
     });
@@ -30,7 +30,7 @@ if (await db.user.findUnique({ where: { email: SEED_EMAIL } })) {
       data: { userId: user.id, accountId: user.id, providerId: "credential", password },
     });
     await tx.membership.create({
-      data: { userId: user.id, companyId: company.id, roleId: role.id },
+      data: { userId: user.id, companyId: company.id, roleId: role.id, allBranches: true },
     });
   });
   console.log(`Usuario inicial creado: ${SEED_EMAIL}`);

@@ -1,6 +1,7 @@
 import "server-only";
 import { sumLines } from "@/core/amounts";
 import { audit } from "@/core/audit";
+import { assertBranch, assertWarehouse } from "@/core/branch";
 import type { Ctx } from "@/core/context";
 import { db, type Tx } from "@/core/db";
 import { ConfirmError, UserError } from "@/core/errors";
@@ -39,11 +40,6 @@ const assertMember = async (tx: Tx, companyId: string, id: string, active?: true
     throw new UserError("El usuario elegido no existe o ya no tiene acceso.");
 };
 
-const assertWarehouse = async (tx: Tx, companyId: string, id: string) => {
-  if (!(await tx.warehouse.count({ where: { id, companyId, active: true } })))
-    throw new UserError("El almacén no existe o está archivado.");
-};
-
 export function savePurchase(ctx: Ctx, id: string | null, input: PurchaseInput) {
   const { companyId } = ctx;
   const { supplierId, buyerId, warehouseId, notes } = input;
@@ -55,7 +51,7 @@ export function savePurchase(ctx: Ctx, id: string | null, input: PurchaseInput) 
       where: { id: supplierId, companyId, active: true, isSupplier: true },
     });
     if (!supplier) throw new UserError("El proveedor no existe o está archivado.");
-    await assertWarehouse(tx, companyId, warehouseId);
+    await assertWarehouse(tx, ctx, warehouseId, current?.warehouseId);
     await assertMember(tx, companyId, buyerId, current?.buyerId === buyerId ? undefined : true);
 
     const products = await tx.product.findMany({
@@ -112,7 +108,7 @@ export function savePurchase(ctx: Ctx, id: string | null, input: PurchaseInput) 
           data: {
             ...data,
             companyId,
-            folio: await documentFolio(tx, companyId, "purchase", "COM-"),
+            folio: await documentFolio(tx, companyId, "purchase", "COM-", warehouseId),
           },
         });
     await tx.purchaseLine.deleteMany({ where: { purchaseId: purchase.id, companyId } });
@@ -144,6 +140,7 @@ export function confirmPurchase(ctx: Ctx, id: string, confirmed = false) {
   return db.$transaction(async (tx) => {
     const purchase = await lockPurchase(tx, companyId, id);
     if (purchase.status !== "DRAFT") throw new UserError("Esta compra ya no es un borrador.");
+    await assertBranch(tx, ctx, purchase.warehouseId);
     const supplier = await tx.contact.findUniqueOrThrow({ where: { id: purchase.supplierId } });
     if (!supplier.active || !supplier.isSupplier)
       throw new UserError(`${supplier.name} está archivado o ya no es proveedor.`);
@@ -183,7 +180,8 @@ export function confirmPurchase(ctx: Ctx, id: string, confirmed = false) {
 export function cancelPurchase(ctx: Ctx, id: string, confirmed = false) {
   const { companyId } = ctx;
   return db.$transaction(async (tx) => {
-    const { status, folio } = await lockPurchase(tx, companyId, id);
+    const { status, folio, warehouseId } = await lockPurchase(tx, companyId, id);
+    await assertBranch(tx, ctx, warehouseId);
     if (status === "CANCELLED") throw new UserError("Esta compra ya está cancelada.");
     if (!can(ctx.permissions, status === "DRAFT" ? "purchase.write" : "purchase.confirm"))
       throw new UserError("No tienes permiso.");
@@ -225,6 +223,7 @@ export function closePurchase(ctx: Ctx, id: string, close: boolean, confirmed = 
   const { companyId } = ctx;
   return db.$transaction(async (tx) => {
     const purchase = await lockConfirmed(tx, companyId, id);
+    await assertBranch(tx, ctx, purchase.warehouseId);
     if (close && !purchase.pending) throw new UserError("La compra no tiene nada pendiente.");
     if (!close && !purchase.closedAt) throw new UserError("La compra no está cerrada.");
     if (close && !confirmed)
@@ -241,7 +240,7 @@ export function receivePurchase(ctx: Ctx, purchaseId: string, input: ReceiptInpu
     const purchase = await lockConfirmed(tx, companyId, purchaseId);
     if (purchase.closedAt)
       throw new UserError("La compra está cerrada. Reábrela para recibir más.");
-    await assertWarehouse(tx, companyId, warehouseId);
+    await assertWarehouse(tx, ctx, warehouseId, purchase.warehouseId);
     await assertMember(tx, companyId, receivedById, true);
     const products = await tx.product.findMany({
       where: { companyId, id: { in: purchase.lines.map((l) => l.productId) } },
@@ -283,7 +282,7 @@ export function receivePurchase(ctx: Ctx, purchaseId: string, input: ReceiptInpu
       return serials.map((lotCode) => ({ ...base, lotCode, quantity: new Decimal(1) }));
     });
 
-    const folio = await documentFolio(tx, companyId, "receipt", "REC-");
+    const folio = await documentFolio(tx, companyId, "receipt", "REC-", warehouseId);
     const goods = rows.filter((r) => r.line.movesStock);
     const stock = goods.length
       ? await postStock(tx, ctx, {
@@ -338,6 +337,7 @@ export function cancelReceipt(ctx: Ctx, id: string, confirmed = false) {
     const found = await tx.receipt.findFirst({ where: { id, companyId } });
     if (!found) throw new UserError("La recepción no existe.");
     const purchase = await lockConfirmed(tx, companyId, found.purchaseId);
+    await assertBranch(tx, ctx, purchase.warehouseId);
     // Se vuelve a leer con la compra bloqueada, por si otro la anuló mientras tanto.
     const { folio, cancelledAt, stockDocumentId } = await tx.receipt.findUniqueOrThrow({
       where: { id },
@@ -367,7 +367,7 @@ export function returnPurchase(ctx: Ctx, purchaseId: string, input: ReturnValues
   const { warehouseId, reason } = input;
   return db.$transaction(async (tx) => {
     const purchase = await lockConfirmed(tx, companyId, purchaseId);
-    await assertWarehouse(tx, companyId, warehouseId);
+    await assertWarehouse(tx, ctx, warehouseId, purchase.warehouseId);
     const receiptLines = await tx.receiptLine.findMany({
       where: { companyId, receipt: { purchaseId, cancelledAt: null } },
       include: {
@@ -390,7 +390,7 @@ export function returnPurchase(ctx: Ctx, purchaseId: string, input: ReturnValues
       return { line, quantity };
     });
 
-    const folio = await documentFolio(tx, companyId, "purchaseReturn", "DVP-");
+    const folio = await documentFolio(tx, companyId, "purchaseReturn", "DVP-", warehouseId);
     const goods = lines.filter((l) => l.line.purchaseLine.movesStock);
     const stock = goods.length
       ? await postStock(tx, ctx, {
@@ -436,7 +436,8 @@ export function cancelReturn(ctx: Ctx, id: string, confirmed = false) {
   return db.$transaction(async (tx) => {
     const found = await tx.purchaseReturn.findFirst({ where: { id, companyId } });
     if (!found) throw new UserError("La devolución no existe.");
-    await lockConfirmed(tx, companyId, found.purchaseId);
+    const { warehouseId } = await lockConfirmed(tx, companyId, found.purchaseId);
+    await assertBranch(tx, ctx, warehouseId);
     const { folio, cancelledAt, createdAt, stockDocumentId } =
       await tx.purchaseReturn.findUniqueOrThrow({ where: { id } });
     if (cancelledAt) throw new UserError("Ya está anulada.");

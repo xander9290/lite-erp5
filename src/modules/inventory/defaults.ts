@@ -1,5 +1,9 @@
 import type { Tx } from "@/core/db";
 
-/** Almacén con el que nace cada empresa. */
-export const createDefaultWarehouse = (tx: Tx, companyId: string) =>
-  tx.warehouse.create({ data: { companyId, name: "Almacén principal" } });
+/** Sucursal y almacén con los que nace cada empresa. */
+export async function createDefaultBranch(tx: Tx, companyId: string) {
+  const branch = await tx.branch.create({ data: { companyId, name: "Matriz", code: "MTZ" } });
+  await tx.warehouse.create({
+    data: { companyId, branchId: branch.id, name: "Almacén principal" },
+  });
+}

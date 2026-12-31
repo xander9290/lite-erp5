@@ -7,25 +7,42 @@ import { db } from "./db";
 import { can, type Permission } from "./permissions";
 
 /** Lo mínimo que un servicio necesita saber de quien lo llama. */
-export type Ctx = { userId: string; companyId: string; permissions: string[] };
+export type Ctx = {
+  userId: string;
+  companyId: string;
+  /** Sucursal activa: ahí nacen los documentos. */
+  branchId: string;
+  /** Todas en las que trabaja. */
+  branchIds: string[];
+  permissions: string[];
+};
 
 export const getSession = cache(async () => auth.api.getSession({ headers: await headers() }));
 
-/** Sesión, empresa activa y permisos, leídos de la base en cada petición. */
+/** Sesión, empresa y sucursal activas y permisos, leídos de la base en cada petición. */
 export const getContext = cache(async () => {
   const session = await getSession();
   if (!session) return null;
-  const memberships = await db.membership.findMany({
+  const active = { where: { active: true }, orderBy: { name: "asc" as const } };
+  const found = await db.membership.findMany({
     where: { userId: session.user.id, active: true },
-    include: { company: true, role: true },
+    include: { company: { include: { branches: active } }, role: true, branches: active },
     orderBy: { company: { name: "asc" } },
   });
+  // Sin una sucursal donde trabajar no hay acceso a la empresa.
+  const memberships = found
+    .map((m) => ({ ...m, branches: m.allBranches ? m.company.branches : m.branches }))
+    .filter((m) => m.branches.length);
   const current =
     memberships.find((m) => m.companyId === session.session.companyId) ?? memberships[0];
   if (!current) return null;
+  const { branches } = current;
   return {
     userId: session.user.id,
     companyId: current.companyId,
+    branchId: (branches.find((b) => b.id === session.session.branchId) ?? branches[0]).id,
+    branchIds: branches.map((b) => b.id),
+    branches,
     permissions: current.role.permissions,
     user: session.user,
     company: current.company,

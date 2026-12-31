@@ -265,6 +265,13 @@ test("timbra una venta por cobrar en parcialidades, sin cambiar su saldo", async
   await expect(sales.cancelSale(a, saleId, true)).rejects.toThrow("Cancela primero");
 });
 
+test("la factura se expide en la sucursal de la venta", async () => {
+  const saleId = await sell();
+  await db.branch.update({ where: { id: a.branchId }, data: { zip: "44100" } });
+  await stamp(saleId);
+  expect(last().LugarExpedicion).toBe("44100");
+});
+
 test("con varios cobros propone la forma que suma más", async () => {
   const saleId = await sell();
   const { total } = await db.sale.findUniqueOrThrow({ where: { id: saleId } });

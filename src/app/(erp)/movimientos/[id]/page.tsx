@@ -22,9 +22,10 @@ export default async function StockDocumentPage({ params }: PageProps<"/movimien
   const { id } = await params;
   const document = await getDocument(ctx, id);
   if (!document) notFound();
-  const { folio, status, automatic, values, moves, sale, purchase } = document;
-  const canWrite = can(ctx.permissions, "stock.write");
-  const canConfirm = can(ctx.permissions, "stock.confirm");
+  const { folio, status, automatic, branchId, values, moves, sale, purchase } = document;
+  const isMine = ctx.branchIds.includes(branchId);
+  const canWrite = isMine && can(ctx.permissions, "stock.write");
+  const canConfirm = isMine && can(ctx.permissions, "stock.confirm");
   const showCost = can(ctx.permissions, "stock.cost");
   const slug = Object.entries(DOCUMENT_TYPES).find(([, t]) => t.type === values.type)![0];
   const isDraft = status === "DRAFT";
@@ -51,7 +52,9 @@ export default async function StockDocumentPage({ params }: PageProps<"/movimien
           )}
         </>
       }
-      create={!automatic && canWrite && `/movimientos/nuevo?tipo=${slug}`}
+      create={
+        !automatic && can(ctx.permissions, "stock.write") && `/movimientos/nuevo?tipo=${slug}`
+      }
       trail={[{ href: "/movimientos", label: "Movimientos" }]}
       tools={can(ctx.permissions, "audit.read") && <HistoryButton entity="stockDocument" id={id} />}
       title={`${typeInfo(values.type).label} ${folio}`}
@@ -83,7 +86,8 @@ export default async function StockDocumentPage({ params }: PageProps<"/movimien
         <DocumentForm
           type={values.type}
           document={{ id, values }}
-          warehouses={await warehouseOptions(ctx, [values.warehouseId, values.toWarehouseId])}
+          warehouses={await warehouseOptions(ctx, { branchId, current: [values.warehouseId] })}
+          destinations={await warehouseOptions(ctx, { current: [values.toWarehouseId] })}
           lots={await usesLots(ctx)}
           canCost={showCost}
           canConfirm={canConfirm}

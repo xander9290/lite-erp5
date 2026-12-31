@@ -3,6 +3,7 @@ import { decimal, requiredText } from "@/core/fields";
 
 export const warehouseSchema = z.object({
   name: requiredText("Escribe un nombre", 60),
+  branchId: z.string().min(1, "Elige una sucursal"),
   allowNegative: z.boolean(),
   active: z.boolean(),
 });
@@ -15,7 +16,11 @@ export const DOCUMENT_TYPES = {
   ajuste: { type: "ADJUST", label: "Ajuste", folio: "AJU-" },
 } as const;
 
-export const STATUSES = { DRAFT: "Borrador", CONFIRMED: "Confirmado", CANCELLED: "Cancelado" } as const;
+export const STATUSES = {
+  DRAFT: "Borrador",
+  CONFIRMED: "Confirmado",
+  CANCELLED: "Cancelado",
+} as const;
 
 export const typeInfo = (type: DocumentValues["type"]) =>
   Object.values(DOCUMENT_TYPES).find((t) => t.type === type)!;
@@ -30,7 +35,10 @@ const lineSchema = z.object({
   lotCode: z.string().trim().toUpperCase().max(60),
   expiresAt: z.union([z.literal(""), z.iso.date()], "Escribe una fecha válida"),
   /** Vacío toma el costo promedio. */
-  unitCost: z.union([z.literal(""), decimal(6, "Escribe un costo válido")], "Escribe un costo válido"),
+  unitCost: z.union(
+    [z.literal(""), decimal(6, "Escribe un costo válido")],
+    "Escribe un costo válido",
+  ),
 });
 
 export const documentSchema = z
@@ -59,7 +67,8 @@ export const documentSchema = z
       }
       // Contar dos veces lo mismo dejaría en duda cuál vale.
       const key = JSON.stringify([l.productId, l.lotCode]);
-      if (l.productId && counted.has(key)) issue(["lines", i, "productId"], "Ya está en otra línea");
+      if (l.productId && counted.has(key))
+        issue(["lines", i, "productId"], "Ya está en otra línea");
       counted.add(key);
     });
   });

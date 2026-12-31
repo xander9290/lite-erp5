@@ -126,7 +126,7 @@ const cost = async (id = product) =>
 
 test("pedir en cajas no mueve existencias; recibir entra en piezas con el costo dividido", async () => {
   const { id, folio } = await draft([{ discount: "10" }]);
-  expect(folio).toMatch(/-COM-00001$/);
+  expect(folio).toMatch(/-MTZ-COM-00001$/);
   await expect(receive(id, [{}])).rejects.toThrow("no está confirmada");
   await service.confirmPurchase(a, id);
   const purchase = await get(id);

@@ -3,12 +3,12 @@
 Aprobado y programado el 2026-12-29.
 
 ## Almacenes
-- Varios por empresa; cada una nace con "Almacén principal". Sin ubicaciones internas.
+- Varios por sucursal ([sucursales](sucursales.md)); cada empresa nace con "Almacén principal". Sin ubicaciones internas.
 - **Existencias negativas:** se permiten o no en cada almacén. Al inicio, no.
 - Un almacén con existencias no se archiva.
 
 ## Movimientos
-- **Tipos:** entrada, salida, traspaso y ajuste, cada uno con su folio, encabezado por el código de la empresa.
+- **Tipos:** entrada, salida, traspaso y ajuste, cada uno con su folio, encabezado por los códigos de la empresa y la sucursal.
 - Las salidas y entradas que generan las ventas y devoluciones solo se cancelan desde Ventas.
 - **Estados:** borrador, confirmado y cancelado. Solo el confirmado mueve existencias.
 - Un confirmado no se edita; cancelarlo crea los movimientos inversos. Un borrador cancelado no mueve nada.

@@ -7,11 +7,13 @@ import * as service from "@/modules/admin/service";
 import { listMembers } from "@/modules/admin/queries";
 import { newCompany } from "./helpers";
 
+const everywhere = { allBranches: true, branchIds: [] };
 const newUser = (roleId: string, email = `${randomUUID()}@example.test`) => ({
   name: "Ana",
   email,
   password: "contraseña-larga",
   roleId,
+  ...everywhere,
 });
 
 let a: Ctx;
@@ -38,7 +40,7 @@ test("una empresa no ve ni modifica datos de otra", async () => {
   ).rejects.toThrow("no existe");
   await expect(service.createUser(a, newUser(role.id))).rejects.toThrow("no existe");
   await expect(
-    service.updateMember(a, member.id, { roleId: role.id, active: false }),
+    service.updateMember(a, member.id, { roleId: role.id, active: false, ...everywhere }),
   ).rejects.toThrow("no existe");
   expect((await listMembers(a, { q: "", page: 1, filters: {} })).total).toBe(1);
 });
@@ -65,10 +67,10 @@ test("nadie concede ni modifica permisos que no tiene", async () => {
     service.saveRole(limited, role.id, { name: "RH", permissions: ["audit.read"] }),
   ).rejects.toThrow("no tienes");
   await expect(
-    service.updateMember(limited, owner.id, { roleId: role.id, active: false }),
+    service.updateMember(limited, owner.id, { roleId: role.id, active: false, ...everywhere }),
   ).rejects.toThrow("no tienes");
   await expect(
-    service.updateMember(limited, member.id, { roleId: role.id, active: true }),
+    service.updateMember(limited, member.id, { roleId: role.id, active: true, ...everywhere }),
   ).rejects.toThrow("tu propio acceso");
 });
 

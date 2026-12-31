@@ -22,4 +22,4 @@ Aprobado el 2026-12-29.
 ## Fuera de alcance
 - Permisos por usuario: se duplica el rol.
 - Permisos por campo, salvo los especiales.
-- Reglas programables por registro. "Solo sus clientes" o "solo su almacén" serían opciones concretas del rol.
+- Reglas programables por registro. "Solo sus clientes" o "solo su almacén" (por sucursal ya existe) serían opciones concretas del rol.

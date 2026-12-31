@@ -13,5 +13,12 @@ export async function newCompany(): Promise<Ctx> {
     code: randomUUID().slice(0, 8).toUpperCase(),
     taxId: "",
   });
-  return { userId: user.id, companyId: company.id, permissions: ["*"] };
+  const { id: branchId } = await db.branch.findFirstOrThrow({ where: { companyId: company.id } });
+  return {
+    userId: user.id,
+    companyId: company.id,
+    branchId,
+    branchIds: [branchId],
+    permissions: ["*"],
+  };
 }

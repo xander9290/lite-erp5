@@ -1,6 +1,7 @@
 import "server-only";
 import { sumLines } from "@/core/amounts";
 import { audit } from "@/core/audit";
+import { assertBranch, assertWarehouse } from "@/core/branch";
 import type { Ctx } from "@/core/context";
 import { db, type Tx } from "@/core/db";
 import { ConfirmError, UserError } from "@/core/errors";
@@ -208,8 +209,7 @@ export function saveSale(ctx: Ctx, id: string | null, input: SaleInput) {
       current?.shippingMethodId,
     );
     const cfdiUse = getsInvoice(customer.taxId) ? input.cfdiUse : null;
-    if (!(await tx.warehouse.count({ where: { id: warehouseId, companyId, active: true } })))
-      throw new UserError("El almacén no existe o está archivado.");
+    await assertWarehouse(tx, ctx, warehouseId, current?.warehouseId);
     for (const [field, label] of [
       ["salespersonId", "vendedor"],
       ["attendedById", "usuario que atendió"],
@@ -240,7 +240,11 @@ export function saveSale(ctx: Ctx, id: string | null, input: SaleInput) {
     const sale = id
       ? await tx.sale.update({ where: { id, companyId }, data })
       : await tx.sale.create({
-          data: { ...data, companyId, folio: await documentFolio(tx, companyId, "sale", "VTA-") },
+          data: {
+            ...data,
+            companyId,
+            folio: await documentFolio(tx, companyId, "sale", "VTA-", warehouseId),
+          },
         });
     await writeLines(tx, companyId, sale.id, rows);
     await audit(tx, ctx, id ? "update" : "create", "sale", sale.id, {
@@ -280,6 +284,7 @@ export function confirmSale(ctx: Ctx, id: string, confirmed = false) {
   return db.$transaction(async (tx) => {
     const sale = await lockSale(tx, companyId, id);
     if (sale.status !== "DRAFT") throw new UserError("Esta venta ya no es un borrador.");
+    await assertBranch(tx, ctx, sale.warehouseId);
     // Bloquea al cliente: dos ventas simultáneas no deben pasar juntas el límite de crédito.
     await tx.$queryRaw`SELECT 1 FROM "Contact" WHERE "id" = ${sale.customerId} FOR UPDATE`;
     const customer = await tx.contact.findUniqueOrThrow({
@@ -393,6 +398,7 @@ export function cancelSale(ctx: Ctx, id: string, confirmed = false) {
     const isDraft = sale.status === "DRAFT";
     if (!can(ctx.permissions, isDraft ? "sale.write" : "sale.confirm"))
       throw new UserError("No tienes permiso.");
+    await assertBranch(tx, ctx, sale.warehouseId);
     if (sale.pickedAt)
       throw new UserError(
         sale.stage === "DELIVERED"
@@ -569,8 +575,7 @@ export function addReturn(ctx: Ctx, saleId: string, input: ReturnValues) {
   const { warehouseId, reason, quantities } = input;
   return db.$transaction(async (tx) => {
     const sale = await lockConfirmed(tx, companyId, saleId);
-    if (!(await tx.warehouse.count({ where: { id: warehouseId, companyId, active: true } })))
-      throw new UserError("El almacén no existe o está archivado.");
+    await assertWarehouse(tx, ctx, warehouseId, sale.warehouseId);
     const previous = await tx.saleReturnLine.findMany({
       where: { companyId, return: { saleId, cancelledAt: null } },
     });
@@ -603,7 +608,7 @@ export function addReturn(ctx: Ctx, saleId: string, input: ReturnValues) {
     });
 
     const goods = lines.filter((l) => l.line.movesStock);
-    const folio = await documentFolio(tx, companyId, "saleReturn", "DEV-");
+    const folio = await documentFolio(tx, companyId, "saleReturn", "DEV-", warehouseId);
     const stock = goods.length
       ? await postStock(tx, ctx, {
           type: "IN",
@@ -648,7 +653,8 @@ export function cancelReturn(ctx: Ctx, id: string, confirmed = false) {
   return db.$transaction(async (tx) => {
     const found = await tx.saleReturn.findFirst({ where: { id, companyId } });
     if (!found) throw new UserError("La devolución no existe.");
-    await lockConfirmed(tx, companyId, found.saleId);
+    const sale = await lockConfirmed(tx, companyId, found.saleId);
+    await assertBranch(tx, ctx, sale.warehouseId);
     const { folio, total, cancelledAt, stockDocumentId } = await tx.saleReturn.findUniqueOrThrow({
       where: { id },
     });

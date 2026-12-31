@@ -20,7 +20,7 @@ export default async function SaleReturnPage({ params }: PageProps<"/ventas/[id]
       <ReturnForm
         saleId={id}
         warehouseId={sale.warehouseId}
-        warehouses={await warehouseOptions(ctx)}
+        warehouses={await warehouseOptions(ctx, { branchId: sale.branch.id })}
         lines={sale.lines
           .filter((l) => l.left !== "0")
           .map((l) => ({

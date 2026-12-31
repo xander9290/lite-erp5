@@ -1,5 +1,6 @@
 import "server-only";
 import { audit } from "@/core/audit";
+import { assertBranch, assertWarehouse } from "@/core/branch";
 import type { Ctx } from "@/core/context";
 import { db, type Tx } from "@/core/db";
 import { dateLabel, dateText } from "@/core/dates";
@@ -17,6 +18,9 @@ const LONG = { timeout: 30_000 };
 export function saveWarehouse(ctx: Ctx, id: string | null, input: WarehouseValues) {
   const { companyId } = ctx;
   return db.$transaction(async (tx) => {
+    const branch = { id: input.branchId, companyId, active: true };
+    if (input.active && !(await tx.branch.count({ where: branch })))
+      throw new UserError("La sucursal no existe o está archivada.");
     if (id && !input.active) {
       await tx.$queryRaw`SELECT 1 FROM "Warehouse" WHERE "id" = ${id} FOR UPDATE`;
       const stock = await tx.stockMove.groupBy({
@@ -89,11 +93,11 @@ export function saveDocument(ctx: Ctx, id: string | null, input: DocumentInput) 
       throw new UserError("Solo se puede editar un borrador.");
     if (current && current.type !== type) throw new UserError("El tipo no se puede cambiar.");
 
-    const ids = [warehouseId, ...(toWarehouseId ? [toWarehouseId] : [])];
-    const usable = await tx.warehouse.count({
-      where: { companyId, active: true, id: { in: ids } },
-    });
-    if (usable !== ids.length) throw new UserError("El almacén no existe o está archivado.");
+    await assertWarehouse(tx, ctx, warehouseId, current?.warehouseId);
+    // Un traspaso puede entrar a cualquier sucursal.
+    const target = { id: toWarehouseId ?? "", companyId, active: true };
+    if (toWarehouseId && !(await tx.warehouse.count({ where: target })))
+      throw new UserError("El almacén que recibe no existe o está archivado.");
     const products = await tx.product.findMany({
       where: { companyId, id: { in: lines.map((l) => l.productId) } },
       include: { unit: true },
@@ -120,7 +124,13 @@ export function saveDocument(ctx: Ctx, id: string | null, input: DocumentInput) 
             ...data,
             companyId,
             type,
-            folio: await documentFolio(tx, companyId, `stock.${type}`, typeInfo(type).folio),
+            folio: await documentFolio(
+              tx,
+              companyId,
+              `stock.${type}`,
+              typeInfo(type).folio,
+              warehouseId,
+            ),
           },
         });
     await tx.stockDocumentLine.deleteMany({ where: { documentId: document.id } });
@@ -151,6 +161,7 @@ export function confirmDocument(ctx: Ctx, id: string, confirmed = false) {
   return db.$transaction(async (tx) => {
     const doc = await lockDocument(tx, companyId, id);
     if (doc.status !== "DRAFT") throw new UserError("Este movimiento ya no es un borrador.");
+    await assertBranch(tx, ctx, doc.warehouseId);
     const { free } = await register(tx, doc);
     const warnings = free ? ["Hay productos que entrarán con costo cero."] : [];
     if (doc.type === "ADJUST") {
@@ -243,6 +254,7 @@ export function cancelDocument(ctx: Ctx, id: string, confirmed = false) {
     const doc = await lockDocument(tx, companyId, id);
     if (doc.status === "CANCELLED") throw new UserError("Este movimiento ya está cancelado.");
     if (doc.automatic) throw new UserError("Se generó desde otro módulo; cancélalo ahí.");
+    await assertBranch(tx, ctx, doc.warehouseId);
     const needed = doc.status === "DRAFT" ? "stock.write" : "stock.confirm";
     if (!can(ctx.permissions, needed)) throw new UserError("No tienes permiso.");
     if (!confirmed)
@@ -303,7 +315,13 @@ export async function postStock(tx: Tx, ctx: Ctx, { type, lines, ...data }: Auto
       companyId,
       type,
       automatic: true,
-      folio: await documentFolio(tx, companyId, `stock.${type}`, typeInfo(type).folio),
+      folio: await documentFolio(
+        tx,
+        companyId,
+        `stock.${type}`,
+        typeInfo(type).folio,
+        data.warehouseId,
+      ),
     },
   });
   await tx.stockDocumentLine.createMany({

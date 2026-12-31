@@ -168,6 +168,7 @@ const APPS: { name: string; icon: LucideIcon; items: (MenuItem & { permission: P
       icon: Settings,
       items: [
         { href: "/empresa", label: "Empresa", permission: "company.write" },
+        { href: "/sucursales", label: "Sucursales", permission: "company.write" },
         { href: "/usuarios", label: "Usuarios", permission: "user.read" },
         { href: "/roles", label: "Roles", permission: "role.read" },
         { href: "/campos", label: "Campos personalizados", permission: "customField.write" },

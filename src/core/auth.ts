@@ -8,5 +8,10 @@ export const auth = betterAuth({
   // Los usuarios los crea un administrador; no hay registro público.
   emailAndPassword: { enabled: true, disableSignUp: true, minPasswordLength: 10 },
   user: { additionalFields: { isAdmin: { type: "boolean", input: false } } },
-  session: { additionalFields: { companyId: { type: "string", required: false, input: false } } },
+  session: {
+    additionalFields: {
+      companyId: { type: "string", required: false, input: false },
+      branchId: { type: "string", required: false, input: false },
+    },
+  },
 });
