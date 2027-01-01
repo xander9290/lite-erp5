@@ -6,6 +6,10 @@ model Warehouse {
   branch          Branch           @relation(fields: [branchId, companyId], references: [id, companyId])
   name            String
   allowNegative   Boolean          @default(false)
+  /// Etapas para surtir una venta, de 1 a 4 (`PICK_STEPS`).
+  pickSteps       Int              @default(1)
+  /// Lleva la existencia de cada producto por ubicación (`Location`).
+  usesLocations   Boolean          @default(false)
   active          Boolean          @default(true)
   createdAt       DateTime         @default(now())
   updatedAt       DateTime         @updatedAt
@@ -13,12 +17,31 @@ model Warehouse {
   incoming        StockDocument[]  @relation("to")
   moves           StockMove[]
   minimums        StockMinimum[]
+  locations       Location[]
   sales           Sale[]
   purchases       Purchase[]
   receipts        Receipt[]
   purchaseReturns PurchaseReturn[]
 
   @@unique([companyId, name])
+  @@unique([id, companyId])
+}
+
+/// Un lugar dentro del almacén, como `A-01-03`.
+model Location {
+  id          String              @id @default(uuid())
+  companyId   String
+  warehouseId String
+  warehouse   Warehouse           @relation(fields: [warehouseId, companyId], references: [id, companyId])
+  code        String
+  description String              @default("")
+  active      Boolean             @default(true)
+  moves       StockMove[]
+  linesFrom   StockDocumentLine[] @relation("from")
+  linesTo     StockDocumentLine[] @relation("to")
+  usualFor    StockMinimum[]
+
+  @@unique([warehouseId, code])
   @@unique([id, companyId])
 }
 
@@ -67,20 +90,26 @@ model StockDocument {
 }
 
 model StockDocumentLine {
-  id         String        @id @default(uuid())
-  companyId  String
-  documentId String
-  document   StockDocument @relation(fields: [documentId, companyId], references: [id, companyId])
-  position   Int
-  productId  String
-  product    Product       @relation(fields: [productId, companyId], references: [id, companyId])
+  id           String        @id @default(uuid())
+  companyId    String
+  documentId   String
+  document     StockDocument @relation(fields: [documentId, companyId], references: [id, companyId])
+  position     Int
+  productId    String
+  product      Product       @relation(fields: [productId, companyId], references: [id, companyId])
   /// En un ajuste es lo contado.
-  quantity   Decimal       @db.Decimal(18, 4)
+  quantity     Decimal       @db.Decimal(18, 4)
   /// Lote o número de serie.
-  lotCode    String?
-  expiresAt  DateTime?     @db.Date
+  lotCode      String?
+  expiresAt    DateTime?     @db.Date
   /// En entradas y en devoluciones al proveedor; vacío toma el promedio al confirmar.
-  unitCost   Decimal?      @db.Decimal(18, 6)
+  unitCost     Decimal?      @db.Decimal(18, 6)
+  /// De dónde sale o, si no es traspaso, dónde se mueve; vacía la decide el sistema (`openStock`).
+  locationId   String?
+  location     Location?     @relation("from", fields: [locationId, companyId], references: [id, companyId], onDelete: Restrict)
+  /// Solo en traspasos.
+  toLocationId String?
+  toLocation   Location?     @relation("to", fields: [toLocationId, companyId], references: [id, companyId], onDelete: Restrict)
 
   @@index([documentId])
 }
@@ -113,6 +142,9 @@ model StockMove {
   warehouse   Warehouse     @relation(fields: [warehouseId, companyId], references: [id, companyId])
   lotId       String?
   lot         Lot?          @relation(fields: [lotId, companyId], references: [id, companyId], onDelete: Restrict)
+  /// Vacía si no se sabe en qué parte del almacén está.
+  locationId  String?
+  location    Location?     @relation(fields: [locationId, companyId], references: [id, companyId], onDelete: Restrict)
   /// Positiva entra, negativa sale.
   quantity    Decimal       @db.Decimal(18, 4)
   unitCost    Decimal       @db.Decimal(18, 6)
@@ -128,7 +160,11 @@ model StockMinimum {
   product     Product   @relation(fields: [productId, companyId], references: [id, companyId])
   warehouseId String
   warehouse   Warehouse @relation(fields: [warehouseId, companyId], references: [id, companyId])
-  minimum     Decimal   @db.Decimal(18, 4)
+  /// Vacío si solo se eligió la ubicación habitual.
+  minimum     Decimal?  @db.Decimal(18, 4)
+  /// Ubicación habitual: a donde entra el producto si no se indica otra.
+  locationId  String?
+  location    Location? @relation(fields: [locationId, companyId], references: [id, companyId], onDelete: Restrict)
 
   @@id([productId, warehouseId])
 }

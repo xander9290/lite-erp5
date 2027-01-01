@@ -5,6 +5,7 @@ import { dateText, showDate, today, utc } from "@/core/dates";
 import { db, type Tx } from "@/core/db";
 import { ConfirmError, UserError } from "@/core/errors";
 import { uploadImage } from "@/core/cloudinary";
+import { readyStage, STAGES } from "@/core/shipping";
 import { documentFolio } from "@/core/sequence";
 import { can } from "@/core/permissions";
 import { Prisma } from "@/generated/prisma/client";
@@ -26,7 +27,7 @@ async function lockTrip(tx: Tx, ctx: Ctx, id: string, status: "DRAFT" | "ON_ROUT
     include: {
       stops: {
         orderBy: { position: "asc" },
-        include: { sale: { select: { folio: true, stage: true } } },
+        include: { sale: { select: { folio: true, stage: true, pickSteps: true } } },
       },
     },
   });
@@ -63,10 +64,13 @@ export function saveTrip(ctx: Ctx, id: string | null, input: TripInput) {
       },
     });
     if (orders.length !== saleIds.length) throw new UserError("Uno de los pedidos no existe.");
-    for (const { folio, stage, shippingMethod, stops } of orders) {
+    for (const { folio, stage, pickSteps, shippingMethod, stops } of orders) {
       if (shippingMethod?.type !== "LOCAL" && shippingMethod?.type !== "FOREIGN")
         throw new UserError(`${folio} no se envía: el cliente lo recoge.`);
-      if (stage !== "PICKED") throw new UserError(`${folio} no está surtido. Quítalo del viaje.`);
+      if (stage !== readyStage(pickSteps))
+        throw new UserError(
+          `${folio} no está ${STAGES[readyStage(pickSteps)].toLowerCase()}. Quítalo del viaje.`,
+        );
       if (stops[0]) throw new UserError(`${folio} ya está en el viaje ${stops[0].trip.folio}.`);
     }
 
@@ -111,7 +115,9 @@ export function startTrip(ctx: Ctx, id: string, odometer: number, confirmed = fa
       );
     // Pudieron cambiar desde que se armó el viaje.
     const returned = await fullyReturned(companyId);
-    const gone = stops.filter((s) => s.sale.stage !== "PICKED" || returned.includes(s.saleId));
+    const gone = stops.filter(
+      (s) => s.sale.stage !== readyStage(s.sale.pickSteps) || returned.includes(s.saleId),
+    );
     if (gone.length)
       throw new UserError(
         `Ya no están por entregarse: ${gone.map((s) => s.sale.folio).join(", ")}. Quítalos del viaje.`,
@@ -131,7 +137,8 @@ export function startTrip(ctx: Ctx, id: string, odometer: number, confirmed = fa
       warnings.push(`El último kilometraje de ${vehicle.name} es mayor: ${km(vehicle.odometer)}.`);
     if (warnings.length && !confirmed) throw new ConfirmError(warnings.join(" "));
 
-    for (const { saleId } of stops) await moveOrder(tx, ctx, saleId, "PICKED", "ON_ROUTE", {});
+    for (const { saleId, sale } of stops)
+      await moveOrder(tx, ctx, saleId, readyStage(sale.pickSteps), "ON_ROUTE", {});
     await tx.trip.update({
       where: { id },
       data: { status: "ON_ROUTE", departedAt: new Date(), departOdometer: odometer },
@@ -151,8 +158,11 @@ export function undoStart(ctx: Ctx, id: string, confirmed = false) {
     if (stops.some((s) => s.delivered !== null))
       throw new UserError("Este viaje ya tiene entregas registradas. Deshazlas primero.");
     if (!confirmed)
-      throw new ConfirmError("El viaje volverá a borrador y sus pedidos quedarán surtidos.");
-    for (const { saleId } of stops) await moveOrder(tx, ctx, saleId, "ON_ROUTE", "PICKED", {});
+      throw new ConfirmError(
+        "El viaje volverá a borrador y sus pedidos quedarán listos para salir.",
+      );
+    for (const { saleId, sale } of stops)
+      await moveOrder(tx, ctx, saleId, "ON_ROUTE", readyStage(sale.pickSteps), {});
     await tx.trip.update({
       where: { id },
       data: { status: "DRAFT", departedAt: null, departOdometer: null },
@@ -201,8 +211,11 @@ export async function registerVisit(ctx: Ctx, tripId: string, saleId: string, in
         { receivedBy, deliveryNotes },
         extra,
       );
-    // Vuelve a quedar surtido, para otro viaje.
-    else await moveOrder(tx, ctx, saleId, "ON_ROUTE", "PICKED", {}, {}, { reason, ...extra });
+    // Vuelve a quedar listo, para otro viaje.
+    else {
+      const ready = readyStage(stop.sale.pickSteps);
+      await moveOrder(tx, ctx, saleId, "ON_ROUTE", ready, {}, {}, { reason, ...extra });
+    }
     await tx.tripStop.update({
       where: { id: stop.id },
       data: {
@@ -231,7 +244,7 @@ export function undoVisit(ctx: Ctx, tripId: string, saleId: string, confirmed = 
       );
     if (!confirmed) throw new ConfirmError(`${stop.sale.folio} volverá a quedar en ruta.`);
     if (stop.delivered) await moveOrder(tx, ctx, saleId, "DELIVERED", "ON_ROUTE", ...NOT_DELIVERED);
-    else await moveOrder(tx, ctx, saleId, "PICKED", "ON_ROUTE", {});
+    else await moveOrder(tx, ctx, saleId, readyStage(stop.sale.pickSteps), "ON_ROUTE", {});
     await tx.tripStop.update({
       where: { id: stop.id },
       data: {
@@ -270,7 +283,7 @@ export function cancelTrip(ctx: Ctx, id: string, confirmed = false) {
   return db.$transaction(async (tx) => {
     const { folio } = await lockTrip(tx, ctx, id, "DRAFT");
     if (!confirmed)
-      throw new ConfirmError(`Se cancelará ${folio}; sus pedidos quedan surtidos para otro viaje.`);
+      throw new ConfirmError(`Se cancelará ${folio}; sus pedidos quedan listos para otro viaje.`);
     await tx.trip.update({ where: { id }, data: { status: "CANCELLED" } });
     await audit(tx, ctx, "update", "trip", id, { status: "CANCELLED" });
   });

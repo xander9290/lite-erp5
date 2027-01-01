@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { pageContext } from "@/core/context";
-import { warehouseOptions } from "@/modules/inventory";
+import { locationOptions, warehouseOptions } from "@/modules/inventory";
 import { getPurchase, PurchaseReturnForm } from "@/modules/purchases";
 import { Sheet } from "@/ui/sheet";
 
@@ -24,6 +24,7 @@ export default async function PurchaseReturnPage({
         warehouseId={purchase.warehouseId}
         warehouses={await warehouseOptions(ctx, { branchId: purchase.branchId })}
         lines={purchase.returnable}
+        locations={await locationOptions(ctx)}
       />
     </Sheet>
   );

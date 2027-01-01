@@ -1,11 +1,39 @@
 import { z } from "zod";
-import { optionalText, requiredText } from "@/core/fields";
+import { decimal, optionalText, requiredText } from "@/core/fields";
 
 export const deliverySchema = z.object({
   receivedBy: requiredText("Escribe quién recibió"),
   deliveryNotes: optionalText(500),
 });
 export type DeliveryInput = z.output<typeof deliverySchema>;
+
+/** De dónde se tomó cada producto; sin ubicación, `locationId` va vacío. */
+const places = z
+  .array(
+    z.object({
+      saleLineId: z.string().min(1, "Elige un producto"),
+      locationId: z.string(),
+      quantity: decimal(4, "Escribe una cantidad válida").refine(
+        (v) => Number(v) > 0,
+        "Escribe una cantidad mayor que cero",
+      ),
+    }),
+  )
+  .min(1, "Agrega al menos un producto")
+  .max(1000);
+export const pickSchema = z
+  .object({
+    /** Surtir y entregar es un solo paso: se anota quién recibió. */
+    deliver: z.boolean(),
+    receivedBy: z.string().trim().max(120),
+    deliveryNotes: optionalText(500),
+    places,
+  })
+  .refine((v) => !v.deliver || v.receivedBy, {
+    path: ["receivedBy"],
+    message: "Escribe quién recibió",
+  });
+export type Places = z.output<typeof places>;
 
 export const tripSchema = z
   .object({

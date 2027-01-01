@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { pageContext } from "@/core/context";
-import { warehouseOptions } from "@/modules/inventory";
+import { locationOptions, warehouseOptions } from "@/modules/inventory";
 import { getSale, ReturnForm } from "@/modules/sales";
 import { Sheet } from "@/ui/sheet";
 
@@ -20,7 +20,9 @@ export default async function SaleReturnPage({ params }: PageProps<"/ventas/[id]
       <ReturnForm
         saleId={id}
         warehouseId={sale.warehouseId}
+        reserved={sale.reserved}
         warehouses={await warehouseOptions(ctx, { branchId: sale.branch.id })}
+        locations={await locationOptions(ctx)}
         lines={sale.lines
           .filter((l) => l.left !== "0")
           .map((l) => ({

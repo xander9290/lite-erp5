@@ -1,9 +1,13 @@
-/** Cómo llega la venta al cliente. Las logísticas piden dirección de entrega. */
+/**
+ * Cómo llega la venta al cliente. Las logísticas piden dirección de entrega.
+ * `minSteps`: lo que no se lleva en el momento nunca se da por entregado al confirmar,
+ * y lo que se envía se surte antes de salir.
+ */
 export const SHIPPING_TYPES = {
-  IN_STORE: { label: "Cliente aquí", logistic: false },
-  PICKUP: { label: "Cliente recoge", logistic: false },
-  LOCAL: { label: "Local", logistic: true },
-  FOREIGN: { label: "Foráneo", logistic: true },
+  IN_STORE: { label: "Cliente aquí", logistic: false, minSteps: 1 },
+  PICKUP: { label: "Cliente recoge", logistic: false, minSteps: 2 },
+  LOCAL: { label: "Local", logistic: true, minSteps: 3 },
+  FOREIGN: { label: "Foráneo", logistic: true, minSteps: 3 },
 } as const;
 
 export type ShippingType = keyof typeof SHIPPING_TYPES;
@@ -12,9 +16,22 @@ export type ShippingType = keyof typeof SHIPPING_TYPES;
 export const STAGES = {
   TO_PICK: "Por surtir",
   PICKED: "Surtido",
+  CHECKED: "Revisado",
   ON_ROUTE: "En ruta",
   DELIVERED: "Entregado",
 } as const;
+
+/** Formas de surtir de un almacén. */
+export const PICK_STEPS = {
+  1: "1 etapa: se entrega al confirmar",
+  2: "2 etapas: vender; surtir y entregar",
+  3: "3 etapas: vender; surtir; entregar",
+  4: "4 etapas: vender; surtir; revisar; entregar",
+} as const;
+
+/** Etapa desde la que se entrega o sale a ruta un pedido, según las etapas que sigue. */
+export const readyStage = (pickSteps: number | null) =>
+  pickSteps === 2 ? "TO_PICK" : pickSteps === 4 ? "CHECKED" : "PICKED";
 
 export const TRIP_STATUSES = {
   DRAFT: "Borrador",

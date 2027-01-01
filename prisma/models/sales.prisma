@@ -8,6 +8,8 @@ enum SaleStatus {
 enum DeliveryStage {
   TO_PICK
   PICKED
+  /// Revisado o empacado; solo con cuatro etapas.
+  CHECKED
   ON_ROUTE
   DELIVERED
 }
@@ -53,18 +55,23 @@ model Sale {
   total             Decimal             @db.Decimal(18, 2)
   /// Total menos devoluciones y cobros vigentes; negativo es saldo a favor. Cero si no está confirmada.
   balance           Decimal             @default(0) @db.Decimal(18, 2)
-  /// Salida de inventario que generó.
   /// Vacía mientras no esté confirmada.
   stage             DeliveryStage?
+  /// Etapas que sigue, de 1 a 4. Copia al confirmar: cambiar el almacén no la afecta.
+  pickSteps         Int?
   /// Vacía si no pasó por surtido: cliente aquí, o sin mercancía.
   pickedAt          DateTime?
   pickedById        String?
   pickedBy          User?               @relation("pickedBy", fields: [pickedById], references: [id], onDelete: Restrict)
+  checkedAt         DateTime?
+  checkedById       String?
+  checkedBy         User?               @relation("checkedBy", fields: [checkedById], references: [id], onDelete: Restrict)
   deliveredAt       DateTime?
   deliveredById     String?
   deliveredBy       User?               @relation("deliveredBy", fields: [deliveredById], references: [id], onDelete: Restrict)
   receivedBy        String?
   deliveryNotes     String?
+  /// Salida de inventario: al surtir o, en mostrador, al confirmar.
   stockDocumentId   String?
   stockDocument     StockDocument?      @relation(fields: [stockDocumentId, companyId], references: [id, companyId], onDelete: Restrict)
   confirmedAt       DateTime?
@@ -108,7 +115,7 @@ model SaleLine {
   /// Porcentaje.
   discount    Decimal          @db.Decimal(5, 2)
   lotCode     String?
-  /// Costo promedio al confirmar.
+  /// Costo promedio al confirmar; se actualiza al surtir.
   unitCost    Decimal          @default(0) @db.Decimal(18, 6)
   subtotal    Decimal          @db.Decimal(18, 2)
   /// Copia: [{ name, amount, taxId, rate }]; las retenciones son negativas.

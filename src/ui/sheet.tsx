@@ -27,6 +27,11 @@ const Header = createContext<HTMLElement | null | undefined>(undefined);
 
 export const useInSheet = () => useContext(Header) !== undefined;
 
+/** Para una ventana abierta desde el cuerpo de una hoja: su formulario no usa el encabezado. */
+export const OutsideSheet = ({ children }: { children: ReactNode }) => (
+  <Header value={undefined}>{children}</Header>
+);
+
 /** Lleva botones y avisos al encabezado de la hoja; fuera de una hoja, los deja en su lugar. */
 export function SheetActions({ children }: { children: ReactNode }) {
   const header = useContext(Header);

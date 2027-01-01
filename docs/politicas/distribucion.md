@@ -11,29 +11,32 @@ Aprobado el 2026-12-31. Programadas las formas de envío y las etapas 1 a 4.
 - El envío se cobra como un servicio en las líneas.
 
 ## Existencias
-- La mercancía sale del almacén al **confirmar** la venta. El surtido y la entrega solo registran en qué va el pedido.
-- Lo vendido que sigue en el estante se ve como **Por surtir** en Existencias. Al confirmar un ajuste con esos productos se avisa, para no contarlo como sobrante.
+- Confirmar la venta **aparta** la mercancía; sale del almacén al **surtir**. La entrega solo registra en qué va el pedido.
+- En un almacén de 1 etapa, "Cliente aquí" sale al confirmar.
+- **Deshacer el surtido** regresa la mercancía al almacén, otra vez apartada. Si después de surtir hubo devoluciones, se anulan primero.
+- Las reglas de lo apartado están en `inventario.md`.
 
 ## Etapa 1: surtido y entrega (programada)
-- **Cliente aquí**, o una venta sin mercancía: queda entregada al confirmar.
-- **Cliente recoge, local y foráneo:** por surtir, surtido y entregado. Si va en un viaje, también "en ruta".
+- Los pasos dependen de las etapas del almacén ([sucursales](sucursales.md)): por surtir, surtido, revisado y entregado. Si va en un viaje, también "en ruta".
+- Una venta sin mercancía queda entregada al confirmar.
 - Se surte y se entrega el pedido completo, sin lo que ya se haya devuelto. Un pedido devuelto por completo deja de estar pendiente.
 - Cada paso guarda quién y cuándo; la hora es la del registro. La entrega pide quién recibió; las notas son opcionales.
 - **Deshacer** regresa una etapa, para corregir errores, y queda en el historial.
 - La factura va aparte: puede timbrarse antes o después de entregar.
-- **Pedidos:** lista de lo pendiente, primero lo más antiguo, sin precios. La hoja de surtido se imprime desde cada uno.
-- **Cancelar la venta:** no se puede si ya está surtida o entregada; se deshace el surtido o se registra una devolución. Las de mostrador y las anteriores a esta etapa se cancelan como siempre.
+- **Pedidos:** lista de lo pendiente, primero lo más antiguo, sin precios. La hoja de surtido se imprime desde cada uno, en el orden de las ubicaciones si el almacén las usa.
+- **Ubicaciones:** el pedido y su hoja dicen cuántas piezas tomar de cada una. Si el surtidor las tomó de otra, lo corrige con "Surtir de otra ubicación"; debe sumar lo que se surte y haber existencia ahí. Ya surtido, el pedido muestra de dónde salieron.
+- **Cancelar la venta:** no se puede si ya está surtida o entregada; se deshace el surtido o se registra una devolución. Las entregadas al confirmar se cancelan como siempre.
 - Las ventas confirmadas antes de esta etapa quedaron como entregadas.
 - **Permisos:** ver y editar.
 
 ## Etapa 2: viajes y bitácora (programada)
 - **Viaje:** folio, vehículo, chofer (se propone el habitual), fecha y pedidos en orden de entrega. Borrador, en ruta, terminado o cancelado.
-- Solo lleva pedidos surtidos, locales o foráneos, y cada uno en un solo viaje a la vez. Un pedido suelto se puede seguir entregando sin viaje.
+- Solo lleva pedidos surtidos (o revisados, con 4 etapas), locales o foráneos, y cada uno en un solo viaje a la vez. Un pedido suelto se puede seguir entregando sin viaje.
 - **Salida y regreso** guardan hora (la del registro) y kilometraje. El regreso no puede ser menor que la salida, y sube el del vehículo.
 - Un vehículo o un chofer no puede estar en dos viajes en ruta a la vez.
 - Licencia o póliza vencida, o un kilometraje menor al último del vehículo: avisa y deja continuar; quien lo aceptó queda en el historial.
 - **Hoja de ruta:** direcciones, teléfonos, notas, mercancía y lo que se debe de cada venta, con su vencimiento si es a crédito.
-- **No entregado:** pide motivo y el pedido regresa a surtido, para otro viaje. **Rechazo parcial:** se registra como entregado y se hace la devolución en la venta.
+- **No entregado:** pide motivo y el pedido regresa a surtido o revisado, para otro viaje. **Rechazo parcial:** se registra como entregado y se hace la devolución en la venta.
 - El viaje termina cuando todos sus pedidos tienen resultado.
 - **Deshacer:** la salida, mientras no haya entregas; una entrega, mientras el viaje siga en ruta. Si ya terminó, se deshace en el pedido y la bitácora lo muestra como no entregado.
 - Solo se cancela un borrador. Una venta en ruta no se cancela.

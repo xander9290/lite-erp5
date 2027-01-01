@@ -272,6 +272,7 @@ export function receivePurchase(ctx: Ctx, purchaseId: string, input: ReceiptInpu
         unitCost: net.div(line.factor).toDecimalPlaces(6),
         lotCode: row.lotCode || null,
         expiresAt: row.lotCode && row.expiresAt ? new Date(row.expiresAt) : null,
+        locationId: row.locationId || null,
       };
       if (product.tracking !== "SERIAL") return [base];
       const serials = row.lotCode.split(/[\n,;]+/).flatMap((s) => s.trim() || []);
@@ -288,6 +289,7 @@ export function receivePurchase(ctx: Ctx, purchaseId: string, input: ReceiptInpu
       ? await postStock(tx, ctx, {
           type: "IN",
           warehouseId,
+          exact: true,
           reason: `Recepción ${folio} de ${purchase.folio}`,
           lines: goods.map(({ line, ...r }) => ({ ...r, productId: line.productId })),
         })
@@ -402,6 +404,7 @@ export function returnPurchase(ctx: Ctx, purchaseId: string, input: ReturnValues
             quantity,
             lotCode: line.lotCode,
             unitCost: line.unitCost,
+            locationId: input.locationId || null,
           })),
         })
       : null;

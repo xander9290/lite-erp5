@@ -9,31 +9,27 @@ import { formatPhone } from "@/core/phone";
 import { addressText, SHIPPING_TYPES, type Address } from "@/core/shipping";
 import { formatMoney } from "@/core/money";
 import type { Prisma } from "@/generated/prisma/client";
+import { byCode, pickPlan } from "@/modules/inventory";
 import { billing, fullyReturned, invoiceState } from "@/modules/sales";
+import { orderGoods, pending, type OrderLine } from "./goods";
 import type { TripValues, VisitInput } from "./schemas";
 
 const matches = (q: string) => ({
   OR: [{ folio: contains(q) }, { customerName: contains(q) }, { customer: { name: contains(q) } }],
 });
 
-/** Las líneas con mercancía, sin lo que ya se devolvió. */
-const goods = {
-  where: { movesStock: true },
-  orderBy: { position: "asc" },
-  include: { returns: { where: { return: { cancelledAt: null } } } },
-} satisfies Prisma.Sale$linesArgs;
-
-const kept = (lines: Prisma.SaleLineGetPayload<typeof goods>[]) =>
-  lines
-    .map((l) => ({ ...l, left: l.returns.reduce((n, r) => n.minus(r.quantity), l.quantity) }))
-    .filter((l) => l.left.greaterThan(0))
-    .map((l) => ({
-      id: l.id,
-      name: l.name,
-      sku: l.sku,
-      lotCode: l.lotCode,
-      quantity: `${l.left.toFixed()} ${l.symbol}`,
-    }));
+const kept = (lines: OrderLine[]) =>
+  pending(lines).map((l) => ({
+    id: l.id,
+    productId: l.productId,
+    name: l.name,
+    sku: l.sku,
+    lotCode: l.lotCode,
+    symbol: l.symbol,
+    decimals: l.product.unit.allowsDecimals,
+    left: l.left,
+    quantity: `${l.left.toFixed()} ${l.symbol}`,
+  }));
 
 export async function listOrders({ companyId }: Ctx, params: ListParams) {
   const { q, filters } = params;
@@ -47,12 +43,13 @@ export async function listOrders({ companyId }: Ctx, params: ListParams) {
     ...({
       "por-surtir": { stage: "TO_PICK" as const, ...open },
       surtidos: { stage: "PICKED" as const, ...open },
+      revisados: { stage: "CHECKED" as const, ...open },
       "en-ruta": { stage: "ON_ROUTE" as const },
       entregados: { stage: "DELIVERED" as const },
       todos: {},
     }[filters.etapa] ?? {
       OR: [
-        { stage: { in: ["TO_PICK" as const, "PICKED" as const] }, ...open },
+        { stage: { in: ["TO_PICK" as const, "PICKED" as const, "CHECKED" as const] }, ...open },
         { stage: "ON_ROUTE" as const },
       ],
     }),
@@ -104,7 +101,8 @@ export const shippingFilter = async ({ companyId }: Ctx) =>
   );
 
 /** El pedido para surtirlo y entregarlo, sin precios. */
-export async function getOrder({ companyId }: Ctx, id: string) {
+export async function getOrder(ctx: Ctx, id: string) {
+  const { companyId } = ctx;
   const name = { select: { name: true } };
   const s = await db.sale.findFirst({
     where: { id, companyId, NOT: { stage: null } },
@@ -113,16 +111,28 @@ export async function getOrder({ companyId }: Ctx, id: string) {
       warehouse: true,
       shippingMethod: true,
       pickedBy: name,
+      checkedBy: name,
       deliveredBy: name,
       stops: {
         where: { NOT: { trip: { status: "CANCELLED" } } },
         orderBy: { trip: { createdAt: "asc" } },
         include: { trip: { select: { id: true, folio: true, status: true } } },
       },
-      lines: goods,
+      lines: orderGoods,
     },
   });
   if (!s) return null;
+  const lines = kept(s.lines);
+  const toPick = s.stage === "TO_PICK";
+  const plan =
+    toPick || s.stockDocumentId
+      ? await pickPlan(
+          ctx,
+          s.warehouseId,
+          lines.map((l) => ({ ...l, quantity: l.left })),
+          toPick ? undefined : s.stockDocumentId!,
+        )
+      : null;
   const done = (at: Date | null, by: { name: string } | null) =>
     at && [formatDateTime(at), by?.name].filter(Boolean).join(" · ");
   return {
@@ -136,9 +146,11 @@ export async function getOrder({ companyId }: Ctx, id: string) {
     deliverTo: s.deliverTo && addressText(s.deliverTo as Address),
     notes: s.notes,
     stage: s.stage!,
-    /** Falso en mostrador o sin mercancía: se entregó al confirmar. */
+    pickSteps: s.pickSteps,
+    /** Falso si se entregó al confirmar: en una etapa o sin mercancía. */
     needsPicking: s.stage !== "DELIVERED" || !!s.pickedAt,
     picked: done(s.pickedAt, s.pickedBy),
+    checked: done(s.checkedAt, s.checkedBy),
     delivered: done(s.deliveredAt, s.deliveredBy),
     receivedBy: s.receivedBy,
     deliveryNotes: s.deliveryNotes,
@@ -149,7 +161,21 @@ export async function getOrder({ companyId }: Ctx, id: string) {
       evidence: evidence(t),
       failed: t.delivered === false ? [t.reason, t.visitedAt && formatDateTime(t.visitedAt)] : null,
     })),
-    lines: kept(s.lines),
+    warehouseId: s.warehouseId,
+    usesLocations: !!plan,
+    /** Una fila por ubicación de donde se toma cada línea, o de donde se tomó. */
+    lines: lines
+      .flatMap(({ left, ...l }, i) =>
+        (plan?.[i] ?? [{ locationId: null, code: "", quantity: left }]).map((p) => ({
+          ...l,
+          locationId: p.locationId ?? "",
+          location: p.code,
+          amount: p.quantity.toFixed(),
+          quantity: `${p.quantity.toFixed()} ${l.symbol}`,
+        })),
+      )
+      // En el orden en que se recorre el almacén; lo que no tiene ubicación, al final.
+      .sort((a, b) => byCode(a.location || "\uffff", b.location || "\uffff")),
   };
 }
 
@@ -170,16 +196,16 @@ const orderLabel = (s: { folio: string; customerName: string; deliverTo: Prisma.
     .filter(Boolean)
     .join(" · ");
 
-/** Pedidos surtidos por enviar que no están en otro viaje, primero los que llevan más tiempo. */
+/** Pedidos listos para enviar que no están en otro viaje, primero los que llevan más tiempo. */
 export async function searchOrders({ companyId }: Ctx, q: string, tripId?: string) {
   const rows = await db.sale.findMany({
     where: {
       companyId,
-      stage: "PICKED",
+      OR: [{ stage: "PICKED", pickSteps: 3 }, { stage: "CHECKED" }],
       id: { notIn: await fullyReturned(companyId) },
       shippingMethod: { type: { in: ["LOCAL", "FOREIGN"] } },
       stops: { none: { trip: { status: "DRAFT" }, ...(tripId && { NOT: { tripId } }) } },
-      ...matches(q),
+      AND: matches(q),
     },
     orderBy: [{ confirmedAt: "asc" }, { id: "asc" }],
     take: 20,
@@ -313,7 +339,7 @@ export async function getTrip(ctx: Ctx, id: string, mine = false) {
           sale: {
             include: {
               customer: { include: { people: { orderBy: { position: "asc" } } } },
-              lines: goods,
+              lines: orderGoods,
             },
           },
         },

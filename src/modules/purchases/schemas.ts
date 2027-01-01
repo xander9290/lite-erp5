@@ -55,6 +55,8 @@ export const receiptSchema = z.object({
         expiresAt: optionalDate,
         /** Neto por unidad de compra; vacío toma el de la compra. */
         unitCost: optionalDecimal(4, "Escribe un costo válido"),
+        /** Vacía entra sin ubicación. */
+        locationId: z.string().default(""),
       }),
     )
     .min(1, "Agrega al menos un producto")
@@ -63,6 +65,8 @@ export const receiptSchema = z.object({
 
 export const returnSchema = z.object({
   warehouseId: z.string().min(1, "Elige un almacén"),
+  /** Vacía se toma en el orden del almacén. */
+  locationId: z.string().default(""),
   reason: z.string().trim().min(1, "Escribe el motivo").max(300),
   /** Por id de línea recibida; vacío o cero no se devuelve. */
   quantities: z.record(

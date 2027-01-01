@@ -1,14 +1,18 @@
 import { pageContext } from "@/core/context";
 import { listParams } from "@/core/list";
 import { can } from "@/core/permissions";
-import { listStock, warehouseOptions } from "@/modules/inventory";
+import { listStock, usesLocations, warehouseOptions } from "@/modules/inventory";
 import { DataTable } from "@/ui/data-table";
 import { Sheet } from "@/ui/sheet";
 
 export default async function StockPage({ searchParams }: PageProps<"/existencias">) {
   const ctx = await pageContext("stock.read");
   const params = await listParams(searchParams, ["almacen", "estado"]);
-  const [stock, warehouses] = await Promise.all([listStock(ctx, params), warehouseOptions(ctx)]);
+  const [stock, warehouses, locations] = await Promise.all([
+    listStock(ctx, params),
+    warehouseOptions(ctx),
+    usesLocations(ctx),
+  ]);
   return (
     <Sheet fill title="Existencias">
       <DataTable
@@ -26,7 +30,7 @@ export default async function StockPage({ searchParams }: PageProps<"/existencia
             options: [
               { value: "", label: "Todos los productos" },
               { value: "con", label: "Con existencias" },
-              { value: "surtir", label: "Por surtir" },
+              { value: "apartado", label: "Con apartado" },
               { value: "bajo", label: "Bajo el mínimo" },
               { value: "negativas", label: "En negativo" },
             ],
@@ -37,25 +41,38 @@ export default async function StockPage({ searchParams }: PageProps<"/existencia
           { label: "Producto", sort: "producto", render: (s) => s.name },
           { label: "SKU", sort: "sku", render: (s) => s.sku },
           { label: "Almacén", sort: "almacen", render: (s) => s.warehouse },
+          ...(locations
+            ? [
+                {
+                  label: "Ubicación",
+                  sort: "ubicacion",
+                  render: (s: (typeof stock.rows)[number]) => s.location,
+                },
+              ]
+            : []),
           {
             label: "Existencia",
             sort: "existencia",
+            numeric: true,
+            render: (s) => s.quantity,
+          },
+          {
+            label: "Apartado",
+            sort: "apartado",
+            numeric: true,
+            render: (s) => <span title={s.reserved && "Vendido y sin surtir"}>{s.reserved}</span>,
+          },
+          {
+            label: "Disponible",
+            sort: "disponible",
             numeric: true,
             render: (s) => (
               <span
                 className={s.alert ? "font-semibold text-error" : ""}
                 title={s.alert ? "Bajo el mínimo o en negativo" : undefined}
               >
-                {s.quantity}
+                {s.available}
               </span>
-            ),
-          },
-          {
-            label: "Por surtir",
-            sort: "surtir",
-            numeric: true,
-            render: (s) => (
-              <span title={s.toPick && "Ya vendido, pero sigue en el almacén"}>{s.toPick}</span>
             ),
           },
           { label: "Mínimo", sort: "minimo", render: (s) => s.minimum, numeric: true },

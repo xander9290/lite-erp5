@@ -3,9 +3,24 @@
 Aprobado y programado el 2026-12-29.
 
 ## Almacenes
-- Varios por sucursal ([sucursales](sucursales.md)); cada empresa nace con "Almacén principal". Sin ubicaciones internas.
+- Varios por sucursal ([sucursales](sucursales.md)); cada empresa nace con "Almacén principal".
 - **Existencias negativas:** se permiten o no en cada almacén. Al inicio, no.
 - Un almacén con existencias no se archiva.
+
+## Ubicaciones
+- Cada almacén decide si las usa y define las suyas, como `A-01-03`. Al inicio, no.
+- La existencia se lleva en cada una. Lo que no tiene queda **sin ubicación**: así empieza lo que ya había al encenderlas.
+- **Entradas:** sin indicarla, van a la ubicación habitual del producto en ese almacén, si tiene. Al recibir una compra ya viene propuesta; si se borra, entra sin ubicación.
+- **Devoluciones:** se puede elegir una sola ubicación para todo lo que entra o sale.
+- **Surtido:** el sistema propone y el surtidor solo corrige; ver [distribución](distribucion.md).
+- **Salidas:** sin indicarla, se toman en el orden de los códigos (A-2 antes que A-10) y al final lo que no tiene ubicación.
+- **Ajustes:** se cuenta cada ubicación por separado.
+- **Mover piezas** dentro del almacén es un traspaso inmediato; pide el permiso de confirmar.
+- Una ubicación nunca queda en negativo. El faltante se anota sin ubicación y lo cubre lo primero que entra, aunque se indique dónde.
+- Lo apartado es por almacén: vender no compromete una ubicación.
+- Cancelar regresa las piezas a donde estaban; si ya se movieron, las toma de donde estén.
+- La que ya se usó no se quita, se archiva; con existencias, tampoco se archiva.
+- Si el almacén deja de usarlas se ocultan, sin borrarse.
 
 ## Movimientos
 - **Tipos:** entrada, salida, traspaso y ajuste, cada uno con su folio, encabezado por los códigos de la empresa y la sucursal.
@@ -19,6 +34,14 @@ Aprobado y programado el 2026-12-29.
 ## Existencias
 - Se calculan por producto y almacén sumando movimientos. Los servicios no llevan.
 - Cada producto puede tener un mínimo por almacén.
+
+## Apartado
+- Lo vendido y sin surtir sigue en la existencia, pero no está **disponible**. En productos con lote o serie se aparta el elegido.
+- Lo apartado no se puede vender ni sacar con una salida, traspaso, devolución a proveedor o cancelación, salvo que el almacén permita negativos. Un lote o serie nunca.
+- Un **ajuste** sí puede dejar menos de lo apartado, porque registra lo contado: avisa, y se surte lo que alcance.
+- Se aparta al confirmar la venta. Se libera al surtir, devolver o cancelar. No vence.
+- El mínimo y la sugerencia de compra se comparan con lo disponible.
+- Un almacén con pedidos por surtir no se archiva.
 
 ## Lotes y series
 - Opción por producto: ninguno, por lote (con caducidad opcional) o por número de serie.
@@ -37,5 +60,5 @@ Aprobado y programado el 2026-12-29.
 - Los almacenes tienen su propio permiso.
 
 ## Fuera por ahora
-- Reservas, ubicaciones y mercancía en tránsito.
+- Mercancía en tránsito.
 - Equivalencias entre unidades (caja = 12 piezas): en el producto; ver `compras.md`.

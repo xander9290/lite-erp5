@@ -3,9 +3,16 @@ import { pageContext } from "@/core/context";
 import { showDate } from "@/core/dates";
 import { listParams } from "@/core/list";
 import { can } from "@/core/permissions";
-import { getProductStock, listMoves, MinimumsForm } from "@/modules/inventory";
+import {
+  getProductLocations,
+  getProductStock,
+  listMoves,
+  locationOptions,
+  MinimumsForm,
+} from "@/modules/inventory";
 import { DataTable } from "@/ui/data-table";
 import { Rows } from "@/ui/document-view";
+import { Related } from "@/ui/related";
 import { Sheet } from "@/ui/sheet";
 
 export default async function ProductStockPage(props: PageProps<"/existencias/[id]">) {
@@ -13,11 +20,18 @@ export default async function ProductStockPage(props: PageProps<"/existencias/[i
   const { id } = await props.params;
   const stock = await getProductStock(ctx, id);
   if (!stock) notFound();
+  const located = await getProductLocations(ctx, id);
   const params = await listParams(props.searchParams, ["almacen"]);
   const moves = await listMoves(ctx, id, params);
   const showCost = can(ctx.permissions, "stock.cost");
   const summary = [
-    ["Existencia total", stock.total],
+    ["Existencia total", stock.total.quantity],
+    ...(stock.total.reserved
+      ? [
+          ["Apartado", stock.total.reserved],
+          ["Disponible", stock.total.available],
+        ]
+      : []),
     ...(showCost
       ? [
           ["Costo promedio", stock.cost],
@@ -39,6 +53,8 @@ export default async function ProductStockPage(props: PageProps<"/existencias/[i
                     { label: "Caducidad", render: (l) => showDate(l.expiresAt) },
                     { label: "Almacén", render: (l) => l.warehouse },
                     { label: "Existencia", render: (l) => l.quantity, numeric: true },
+                    { label: "Apartado", render: (l) => l.reserved, numeric: true },
+                    { label: "Disponible", render: (l) => l.available, numeric: true },
                   ]}
                 />
               ) : (
@@ -69,6 +85,14 @@ export default async function ProductStockPage(props: PageProps<"/existencias/[i
                 { label: "Folio", render: (m) => m.folio },
                 { label: "Fecha", render: (m) => m.date },
                 { label: "Almacén", render: (m) => m.warehouse },
+                ...(located
+                  ? [
+                      {
+                        label: "Ubicación",
+                        render: (m: (typeof moves.rows)[number]) => m.location,
+                      },
+                    ]
+                  : []),
                 ...(stock.tracked
                   ? [
                       {
@@ -95,6 +119,20 @@ export default async function ProductStockPage(props: PageProps<"/existencias/[i
       }
       trail={[{ href: "/existencias", label: "Existencias" }]}
       title={stock.name}
+      status={
+        located &&
+        can(ctx.permissions, "product.read") && (
+          <Related
+            items={[
+              {
+                href: `/productos/${id}/ubicaciones`,
+                label: "Ubicaciones",
+                count: located.rows.filter((r) => r.code).length,
+              },
+            ]}
+          />
+        )
+      }
       action={
         can(ctx.permissions, "product.read") && {
           href: `/productos/${id}`,
@@ -113,6 +151,7 @@ export default async function ProductStockPage(props: PageProps<"/existencias/[i
       <MinimumsForm
         productId={id}
         warehouses={stock.warehouses}
+        locations={await locationOptions(ctx)}
         readOnly={!can(ctx.permissions, "stock.write")}
       />
     </Sheet>

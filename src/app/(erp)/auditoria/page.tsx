@@ -24,7 +24,7 @@ const ENTITIES: Record<string, string> = {
   saleInvoice: "Comprobante de venta",
   saleReturn: "Devolución",
   stockDocument: "Movimiento de inventario",
-  stockMinimum: "Mínimos de existencias",
+  stockMinimum: "Mínimos y ubicaciones",
   supplierCredit: "Nota de crédito de proveedor",
   supplierInvoice: "Factura de proveedor",
   supplierPayment: "Pago a proveedor",

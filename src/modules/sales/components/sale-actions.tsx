@@ -2,6 +2,7 @@
 import { Ban, Check } from "lucide-react";
 import { ConfirmActions } from "@/ui/confirm-actions";
 import { Form, type Option } from "@/ui/form";
+import type { LocationOption } from "@/ui/location-cell";
 import { PrintLink } from "@/ui/print-link";
 import {
   addPayment,
@@ -201,16 +202,27 @@ type ReturnFormProps = {
   saleId: string;
   warehouseId: string;
   warehouses: Option[];
+  /** Sin surtir no entra a ningún almacén: solo deja de estar apartada. */
+  reserved: boolean;
   /** Lo que aún se puede devolver. */
   lines: { id: string; label: string; left: string; decimals: boolean }[];
+  locations: LocationOption[];
 };
 
-export function ReturnForm({ saleId, warehouseId, warehouses, lines }: ReturnFormProps) {
+export function ReturnForm({
+  saleId,
+  warehouseId,
+  warehouses,
+  reserved,
+  lines,
+  locations,
+}: ReturnFormProps) {
   return (
     <Form
       schema={returnSchema}
       defaultValues={{
         warehouseId,
+        locationId: "",
         reason: "",
         quantities: Object.fromEntries(lines.map((l) => [l.id, ""])),
       }}
@@ -221,6 +233,17 @@ export function ReturnForm({ saleId, warehouseId, warehouses, lines }: ReturnFor
           label: "Entra a",
           type: "search",
           options: warehouses,
+          when: () => !reserved,
+          onChoose: (_, form) => form.setValue("locationId", ""),
+        },
+        {
+          name: "locationId",
+          label: "A ubicación",
+          type: "search",
+          options: (form) => locations.filter((l) => l.warehouseId === form.watch("warehouseId")),
+          when: (form) =>
+            !reserved && locations.some((l) => l.warehouseId === form.watch("warehouseId")),
+          help: "Opcional. Vacía, cada producto entra a su ubicación habitual.",
         },
         ...lines.map((l, i) => ({
           name: `quantities.${l.id}` as const,

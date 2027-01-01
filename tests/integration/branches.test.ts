@@ -36,6 +36,9 @@ beforeEach(async () => {
     await inventory.saveWarehouse(a, null, {
       name: "Bodega norte",
       branchId,
+      pickSteps: 1,
+      usesLocations: false,
+      locations: [],
       allowNegative: false,
       active: true,
     })
@@ -62,6 +65,8 @@ const move = (warehouseId: string, toWarehouseId = "") =>
         lotCode: "",
         expiresAt: "",
         unitCost: "",
+        locationId: "",
+        toLocationId: "",
       },
     ],
   });
@@ -116,6 +121,9 @@ test("archivar una sucursal pide que no tenga almacenes activos y que quede otra
   await inventory.saveWarehouse(a, far, {
     name: "Bodega norte",
     branchId: a.branchId,
+    pickSteps: 1,
+    usesLocations: false,
+    locations: [],
     allowNegative: false,
     active: true,
   });

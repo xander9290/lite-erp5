@@ -4,7 +4,7 @@ import { action } from "@/core/action";
 import { getContext } from "@/core/context";
 import { can } from "@/core/permissions";
 import { searchGoods } from "./queries";
-import { documentSchema, minimumsSchema, warehouseSchema } from "./schemas";
+import { documentSchema, minimumsSchema, relocateSchema, warehouseSchema } from "./schemas";
 import * as service from "./service";
 
 const id = z.string().min(1);
@@ -40,6 +40,8 @@ export const saveMinimums = action(
   z.object({ productId: id, values: minimumsSchema }),
   (ctx, { productId, values }) => service.saveMinimums(ctx, productId, values),
 );
+
+export const relocate = action("stock.confirm", relocateSchema, service.relocate);
 
 /** Para las líneas: productos activos que llevan existencias. */
 export async function findGoods(q: string) {

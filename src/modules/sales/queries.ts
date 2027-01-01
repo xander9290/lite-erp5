@@ -491,6 +491,8 @@ export async function getSale(ctx: Ctx, id: string) {
     /** Confirmada, la copia; en borrador, la dirección actual. */
     deliverTo: destination && addressText(destination),
     stage: s.stage && STAGES[s.stage],
+    /** Su mercancía sigue apartada en el almacén. */
+    reserved: s.stage === "TO_PICK",
     cfdiUse: s.cfdiUse && `${s.cfdiUse} · ${CFDI_USES[s.cfdiUse]}`,
     invoice: invoiceState(
       s,

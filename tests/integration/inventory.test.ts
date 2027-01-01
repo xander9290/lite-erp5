@@ -1,9 +1,10 @@
 import { beforeEach, expect, test } from "vitest";
 import type { Ctx } from "@/core/context";
 import { db } from "@/core/db";
+import { Decimal } from "@/core/money";
 import { withImplied } from "@/core/permissions";
 import * as queries from "@/modules/inventory/queries";
-import { documentSchema, type DocumentValues } from "@/modules/inventory/schemas";
+import { documentSchema, warehouseSchema, type DocumentValues } from "@/modules/inventory/schemas";
 import * as service from "@/modules/inventory/service";
 import { getProduct } from "@/modules/products/queries";
 import { productSchema } from "@/modules/products/schemas";
@@ -26,6 +27,9 @@ beforeEach(async () => {
 const warehouse = (name: string, changes = {}) => ({
   name,
   branchId: a.branchId,
+  pickSteps: 1,
+  usesLocations: false,
+  locations: [],
   allowNegative: false,
   active: true,
   ...changes,
@@ -60,6 +64,8 @@ const parse = (type: Type, lines: LineInput[], changes = {}) =>
       lotCode: "",
       expiresAt: "",
       unitCost: "",
+      locationId: "",
+      toLocationId: "",
       ...l,
     })),
     ...changes,
@@ -314,7 +320,7 @@ test("sin permiso de costos no se ven ni se pierden", async () => {
 test("existencias: mínimos, filtros y búsqueda", async () => {
   const [p, q] = [await newProduct(a), await newProduct(a)];
   await post("IN", [{ productId: p, quantity: "5", unitCost: "2" }]);
-  await service.saveMinimums(a, p, { minimums: { [main]: "6", [other]: "" } });
+  await service.saveMinimums(a, p, { minimums: { [main]: "6", [other]: "" }, locations: {} });
   const list = async (filters = {}, text = "") =>
     (await queries.listStock(a, { q: text, page: 1, filters })).rows;
   expect(await list()).toHaveLength(4);
@@ -327,9 +333,186 @@ test("existencias: mínimos, filtros y búsqueda", async () => {
   expect((await queries.listMoves(a, p, { q: "", page: 1, filters: {} })).rows).toMatchObject([
     { folio: expect.stringMatching(/-ENT-00001$/), quantity: "+5" },
   ]);
-  await expect(service.saveMinimums(a, q, { minimums: { [main]: "1.5" } })).rejects.toThrow(
-    "enteras",
+  await expect(
+    service.saveMinimums(a, q, { minimums: { [main]: "1.5" }, locations: {} }),
+  ).rejects.toThrow("enteras");
+});
+
+const place = (code: string, changes = {}) => ({
+  id: "",
+  code,
+  description: "",
+  active: true,
+  ...changes,
+});
+
+/** Enciende las ubicaciones del almacén principal y devuelve sus ids, en el orden dado. */
+async function locate(...codes: string[]) {
+  const { branchId } = a;
+  const locations = codes.map((c) => place(c));
+  await service.saveWarehouse(
+    a,
+    main,
+    warehouse("Almacén principal", { branchId, usesLocations: true, locations }),
   );
+  const rows = await db.location.findMany({ where: { warehouseId: main } });
+  return codes.map((c) => rows.find((l) => l.code === c)!.id);
+}
+
+/** Lo que hay por ubicación; "" es sin ubicación. */
+const spots = async (productId: string) =>
+  Object.fromEntries(
+    (await queries.getProductLocations(a, productId))!.rows.map((r) => [
+      r.code + (r.lotCode && `/${r.lotCode}`),
+      Number(r.quantity.split(" ")[0]),
+    ]),
+  );
+
+test("ubicaciones: entra a la habitual y sale en el orden del almacén", async () => {
+  const p = await newProduct(a);
+  await post("IN", [{ productId: p, quantity: "3", unitCost: "1" }]);
+  expect(await queries.getProductLocations(a, p)).toBeNull();
+  const [a10, a2] = await locate("A-10", "A-2");
+  expect(await spots(p)).toEqual({ "": 3 });
+  await service.saveMinimums(a, p, { minimums: {}, locations: { [main]: a10 } });
+  await post("IN", [
+    { productId: p, quantity: "5", unitCost: "4" },
+    { productId: p, quantity: "2", unitCost: "4", locationId: a2 },
+  ]);
+  expect(await spots(p)).toEqual({ "A-2": 2, "A-10": 5, "": 3 });
+  const average = await cost(p);
+  const out = await post("OUT", [{ productId: p, quantity: "8" }]);
+  expect(await spots(p)).toEqual({ "": 2 });
+  expect(await cost(p)).toBe(average);
+  // Cancelar regresa cada pieza a su lugar.
+  await service.cancelDocument(a, out, true);
+  expect(await spots(p)).toEqual({ "A-2": 2, "A-10": 5, "": 3 });
+  await expect(post("OUT", [{ productId: p, quantity: "3", locationId: a2 }])).rejects.toThrow(
+    "en A-2 hay 2 pza y se necesitan 3",
+  );
+
+  const list = async (text: string) =>
+    (await queries.listStock(a, { q: text, page: 1, filters: {}, sort: "ubicacion" })).rows;
+  expect(await list("a-10")).toMatchObject([{ productId: p, location: "A-10, A-2" }]);
+  const line = (n: number) => ({ productId: p, lotCode: null, quantity: new Decimal(n) });
+  const plan = await queries.pickPlan(a, main, [line(3), line(6)]);
+  // La segunda línea sigue donde terminó la primera; lo que falta, sin ubicación.
+  expect(plan!.map((l) => l.map((x) => [x.code, x.quantity.toNumber()]))).toEqual([
+    [
+      ["A-2", 2],
+      ["A-10", 1],
+    ],
+    [
+      ["A-10", 4],
+      ["", 2],
+    ],
+  ]);
+  expect(await queries.pickPlan(a, other, [line(1)])).toBeNull();
+});
+
+test("mover de ubicación no cambia la existencia ni depende de lo apartado", async () => {
+  const p = await newProduct(a, "LOT");
+  const [a1, b1] = await locate("A-1", "B-1");
+  await post("IN", [
+    { productId: p, quantity: "4", lotCode: "L1", unitCost: "1", locationId: a1 },
+    { productId: p, quantity: "4", lotCode: "L2", unitCost: "1" },
+  ]);
+  const move = (locationId: string, toLocationId: string, quantity: string, lotCode = "L1") =>
+    service.relocate(a, {
+      productId: p,
+      warehouseId: main,
+      locationId,
+      toLocationId,
+      quantity,
+      lotCode,
+    });
+  const { id } = await move(a1, b1, "3");
+  await move("", b1, "4", "L2");
+  expect(await spots(p)).toEqual({ "A-1/L1": 1, "B-1/L1": 3, "B-1/L2": 4 });
+  expect(await stock(p, main)).toBe(8);
+  await expect(move(a1, b1, "2")).rejects.toThrow("en A-1 hay 1 pza de ese lote");
+  await expect(move("", b1, "1")).rejects.toThrow("sin ubicación hay 0");
+  await expect(move(a1, a1, "1")).rejects.toThrow("distinta");
+  await service.cancelDocument(a, id, true);
+  expect(await spots(p)).toEqual({ "A-1/L1": 4, "B-1/L2": 4 });
+  const same = { toWarehouseId: main };
+  expect(() =>
+    parse("TRANSFER", [{ productId: p, locationId: a1, toLocationId: a1 }], same),
+  ).toThrow("ubicación distinta");
+});
+
+test("cancelar una entrada ya acomodada la toma de donde esté", async () => {
+  const p = await newProduct(a);
+  const [a1, b1] = await locate("A-1", "B-1");
+  const id = await post("IN", [{ productId: p, quantity: "4", unitCost: "1", locationId: a1 }]);
+  const base = { productId: p, warehouseId: main, lotCode: "" };
+  await service.relocate(a, { ...base, locationId: a1, toLocationId: b1, quantity: "3" });
+  await service.cancelDocument(a, id, true);
+  expect(await spots(p)).toEqual({});
+});
+
+test("el ajuste cuenta cada ubicación por separado", async () => {
+  const p = await newProduct(a);
+  const [a1, b1] = await locate("A-1", "B-1");
+  await post("IN", [
+    { productId: p, quantity: "5", unitCost: "1", locationId: a1 },
+    { productId: p, quantity: "2", unitCost: "1" },
+  ]);
+  await post("ADJUST", [
+    { productId: p, quantity: "4", locationId: a1 },
+    { productId: p, quantity: "1", locationId: b1 },
+  ]);
+  expect(await spots(p)).toEqual({ "A-1": 4, "B-1": 1, "": 2 });
+  const { id } = await draft("ADJUST", [{ productId: p, quantity: "0" }]);
+  await expect(service.confirmDocument(a, id)).rejects.toThrow("solo se cuenta lo que no tiene");
+  await service.confirmDocument(a, id, true);
+  expect(await spots(p)).toEqual({ "A-1": 4, "B-1": 1 });
+  // Sin usar ubicaciones se cuenta todo el almacén.
+  await service.saveWarehouse(a, main, {
+    ...warehouse("Almacén principal"),
+    locations: (await queries.getWarehouse(a, main))!.locations,
+  });
+  await post("ADJUST", [{ productId: p, quantity: "3" }]);
+  expect(await stock(p, main)).toBe(3);
+});
+
+test("una ubicación nunca queda en negativo; el faltante va sin ubicación", async () => {
+  const p = await newProduct(a);
+  const [a1] = await locate("A-1");
+  await db.warehouse.update({ where: { id: main }, data: { allowNegative: true } });
+  await service.saveMinimums(a, p, { minimums: {}, locations: { [main]: a1 } });
+  await post("IN", [{ productId: p, quantity: "2", unitCost: "1" }]);
+  await post("OUT", [{ productId: p, quantity: "5" }]);
+  expect(await spots(p)).toEqual({ "": -3 });
+  // Lo primero que entra cubre el faltante, aunque se indique dónde.
+  await post("IN", [{ productId: p, quantity: "10", unitCost: "1", locationId: a1 }]);
+  expect(await spots(p)).toEqual({ "A-1": 7 });
+});
+
+test("catálogo de ubicaciones: no se quita la usada ni se archiva con existencias", async () => {
+  const p = await newProduct(a);
+  const [a1, b1] = await locate("A-1", "B-1");
+  await post("IN", [{ productId: p, unitCost: "1", locationId: a1 }]);
+  const save = (...locations: ReturnType<typeof place>[]) =>
+    service.saveWarehouse(
+      a,
+      main,
+      warehouse("Almacén principal", { usesLocations: true, locations }),
+    );
+  await expect(save(place("B-1", { id: b1 }))).rejects.toThrow("A-1 ya se usó");
+  await expect(save(place("A-1", { id: a1, active: false }))).rejects.toThrow("tiene existencias");
+  await save(place("A-01", { id: a1 }));
+  expect((await queries.getWarehouse(a, main))!.locations.map((l) => l.code)).toEqual(["A-01"]);
+  await post("OUT", [{ productId: p }]);
+  await save(place("A-01", { id: a1, active: false }));
+  expect(await queries.locationOptions(a)).toEqual([]);
+  await expect(draft("IN", [{ productId: p, locationId: a1 }])).rejects.toThrow("archivada");
+  await expect(
+    draft("IN", [{ productId: p, locationId: a1 }], { warehouseId: other }),
+  ).rejects.toThrow("no es de ese almacén");
+  const values = { ...warehouse("X"), pickSteps: "1" as const };
+  const locations = [place("c-1"), place("C-1 ")];
+  expect(() => warehouseSchema.parse({ ...values, locations })).toThrow("otra línea");
 });
 
 test("una empresa no toca el inventario de otra", async () => {
@@ -343,9 +526,9 @@ test("una empresa no toca el inventario de otra", async () => {
   await expect(service.saveDocument(b, null, parse("IN", [{ productId: theirs }]))).rejects.toThrow(
     "almacén no existe",
   );
-  await expect(service.saveMinimums(b, theirs, { minimums: { [main]: "1" } })).rejects.toThrow(
-    "no existe",
-  );
+  await expect(
+    service.saveMinimums(b, theirs, { minimums: { [main]: "1" }, locations: {} }),
+  ).rejects.toThrow("no existe");
   expect(await queries.getDocument(b, id)).toBeNull();
   expect(await queries.getProductStock(b, mine)).toBeNull();
 });

@@ -82,6 +82,8 @@ async function receive(productId: string, quantity: string, line = {}) {
         lotCode: "",
         expiresAt: "",
         unitCost: "60",
+        locationId: "",
+        toLocationId: "",
         ...line,
       },
     ],
@@ -261,6 +263,9 @@ test("sin existencias no se vende, salvo donde se permita; los servicios no desc
   await saveWarehouse(a, warehouse, {
     name: "Almacén",
     branchId: a.branchId,
+    pickSteps: 1,
+    usesLocations: false,
+    locations: [],
     allowNegative: true,
     active: true,
   });

@@ -1,7 +1,13 @@
 import { notFound } from "next/navigation";
 import { pageContext } from "@/core/context";
 import { can } from "@/core/permissions";
-import { DOCUMENT_TYPES, DocumentForm, usesLots, warehouseOptions } from "@/modules/inventory";
+import {
+  DOCUMENT_TYPES,
+  DocumentForm,
+  locationOptions,
+  usesLots,
+  warehouseOptions,
+} from "@/modules/inventory";
 import { Sheet } from "@/ui/sheet";
 import { Steps } from "@/ui/steps";
 
@@ -24,6 +30,7 @@ export default async function NewStockDocumentPage({
         warehouses={await warehouseOptions(ctx, ctx)}
         destinations={await warehouseOptions(ctx)}
         lots={await usesLots(ctx)}
+        locations={await locationOptions(ctx)}
         canCost={can(ctx.permissions, "stock.cost")}
       />
     </Sheet>

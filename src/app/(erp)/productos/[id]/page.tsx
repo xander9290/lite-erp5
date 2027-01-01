@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { pageContext } from "@/core/context";
 import { getCustomFields } from "@/core/custom-fields";
 import { can } from "@/core/permissions";
-import { getProductStock } from "@/modules/inventory";
+import { getProductLocations, getProductStock } from "@/modules/inventory";
 import { ProductPricesButton, productPrices } from "@/modules/price-lists";
 import { getProduct, ProductForm, productOptions } from "@/modules/products";
 import { countPurchases } from "@/modules/purchases";
@@ -18,6 +18,7 @@ export default async function ProductPage({ params }: PageProps<"/productos/[id]
   if (!product) notFound();
   const canPrice = can(ctx.permissions, "product.price");
   const stock = can(ctx.permissions, "stock.read") ? await getProductStock(ctx, id) : null;
+  const located = stock && (await getProductLocations(ctx, id));
   return (
     <Sheet
       create={can(ctx.permissions, "product.write") && "/productos/nuevo"}
@@ -39,7 +40,16 @@ export default async function ProductPage({ params }: PageProps<"/productos/[id]
       status={
         <Related
           items={[
-            stock && { href: `/existencias/${id}`, label: "Existencias", count: stock.total },
+            stock && {
+              href: `/existencias/${id}`,
+              label: "Existencias",
+              count: stock.total.quantity,
+            },
+            located && {
+              href: `/productos/${id}/ubicaciones`,
+              label: "Ubicaciones",
+              count: located.rows.filter((r) => r.code).length,
+            },
             can(ctx.permissions, "sale.read") && {
               href: `/ventas?producto=${id}`,
               label: "Ventas",

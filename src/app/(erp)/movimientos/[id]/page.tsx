@@ -6,6 +6,7 @@ import {
   DocumentActions,
   DocumentForm,
   getDocument,
+  locationOptions,
   STATUSES,
   typeInfo,
   usesLots,
@@ -22,7 +23,7 @@ export default async function StockDocumentPage({ params }: PageProps<"/movimien
   const { id } = await params;
   const document = await getDocument(ctx, id);
   if (!document) notFound();
-  const { folio, status, automatic, branchId, values, moves, sale, purchase } = document;
+  const { folio, status, automatic, branchId, values, codes, moves, sale, purchase } = document;
   const isMine = ctx.branchIds.includes(branchId);
   const canWrite = isMine && can(ctx.permissions, "stock.write");
   const canConfirm = isMine && can(ctx.permissions, "stock.confirm");
@@ -30,6 +31,7 @@ export default async function StockDocumentPage({ params }: PageProps<"/movimien
   const slug = Object.entries(DOCUMENT_TYPES).find(([, t]) => t.type === values.type)![0];
   const isDraft = status === "DRAFT";
   const lineLots = values.lines.some((l) => l.lotCode);
+  const hasLocations = moves.some((m) => m.location);
   const hasLots = moves.some((m) => m.lot);
   return (
     <Sheet
@@ -43,6 +45,7 @@ export default async function StockDocumentPage({ params }: PageProps<"/movimien
                   { label: "Producto", render: (m) => m.product },
                   { label: "Fecha", render: (m) => m.date },
                   { label: "Almacén", render: (m) => m.warehouse },
+                  hasLocations && { label: "Ubicación", render: (m) => m.location },
                   hasLots && { label: "Lote o serie", render: (m) => m.lot },
                   { label: "Cantidad", render: (m) => m.quantity, numeric: true },
                   showCost && { label: "Costo unitario", render: (m) => m.cost, numeric: true },
@@ -89,6 +92,7 @@ export default async function StockDocumentPage({ params }: PageProps<"/movimien
           warehouses={await warehouseOptions(ctx, { branchId, current: [values.warehouseId] })}
           destinations={await warehouseOptions(ctx, { current: [values.toWarehouseId] })}
           lots={await usesLots(ctx)}
+          locations={await locationOptions(ctx)}
           canCost={showCost}
           canConfirm={canConfirm}
           canCancel
@@ -113,6 +117,14 @@ export default async function StockDocumentPage({ params }: PageProps<"/movimien
             rows={values.lines}
             columns={[
               { label: "Producto", render: (l) => l.productLabel },
+              values.lines.some((l) => l.locationId) && {
+                label: values.type === "TRANSFER" ? "De ubicación" : "Ubicación",
+                render: (l) => codes[l.locationId],
+              },
+              values.lines.some((l) => l.toLocationId) && {
+                label: "A ubicación",
+                render: (l) => codes[l.toLocationId],
+              },
               lineLots && { label: "Lote o serie", render: (l) => l.lotCode },
               {
                 label: values.type === "ADJUST" ? "Contado" : "Cantidad",

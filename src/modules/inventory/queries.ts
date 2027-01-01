@@ -6,7 +6,8 @@ import { db } from "@/core/db";
 import { contains, inDays, PAGE_SIZE, pageArgs, sortBy, type ListParams } from "@/core/list";
 import { decimalText, formatMoney, type Decimal } from "@/core/money";
 import { can } from "@/core/permissions";
-import { toPick, toPickRows } from "./to-pick";
+import { allocate, byCode } from "./locations";
+import { reserved, reservedRows } from "./reserved";
 import { DOCUMENT_TYPES, typeInfo, type DocumentValues, type WarehouseValues } from "./schemas";
 
 const canCost = (ctx: Ctx) => can(ctx.permissions, "stock.cost");
@@ -29,11 +30,30 @@ export async function listWarehouses({ companyId }: Ctx, params: ListParams) {
   return { rows, total };
 }
 
-export const getWarehouse = ({ companyId }: Ctx, id: string): Promise<WarehouseValues | null> =>
-  db.warehouse.findFirst({
+export async function getWarehouse(
+  { companyId }: Ctx,
+  id: string,
+): Promise<WarehouseValues | null> {
+  const warehouse = await db.warehouse.findFirst({
     where: { id, companyId },
-    select: { name: true, branchId: true, allowNegative: true, active: true },
+    select: {
+      name: true,
+      branchId: true,
+      allowNegative: true,
+      pickSteps: true,
+      usesLocations: true,
+      locations: { select: { id: true, code: true, description: true, active: true } },
+      active: true,
+    },
   });
+  return (
+    warehouse && {
+      ...warehouse,
+      locations: warehouse.locations.sort((x, y) => byCode(x.code, y.code)),
+      pickSteps: String(warehouse.pickSteps) as WarehouseValues["pickSteps"],
+    }
+  );
+}
 
 /** Almacenes activos para elegir, más los que `current` ya usa; de toda la empresa o de `branchId`. */
 export async function warehouseOptions(
@@ -50,6 +70,149 @@ export async function warehouseOptions(
     value: w.id,
     label: several ? `${w.name} · ${w.branch.name}` : w.name,
   }));
+}
+
+/** ¿Algún almacén usa ubicaciones? Si no, no se muestra esa columna. */
+export const usesLocations = async ({ companyId }: Ctx) =>
+  !!(await db.warehouse.findFirst({ where: { companyId, usesLocations: true } }));
+
+/** Ubicaciones para elegir, de los almacenes que las usan. */
+export async function locationOptions({ companyId }: Ctx) {
+  const rows = await db.location.findMany({
+    where: { companyId, active: true, warehouse: { usesLocations: true } },
+  });
+  return rows
+    .sort((a, b) => byCode(a.code, b.code))
+    .map((l) => ({
+      value: l.id,
+      label: [l.code, l.description].filter(Boolean).join(" · "),
+      warehouseId: l.warehouseId,
+    }));
+}
+
+/** Ubicación habitual de cada producto en cada almacén que las usa. */
+export async function usualLocations({ companyId }: Ctx, productIds: string[]) {
+  const rows = await db.stockMinimum.findMany({
+    where: {
+      companyId,
+      productId: { in: productIds },
+      location: { active: true },
+      warehouse: { usesLocations: true },
+    },
+  });
+  return rows.map(({ productId, warehouseId, locationId }) => ({
+    productId,
+    warehouseId,
+    locationId: locationId!,
+  }));
+}
+
+/**
+ * De qué ubicaciones tomar cada línea, repartidas igual que al registrar la salida; si ya salió
+ * con `documentId`, de cuáles se tomó. `null` si el almacén no usa ubicaciones.
+ */
+export async function pickPlan(
+  { companyId }: Ctx,
+  warehouseId: string,
+  lines: { productId: string; lotCode: string | null; quantity: Decimal }[],
+  documentId?: string,
+) {
+  const locations = await db.location.findMany({
+    where: { companyId, warehouseId, warehouse: { usesLocations: true } },
+  });
+  const warehouse = { id: warehouseId, companyId, usesLocations: true };
+  if (!locations.length && !(await db.warehouse.count({ where: warehouse }))) return null;
+  const sums = await db.stockMove.groupBy({
+    by: ["productId", "lotId", "locationId"],
+    where: {
+      companyId,
+      warehouseId,
+      productId: { in: lines.map((l) => l.productId) },
+      ...(documentId && { documentId, quantity: { lt: 0 } }),
+    },
+    _sum: { quantity: true },
+  });
+  const lots = await db.lot.findMany({
+    where: { companyId, id: { in: sums.flatMap((s) => s.lotId ?? []) } },
+  });
+  const codes = new Map(locations.map((l) => [l.id, l.code]));
+  const spots = new Map<string, Map<string | null, Decimal>>();
+  const spotsOf = (productId: string, lotCode: string | null) => {
+    const key = JSON.stringify([productId, lotCode]);
+    if (!spots.has(key)) spots.set(key, new Map());
+    return spots.get(key)!;
+  };
+  for (const s of sums)
+    spotsOf(s.productId, lots.find((l) => l.id === s.lotId)?.code ?? null).set(
+      s.locationId,
+      documentId ? s._sum.quantity!.negated() : s._sum.quantity!,
+    );
+  return lines.map(({ productId, lotCode, quantity }) => {
+    const spot = spotsOf(productId, lotCode);
+    return allocate(spot, quantity, (id) => codes.get(id) ?? "").map((p) => {
+      // Lo que toma una línea ya no está para la siguiente.
+      if (p.locationId) spot.set(p.locationId, spot.get(p.locationId)!.minus(p.quantity));
+      return { ...p, code: p.locationId ? (codes.get(p.locationId) ?? "") : "" };
+    });
+  });
+}
+
+/** Existencia de un producto en cada ubicación; `null` si no lleva existencias o nadie las usa. */
+export async function getProductLocations(ctx: Ctx, productId: string) {
+  const { companyId } = ctx;
+  const [product, warehouses] = await Promise.all([
+    db.product.findFirst({
+      where: { id: productId, companyId, type: "GOOD" },
+      include: { unit: true, stockMinimums: true },
+    }),
+    db.warehouse.findMany({
+      where: { companyId, usesLocations: true },
+      include: { locations: true },
+      orderBy: { name: "asc" },
+    }),
+  ]);
+  if (!product || !warehouses.length) return null;
+  const sums = await db.stockMove.groupBy({
+    by: ["warehouseId", "locationId", "lotId"],
+    where: { companyId, productId, warehouseId: { in: warehouses.map((w) => w.id) } },
+    _sum: { quantity: true },
+    having: { quantity: { _sum: { not: 0 } } },
+  });
+  const lots = await db.lot.findMany({ where: { id: { in: sums.flatMap((s) => s.lotId ?? []) } } });
+  return {
+    name: product.name,
+    tracked: product.tracking !== "NONE",
+    rows: warehouses.flatMap((w) =>
+      sums
+        .filter((s) => s.warehouseId === w.id)
+        .map((s) => {
+          const location = w.locations.find((l) => l.id === s.locationId);
+          const quantity = s._sum.quantity!;
+          return {
+            warehouseId: w.id,
+            warehouse: w.name,
+            locationId: s.locationId ?? "",
+            code: location?.code ?? "",
+            description: location?.description ?? "",
+            usual: !!location && product.stockMinimums.some((m) => m.locationId === location.id),
+            lotCode: lots.find((l) => l.id === s.lotId)?.code ?? "",
+            quantity: `${quantity.toFixed()} ${product.unit.symbol}`,
+            /** Lo que se puede mover; vacío si está en negativo o es de otra sucursal. */
+            movable:
+              w.active && quantity.isPositive() && ctx.branchIds.includes(w.branchId)
+                ? quantity.toFixed()
+                : "",
+          };
+        })
+        // Lo que no tiene ubicación, al final.
+        .sort(
+          (a, b) =>
+            Number(!a.code) - Number(!b.code) ||
+            byCode(a.code, b.code) ||
+            byCode(a.lotCode, b.lotCode),
+        ),
+    ),
+  };
 }
 
 /** ¿Algún producto lleva lotes o series? Si no, no se muestran esas columnas. */
@@ -70,22 +233,35 @@ export const searchGoods = async ({ companyId }: Ctx, q: string) =>
     })
   ).map((p) => ({ value: p.id, label: `${p.name} · ${p.sku}` }));
 
-/** Existencias por producto, almacén y lote; primero los lotes que caducan antes. */
+/** Lo disponible (existencia menos apartado) por producto, almacén y lote; primero los lotes que caducan antes. */
 export async function availableStock({ companyId }: Ctx, productIds: string[]) {
   const sums = await db.stockMove.groupBy({
     by: ["productId", "warehouseId", "lotId"],
     where: { companyId, productId: { in: productIds } },
     _sum: { quantity: true },
   });
-  const lots = await db.lot.findMany({ where: { companyId, productId: { in: productIds } } });
-  return sums
-    .filter((s) => !s._sum.quantity?.isZero())
+  const [lots, held] = await Promise.all([
+    db.lot.findMany({ where: { companyId, productId: { in: productIds } } }),
+    reservedRows(db, companyId, productIds),
+  ]);
+  // Donde se permiten negativos puede haber apartado sin ningún movimiento.
+  const all = [
+    ...sums.map((s) => ({ ...s, quantity: s._sum.quantity! })),
+    ...held.map((r) => ({ ...r, quantity: r.quantity.negated() })),
+  ];
+  const free = new Map<string, (typeof all)[number]>();
+  for (const s of all) {
+    const key = `${s.productId}/${s.warehouseId}/${s.lotId}`;
+    free.set(key, { ...s, quantity: s.quantity.plus(free.get(key)?.quantity ?? 0) });
+  }
+  return [...free.values()]
+    .filter((s) => !s.quantity.isZero())
     .map((s) => {
       const lot = lots.find((l) => l.id === s.lotId);
       return {
         productId: s.productId,
         warehouseId: s.warehouseId,
-        quantity: s._sum.quantity!.toFixed(),
+        quantity: s.quantity.toFixed(),
         lotCode: lot?.code ?? "",
         expiresAt: dateText(lot?.expiresAt ?? null),
       };
@@ -97,11 +273,16 @@ export async function availableStock({ companyId }: Ctx, productIds: string[]) {
     );
 }
 
-/** Lo que falta para llegar al mínimo de cada producto en un almacén. */
+/** Lo disponible que falta para llegar al mínimo de cada producto en un almacén. */
 export async function belowMinimum({ companyId }: Ctx, warehouseId: string) {
   const [minimums, sums] = await Promise.all([
     db.stockMinimum.findMany({
-      where: { companyId, warehouseId, product: { active: true, isPurchased: true } },
+      where: {
+        companyId,
+        warehouseId,
+        NOT: { minimum: null },
+        product: { active: true, isPurchased: true },
+      },
       orderBy: { product: { name: "asc" } },
     }),
     db.stockMove.groupBy({
@@ -110,18 +291,39 @@ export async function belowMinimum({ companyId }: Ctx, warehouseId: string) {
       _sum: { quantity: true },
     }),
   ]);
+  const held = (
+    await reservedRows(
+      db,
+      companyId,
+      minimums.map((m) => m.productId),
+    )
+  ).filter((r) => r.warehouseId === warehouseId);
   return minimums
     .map(({ productId, minimum }) => ({
       productId,
-      missing: minimum.minus(sums.find((s) => s.productId === productId)?._sum.quantity ?? 0),
+      missing: held
+        .filter((r) => r.productId === productId)
+        .reduce(
+          (sum, r) => sum.plus(r.quantity),
+          minimum!.minus(sums.find((s) => s.productId === productId)?._sum.quantity ?? 0),
+        ),
     }))
     .filter((m) => m.missing.greaterThan(0));
 }
+
+/** Lo que hay, lo apartado y lo disponible, con su unidad. */
+const freeText = (quantity: Decimal, held: Decimal, symbol: string) => ({
+  quantity: `${quantity.toFixed()} ${symbol}`,
+  reserved: held.isZero() ? "" : `${held.toFixed()} ${symbol}`,
+  available: `${quantity.minus(held).toFixed()} ${symbol}`,
+});
 
 /** Una fila por producto y almacén. */
 export async function listStock(ctx: Ctx, params: ListParams) {
   const { q, page, filters } = params;
   const like = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
+  const free = Prisma.sql`COALESCE(s.quantity, 0) - COALESCE(t.quantity, 0)`;
+  const location = Prisma.sql`CASE WHEN w."usesLocations" THEN COALESCE(k.codes, '') ELSE '' END`;
   const conditions = [
     Prisma.sql`p."companyId" = ${ctx.companyId} AND p."type" = 'GOOD'`,
     // Lo archivado solo aparece si aún tiene existencias.
@@ -129,13 +331,13 @@ export async function listStock(ctx: Ctx, params: ListParams) {
   ];
   if (q)
     conditions.push(
-      Prisma.sql`(p."name" ILIKE ${like} OR p."sku" ILIKE ${like} OR p."barcode" ILIKE ${like})`,
+      Prisma.sql`(p."name" ILIKE ${like} OR p."sku" ILIKE ${like} OR p."barcode" ILIKE ${like} OR ${location} ILIKE ${like})`,
     );
   if (filters.almacen) conditions.push(Prisma.sql`w."id" = ${filters.almacen}`);
   if (filters.estado === "con") conditions.push(Prisma.sql`s.quantity > 0`);
-  if (filters.estado === "bajo") conditions.push(Prisma.sql`COALESCE(s.quantity, 0) < m."minimum"`);
-  if (filters.estado === "surtir") conditions.push(Prisma.sql`t.quantity > 0`);
-  if (filters.estado === "negativas") conditions.push(Prisma.sql`s.quantity < 0`);
+  if (filters.estado === "bajo") conditions.push(Prisma.sql`${free} < m."minimum"`);
+  if (filters.estado === "apartado") conditions.push(Prisma.sql`t.quantity > 0`);
+  if (filters.estado === "negativas") conditions.push(Prisma.sql`${free} < 0`);
   const from = Prisma.sql`
     FROM "Product" p
     JOIN "Unit" u ON u."id" = p."unitId"
@@ -144,8 +346,20 @@ export async function listStock(ctx: Ctx, params: ListParams) {
       SELECT "productId", "warehouseId", SUM("quantity") AS quantity
       FROM "StockMove" WHERE "companyId" = ${ctx.companyId} GROUP BY 1, 2
     ) s ON s."productId" = p."id" AND s."warehouseId" = w."id"
-    LEFT JOIN (${toPick(ctx.companyId)}) t
+    LEFT JOIN (
+      SELECT "productId", "warehouseId", SUM(quantity) AS quantity
+      FROM (${reserved(ctx.companyId)}) r GROUP BY 1, 2
+    ) t
       ON t."productId" = p."id" AND t."warehouseId" = w."id"
+    LEFT JOIN (
+      SELECT "productId", "warehouseId", STRING_AGG("code", ', ' ORDER BY "code") AS codes
+      FROM (
+        SELECT v."productId", v."warehouseId", l."code"
+        FROM "StockMove" v JOIN "Location" l ON l."id" = v."locationId"
+        WHERE v."companyId" = ${ctx.companyId}
+        GROUP BY 1, 2, 3 HAVING SUM(v."quantity") > 0
+      ) c GROUP BY 1, 2
+    ) k ON k."productId" = p."id" AND k."warehouseId" = w."id"
     LEFT JOIN "StockMinimum" m ON m."productId" = p."id" AND m."warehouseId" = w."id"
     WHERE ${Prisma.join(conditions, " AND ")}`;
   type Row = {
@@ -157,8 +371,9 @@ export async function listStock(ctx: Ctx, params: ListParams) {
     warehouse: string;
     cost: Decimal;
     quantity: Decimal;
-    toPick: Decimal;
+    reserved: Decimal;
     minimum: Decimal | null;
+    location: string;
   };
   const column = (sql: string) => (dir: string) =>
     Prisma.raw(`${sql} ${dir === "asc" ? "ASC" : "DESC NULLS LAST"}`);
@@ -169,8 +384,11 @@ export async function listStock(ctx: Ctx, params: ListParams) {
       sku: column('p."sku"'),
       almacen: column('w."name"'),
       existencia: column("COALESCE(s.quantity, 0)"),
-      surtir: column("COALESCE(t.quantity, 0)"),
+      apartado: column("COALESCE(t.quantity, 0)"),
+      disponible: column("COALESCE(s.quantity, 0) - COALESCE(t.quantity, 0)"),
       minimo: column('m."minimum"'),
+      // Lo que no tiene, al final.
+      ubicacion: column("k.codes"),
       ...(canCost(ctx) && {
         costo: column('p."cost"'),
         valor: column('p."cost" * COALESCE(s.quantity, 0)'),
@@ -182,7 +400,7 @@ export async function listStock(ctx: Ctx, params: ListParams) {
     db.$queryRaw<Row[]>`
       SELECT p."id" AS "productId", w."id" AS "warehouseId", p."name", p."sku", u."symbol",
         w."name" AS warehouse, p."cost", COALESCE(s.quantity, 0) AS quantity,
-        COALESCE(t.quantity, 0) AS "toPick", m."minimum"
+        COALESCE(t.quantity, 0) AS reserved, m."minimum", ${location} AS location
       ${from}
       ORDER BY ${Prisma.join(order)}
       LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}`,
@@ -190,15 +408,15 @@ export async function listStock(ctx: Ctx, params: ListParams) {
   ]);
   return {
     rows: rows.map((r) => ({
+      ...freeText(r.quantity, r.reserved, r.symbol),
       id: `${r.productId}/${r.warehouseId}`,
       productId: r.productId,
       name: r.name,
       sku: r.sku,
       warehouse: r.warehouse,
-      quantity: `${r.quantity.toFixed()} ${r.symbol}`,
-      toPick: r.toPick.isZero() ? "" : `${r.toPick.toFixed()} ${r.symbol}`,
       minimum: r.minimum?.toFixed(),
-      alert: r.quantity.isNegative() || !!r.minimum?.greaterThan(r.quantity),
+      location: r.location,
+      alert: r.quantity.lessThan(r.reserved.plus(r.minimum ?? 0)),
       cost: canCost(ctx) ? formatMoney(r.cost.toDecimalPlaces(4)) : undefined,
       value: canCost(ctx) ? formatMoney(r.cost.times(r.quantity).toDecimalPlaces(2)) : undefined,
     })),
@@ -211,10 +429,10 @@ export async function getProductStock(ctx: Ctx, productId: string) {
   const { companyId } = ctx;
   const product = await db.product.findFirst({
     where: { id: productId, companyId, type: "GOOD" },
-    include: { unit: true, stockMinimums: true },
+    include: { unit: true, stockMinimums: { include: { location: true } } },
   });
   if (!product) return null;
-  const [warehouses, sums, lots, pending] = await Promise.all([
+  const [warehouses, sums, lots, held] = await Promise.all([
     db.warehouse.findMany({ where: { companyId }, orderBy: { name: "asc" } }),
     db.stockMove.groupBy({
       by: ["warehouseId", "lotId"],
@@ -222,17 +440,18 @@ export async function getProductStock(ctx: Ctx, productId: string) {
       _sum: { quantity: true },
     }),
     db.lot.findMany({ where: { companyId, productId } }),
-    toPickRows(db, companyId, [productId]),
+    reservedRows(db, companyId, [productId]),
   ]);
-  const quantity = (n: Decimal) => `${n.toFixed()} ${product.unit.symbol}`;
   const zero = product.cost.times(0);
   const totalOf = (rows: typeof sums) =>
     rows.reduce((sum, s) => sum.plus(s._sum.quantity ?? 0), zero);
   const total = totalOf(sums);
+  const heldOf = (rows: typeof held) => rows.reduce((sum, r) => sum.plus(r.quantity), zero);
+  const texts = (n: Decimal, rows: typeof held) => freeText(n, heldOf(rows), product.unit.symbol);
   return {
     name: product.name,
     tracked: product.tracking !== "NONE",
-    total: quantity(total),
+    total: texts(total, held),
     cost: canCost(ctx) ? formatMoney(product.cost.toDecimalPlaces(4)) : undefined,
     value: canCost(ctx) ? formatMoney(product.cost.times(total).toDecimalPlaces(2)) : undefined,
     warehouses: warehouses
@@ -240,18 +459,23 @@ export async function getProductStock(ctx: Ctx, productId: string) {
         id: w.id,
         name: w.name,
         active: w.active,
+        usesLocations: w.usesLocations,
+        /** La habitual, si sigue activa. */
+        locationId:
+          product.stockMinimums.find((m) => m.warehouseId === w.id && m.location?.active)
+            ?.locationId ?? "",
         amount: totalOf(sums.filter((s) => s.warehouseId === w.id)),
-        minimum: product.stockMinimums.find((m) => m.warehouseId === w.id)?.minimum.toFixed() ?? "",
+        minimum:
+          product.stockMinimums.find((m) => m.warehouseId === w.id)?.minimum?.toFixed() ?? "",
       }))
       .filter((w) => w.active || !w.amount.isZero())
-      .map(({ amount, ...w }) => {
-        const toPick = pending.find((t) => t.warehouseId === w.id);
-        return {
-          ...w,
-          quantity: quantity(amount),
-          toPick: toPick && quantity(toPick.quantity),
-        };
-      }),
+      .map(({ amount, ...w }) => ({
+        ...w,
+        ...texts(
+          amount,
+          held.filter((r) => r.warehouseId === w.id),
+        ),
+      })),
     lots: sums
       .filter((s) => s.lotId && !s._sum.quantity?.isZero())
       .map((s) => {
@@ -261,7 +485,10 @@ export async function getProductStock(ctx: Ctx, productId: string) {
           code: lot.code,
           expiresAt: dateText(lot.expiresAt),
           warehouse: warehouses.find((w) => w.id === s.warehouseId)!.name,
-          quantity: quantity(s._sum.quantity ?? zero),
+          ...texts(
+            s._sum.quantity ?? zero,
+            held.filter((r) => r.lotId === s.lotId && r.warehouseId === s.warehouseId),
+          ),
         };
       })
       // Primero lo que caduca antes.
@@ -271,12 +498,13 @@ export async function getProductStock(ctx: Ctx, productId: string) {
 
 const moveRow = (
   ctx: Ctx,
-  m: Prisma.StockMoveGetPayload<{ include: { warehouse: true; lot: true } }>,
+  m: Prisma.StockMoveGetPayload<{ include: { warehouse: true; lot: true; location: true } }>,
 ) => ({
   id: String(m.id),
   date: formatDateTime(m.createdAt),
   warehouse: m.warehouse.name,
   lot: m.lot?.code,
+  location: m.location?.code,
   quantity: m.quantity.isPositive() ? `+${m.quantity.toFixed()}` : m.quantity.toFixed(),
   cost: canCost(ctx) ? formatMoney(m.unitCost.toDecimalPlaces(4)) : undefined,
 });
@@ -293,7 +521,7 @@ export async function listMoves(ctx: Ctx, productId: string, params: ListParams)
   const [rows, total] = await Promise.all([
     db.stockMove.findMany({
       where,
-      include: { document: true, warehouse: true, lot: true },
+      include: { document: true, warehouse: true, lot: true, location: true },
       orderBy: { id: "desc" },
       ...pageArgs(params),
     }),
@@ -355,7 +583,10 @@ export async function listDocuments({ companyId }: Ctx, params: ListParams) {
       folio: d.folio,
       type: typeInfo(d.type).label,
       status: d.status,
-      warehouse: d.toWarehouse ? `${d.warehouse.name} → ${d.toWarehouse.name}` : d.warehouse.name,
+      warehouse:
+        d.toWarehouse && d.toWarehouseId !== d.warehouseId
+          ? `${d.warehouse.name} → ${d.toWarehouse.name}`
+          : d.warehouse.name,
       reason: d.reason,
       date: formatDateTime(d.confirmedAt ?? d.createdAt),
     })),
@@ -374,8 +605,14 @@ export async function getDocument(ctx: Ctx, id: string) {
     include: {
       warehouse: true,
       toWarehouse: true,
-      lines: { include: { product: true }, orderBy: { position: "asc" } },
-      moves: { include: { product: true, warehouse: true, lot: true }, orderBy: { id: "asc" } },
+      lines: {
+        include: { product: true, location: true, toLocation: true },
+        orderBy: { position: "asc" },
+      },
+      moves: {
+        include: { product: true, warehouse: true, lot: true, location: true },
+        orderBy: { id: "asc" },
+      },
       sale: { select: { id: true, folio: true } },
       saleReturn: { select: { sale: { select: { id: true, folio: true } } } },
       receipt: { select: { purchase: { select: { id: true, folio: true } } } },
@@ -397,6 +634,8 @@ export async function getDocument(ctx: Ctx, id: string) {
       lotCode: l.lotCode ?? "",
       expiresAt: dateText(l.expiresAt),
       unitCost: canCost(ctx) && l.unitCost ? decimalText(l.unitCost) : "",
+      locationId: l.locationId ?? "",
+      toLocationId: l.toLocationId ?? "",
     })),
   };
   const moves = d.moves.map((m) => ({
@@ -409,6 +648,12 @@ export async function getDocument(ctx: Ctx, id: string) {
     automatic: d.automatic,
     branchId: d.warehouse.branchId,
     values,
+    /** Código de cada ubicación elegida, por su id. */
+    codes: Object.fromEntries(
+      d.lines
+        .flatMap((l) => [l.location, l.toLocation])
+        .flatMap((l) => (l ? [[l.id, l.code]] : [])),
+    ) as Record<string, string>,
     warehouse: d.warehouse.name,
     toWarehouse: d.toWarehouse?.name,
     moves,

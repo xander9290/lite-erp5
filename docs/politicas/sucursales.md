@@ -17,15 +17,24 @@ Aprobado el 2026-12-31. Cuatro niveles: empresa → sucursal → almacén → ub
 - Usa el permiso de editar la empresa.
 - Distribución no cambia: muestra los pedidos y viajes de toda la empresa.
 
-## Acordado, sin programar
-1. **Apartado:** al confirmar la venta se aparta la mercancía y sale al surtirse. "Disponible" descuenta lo apartado.
-2. **Etapas de surtido por almacén**, de una lista fija:
-   - 1 etapa: confirmar entrega la mercancía.
-   - 2 etapas: el mostrador levanta el pedido; el almacén surte y entrega.
-   - 3 etapas: el almacén surte y otra persona entrega.
-   - 4 etapas: además, revisión o empaque.
-   - Lo que va en viaje siempre se surte primero y pasa por "En ruta".
-3. **Ubicaciones:** opcionales por almacén, como `A-01-03`.
+## Ya programado: apartado
+Al confirmar la venta se aparta la mercancía y sale al surtirse. Las reglas están en [inventario.md](inventario.md).
+
+## Ya programado: etapas de surtido
+- Cada almacén elige una forma de surtir, de una lista fija. Los almacenes empiezan en 1 etapa.
+  - **1 etapa:** confirmar la venta entrega la mercancía.
+  - **2 etapas:** el mostrador vende; el almacén surte y entrega en un solo paso.
+  - **3 etapas:** se surte y luego se entrega, en pasos separados.
+  - **4 etapas:** además se revisa o empaca antes de entregar.
+- **Mínimos por forma de envío:** lo que el cliente recoge después lleva al menos 2 etapas, y lo que se envía, 3. "Cliente aquí" sigue las del almacén.
+- La venta guarda sus etapas al confirmar. Cambiar el almacén solo afecta a las siguientes.
+- Una venta sin mercancía queda entregada al confirmar.
+- Lo que va en viaje sale ya surtido y, con 4 etapas, revisado. Si no se entrega, regresa a esa misma etapa.
+- Cada paso guarda quién y cuándo, y se puede deshacer. No se exige que sean personas distintas.
+- Todos los pasos usan el permiso de editar Distribución.
+
+## Ya programado: ubicaciones
+- Opcionales por almacén, como `A-01-03`. Cada almacén define las suyas y lleva la existencia en cada una. Las reglas están en [inventario.md](inventario.md).
 
 ## Fuera de alcance
 - Ventas entre empresas del grupo.

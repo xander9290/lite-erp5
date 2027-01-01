@@ -295,6 +295,7 @@ export async function getPurchase(ctx: Ctx, id: string) {
     const net = l.unitCost.times(new Decimal(100).minus(l.discount)).div(100);
     return {
       id: l.id,
+      productId: l.productId,
       name: l.name,
       sku: l.sku,
       symbol: l.symbol,

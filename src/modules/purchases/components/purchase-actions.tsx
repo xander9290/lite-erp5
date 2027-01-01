@@ -3,6 +3,7 @@ import { Ban, Check, PackageX, RotateCcw } from "lucide-react";
 import { useWatch, type UseFormReturn } from "react-hook-form";
 import { ConfirmActions } from "@/ui/confirm-actions";
 import { Form, type Option } from "@/ui/form";
+import { LocationCell, type LocationOption } from "@/ui/location-cell";
 import { PrintLink } from "@/ui/print-link";
 import { NumberField } from "@/ui/number-field";
 import {
@@ -95,6 +96,8 @@ type PendingLine = {
   left: string;
   decimals: boolean;
   netCost: string;
+  /** Ubicación habitual, por almacén. */
+  usual: Record<string, string>;
 };
 
 type ReceiptFormProps = {
@@ -104,6 +107,8 @@ type ReceiptFormProps = {
   members: Option[];
   me: string;
   lines: PendingLine[];
+  /** Vacío si ningún almacén las usa. */
+  locations: LocationOption[];
   showCosts: boolean;
 };
 
@@ -113,6 +118,12 @@ type CellProps = {
   lines: PendingLine[];
 };
 
+/** Propone la ubicación habitual del producto en el almacén elegido. */
+function suggest(form: CellProps["form"], row: number, lines: PendingLine[]) {
+  const line = lines.find((l) => l.id === form.getValues(`lines.${row}.purchaseLineId`));
+  form.setValue(`lines.${row}.locationId`, line?.usual[form.getValues("warehouseId")] ?? "");
+}
+
 function ProductCell({ form, row, lines }: CellProps) {
   const error = form.formState.errors.lines?.[row]?.purchaseLineId?.message;
   return (
@@ -121,7 +132,9 @@ function ProductCell({ form, row, lines }: CellProps) {
         aria-label={`Producto, fila ${row + 1}`}
         aria-invalid={!!error}
         className="select w-full select-sm"
-        {...form.register(`lines.${row}.purchaseLineId`)}
+        {...form.register(`lines.${row}.purchaseLineId`, {
+          onChange: () => suggest(form, row, lines),
+        })}
       >
         <option value="">Elige uno</option>
         {lines.map((l) => (
@@ -189,7 +202,7 @@ function CostCell({ form, row, lines }: CellProps) {
 }
 
 export function ReceiptForm(props: ReceiptFormProps) {
-  const { purchaseId, lines, showCosts } = props;
+  const { purchaseId, lines, locations, showCosts } = props;
   const tracked = lines.some((l) => l.tracking !== "NONE");
   type Row = { row: number; form: UseFormReturn<ReceiptValues> };
   const cell = (Cell: typeof LotCell) =>
@@ -212,6 +225,7 @@ export function ReceiptForm(props: ReceiptFormProps) {
           lotCode: "",
           expiresAt: "",
           unitCost: l.netCost,
+          locationId: l.usual[props.warehouseId] ?? "",
         })),
       }}
       fields={[
@@ -226,6 +240,8 @@ export function ReceiptForm(props: ReceiptFormProps) {
           label: "Entra a",
           type: "search",
           options: props.warehouses,
+          onChoose: (_, form) =>
+            form.getValues("lines").forEach((_, row) => suggest(form, row, lines)),
         },
         {
           name: "reference",
@@ -243,6 +259,7 @@ export function ReceiptForm(props: ReceiptFormProps) {
             lotCode: "",
             expiresAt: "",
             unitCost: "",
+            locationId: "",
           },
           columns: [
             {
@@ -260,6 +277,24 @@ export function ReceiptForm(props: ReceiptFormProps) {
                 return lines.find((l) => l.id === id)?.decimals === false ? 0 : 4;
               },
             },
+            ...(locations.length
+              ? [
+                  {
+                    name: "locationId",
+                    label: "Ubicación",
+                    width: "min-w-40",
+                    render: (row: number, form: Row["form"]) => (
+                      <LocationCell
+                        form={form}
+                        name={`lines.${row}.locationId`}
+                        warehouse="warehouseId"
+                        locations={locations}
+                        accessibleLabel={`Ubicación, fila ${row + 1}`}
+                      />
+                    ),
+                  },
+                ]
+              : []),
             ...(tracked
               ? [
                   {
@@ -303,6 +338,7 @@ type ReturnFormProps = {
   warehouses: Option[];
   /** Lo recibido que aún se puede devolver. */
   lines: { id: string; label: string; left: string; decimals: boolean }[];
+  locations: LocationOption[];
 };
 
 export function PurchaseReturnForm({
@@ -310,12 +346,14 @@ export function PurchaseReturnForm({
   warehouseId,
   warehouses,
   lines,
+  locations,
 }: ReturnFormProps) {
   return (
     <Form
       schema={returnSchema}
       defaultValues={{
         warehouseId,
+        locationId: "",
         reason: "",
         quantities: Object.fromEntries(lines.map((l) => [l.id, ""])),
       }}
@@ -326,6 +364,15 @@ export function PurchaseReturnForm({
           label: "Sale de",
           type: "search",
           options: warehouses,
+          onChoose: (_, form) => form.setValue("locationId", ""),
+        },
+        {
+          name: "locationId",
+          label: "De ubicación",
+          type: "search",
+          options: (form) => locations.filter((l) => l.warehouseId === form.watch("warehouseId")),
+          when: (form) => locations.some((l) => l.warehouseId === form.watch("warehouseId")),
+          help: "Opcional. Vacía, se toma en el orden del almacén.",
         },
         ...lines.map((l, i) => ({
           name: `quantities.${l.id}` as const,

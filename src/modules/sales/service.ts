@@ -11,7 +11,7 @@ import { documentFolio } from "@/core/sequence";
 import type { Prisma } from "@/generated/prisma/client";
 import { addressText, SHIPPING_TYPES, type Address } from "@/core/shipping";
 import { GENERIC_TAX_IDS } from "@/modules/contacts";
-import { cancelStock, postStock } from "@/modules/inventory";
+import { cancelStock, postStock, reserveStock } from "@/modules/inventory";
 import { priceOptions } from "@/modules/price-lists";
 import { priceLines } from "./pricing";
 import type { CollectInput, PaymentInput, ReturnValues, SaleInput } from "./schemas";
@@ -89,7 +89,7 @@ async function buildLines(tx: Tx, companyId: string, lines: InputLine[]) {
 
 type Row = Awaited<ReturnType<typeof buildLines>>["rows"][number];
 
-/** Reemplaza las líneas; `costs` guarda el costo con que salió cada producto. */
+/** Reemplaza las líneas; `costs` guarda el costo al confirmar, que se actualiza al surtir. */
 async function writeLines(
   tx: Tx,
   companyId: string,
@@ -314,18 +314,30 @@ export function confirmSale(ctx: Ctx, id: string, confirmed = false) {
       })),
     );
     const goods = rows.filter((r) => r.movesStock);
-    const stock = goods.length
-      ? await postStock(tx, ctx, {
-          type: "OUT",
-          warehouseId: sale.warehouseId,
-          reason: `Venta ${sale.folio}`,
-          lines: goods.map(({ productId, quantity, lotCode }) => ({
-            productId,
-            quantity,
-            lotCode,
-          })),
-        })
-      : null;
+    const warehouse = await tx.warehouse.findUniqueOrThrow({ where: { id: sale.warehouseId } });
+    const pickSteps = goods.length
+      ? Math.max(warehouse.pickSteps, SHIPPING_TYPES[shippingType].minSteps)
+      : 1;
+    // En una etapa sale de una vez. Lo demás se aparta.
+    const stage = pickSteps === 1 ? "DELIVERED" : "TO_PICK";
+    const leaving = goods.map(({ productId, quantity, lotCode }) => ({
+      productId,
+      quantity,
+      lotCode,
+    }));
+    const stock =
+      stage === "DELIVERED" && goods.length
+        ? await postStock(tx, ctx, {
+            type: "OUT",
+            warehouseId: sale.warehouseId,
+            reason: `Venta ${sale.folio}`,
+            lines: leaving,
+          })
+        : null;
+    const costs =
+      stage === "TO_PICK"
+        ? await reserveStock(tx, ctx, sale.warehouseId, leaving)
+        : (stock?.costs ?? new Map<string, Decimal>());
 
     const warnings: string[] = [];
     /** Con el permiso es un aviso; sin él, la venta espera a quien lo tenga. */
@@ -338,9 +350,7 @@ export function confirmSale(ctx: Ctx, id: string, confirmed = false) {
       warnings.push(
         `Los precios o impuestos cambiaron: el total pasa de ${formatMoney(sale.total)} a ${formatMoney(total)}.`,
       );
-    const cheap = goods.filter((r) =>
-      netPrices[r.position].lessThan(stock!.costs.get(r.productId)!),
-    );
+    const cheap = goods.filter((r) => netPrices[r.position].lessThan(costs.get(r.productId)!));
     if (cheap.length)
       authorize(
         "sale.belowCost",
@@ -359,9 +369,7 @@ export function confirmSale(ctx: Ctx, id: string, confirmed = false) {
 
     const dueDate = new Date(sale.date);
     if (onCredit) dueDate.setUTCDate(dueDate.getUTCDate() + (customer.paymentTerm?.days ?? 0));
-    await writeLines(tx, companyId, id, rows, stock?.costs);
-    // En mostrador, o sin mercancía, no hay nada que surtir.
-    const stage = shippingType === "IN_STORE" || !goods.length ? "DELIVERED" : "TO_PICK";
+    await writeLines(tx, companyId, id, rows, costs);
     const confirmedAt = new Date();
     await tx.sale.update({
       where: { id },
@@ -369,6 +377,7 @@ export function confirmSale(ctx: Ctx, id: string, confirmed = false) {
         status: "CONFIRMED",
         confirmedAt,
         stage,
+        pickSteps,
         ...(stage === "DELIVERED" && { deliveredAt: confirmedAt, deliveredById: ctx.userId }),
         customerName: customer.legalName ?? customer.name,
         customerTaxId: customer.taxId,
@@ -420,7 +429,7 @@ export function cancelSale(ctx: Ctx, id: string, confirmed = false) {
       throw new ConfirmError(
         isDraft
           ? `Se cancelará el borrador ${sale.folio}.`
-          : `Se cancelará ${sale.folio} y su mercancía regresará al almacén.`,
+          : `Se cancelará ${sale.folio} y su mercancía ${sale.stockDocumentId ? "regresará al almacén" : "quedará disponible"}.`,
       );
     if (sale.stockDocumentId) await cancelStock(tx, ctx, sale.stockDocumentId);
     await tx.sale.update({
@@ -609,19 +618,22 @@ export function addReturn(ctx: Ctx, saleId: string, input: ReturnValues) {
 
     const goods = lines.filter((l) => l.line.movesStock);
     const folio = await documentFolio(tx, companyId, "saleReturn", "DEV-", warehouseId);
-    const stock = goods.length
-      ? await postStock(tx, ctx, {
-          type: "IN",
-          warehouseId,
-          reason: `Devolución ${folio} de ${sale.folio}`,
-          lines: goods.map(({ line, quantity }) => ({
-            productId: line.productId,
-            quantity,
-            lotCode: line.lotCode,
-            unitCost: line.unitCost,
-          })),
-        })
-      : null;
+    // Sin surtir no ha salido nada: solo deja de estar apartado.
+    const stock =
+      goods.length && sale.stage !== "TO_PICK"
+        ? await postStock(tx, ctx, {
+            type: "IN",
+            warehouseId,
+            reason: `Devolución ${folio} de ${sale.folio}`,
+            lines: goods.map(({ line, quantity }) => ({
+              productId: line.productId,
+              quantity,
+              lotCode: line.lotCode,
+              unitCost: line.unitCost,
+              locationId: input.locationId || null,
+            })),
+          })
+        : null;
     const total = lines.reduce((sum, l) => sum.plus(l.total), new Decimal(0));
     const saved = await tx.saleReturn.create({
       data: { companyId, saleId, folio, reason, total, stockDocumentId: stock?.id },
@@ -668,9 +680,29 @@ export function cancelReturn(ctx: Ctx, id: string, confirmed = false) {
       },
     });
     if (invoice) throw mustCancel(invoice.folio);
+    // Se devolvió antes de surtir: su mercancía nunca salió.
+    const unpicked = stockDocumentId
+      ? []
+      : (
+          await tx.saleReturnLine.findMany({
+            where: { returnId: id, companyId, saleLine: { movesStock: true } },
+            include: { saleLine: true },
+          })
+        ).map(({ saleLine: { productId, lotCode }, quantity }) => ({
+          productId,
+          quantity,
+          lotCode,
+        }));
+    if (unpicked.length && sale.stage !== "TO_PICK")
+      throw new UserError(
+        "Se devolvió antes de surtir y el pedido salió sin esa mercancía. Deshaz primero el surtido.",
+      );
     if (!confirmed)
-      throw new ConfirmError(`Se anulará ${folio} y su mercancía volverá a salir del almacén.`);
+      throw new ConfirmError(
+        `Se anulará ${folio}${stockDocumentId ? " y su mercancía volverá a salir del almacén" : unpicked.length ? " y su mercancía volverá a apartarse" : ""}.`,
+      );
     if (stockDocumentId) await cancelStock(tx, ctx, stockDocumentId);
+    if (unpicked.length) await reserveStock(tx, ctx, sale.warehouseId, unpicked);
     await tx.saleReturn.update({ where: { id }, data: { cancelledAt: new Date() } });
     await addToBalance(tx, found.saleId, total);
     await audit(tx, ctx, "update", "saleReturn", id, { folio, status: "CANCELLED" });

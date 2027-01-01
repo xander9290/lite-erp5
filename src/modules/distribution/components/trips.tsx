@@ -73,7 +73,7 @@ export function TripForm({ id, values, vehicles, drivers }: TripFormProps) {
           columns: [
             {
               name: "saleId",
-              label: "Pedido surtido, en orden de entrega",
+              label: "Pedido listo, en orden de entrega",
               width: "min-w-64",
               search: { find: (q) => findOrders(q, id), labelName: "saleLabel" },
             },
@@ -228,7 +228,7 @@ export function VisitForm({ tripId, saleId, customer, mine, images = false }: Vi
           name: "reason",
           label: "Motivo",
           when: (form) => form.watch("result") === "FAILED",
-          help: "El pedido vuelve a quedar surtido, para otro viaje.",
+          help: "El pedido vuelve a quedar listo, para otro viaje.",
         },
         ...(mine
           ? [

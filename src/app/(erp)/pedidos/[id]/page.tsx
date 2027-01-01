@@ -19,9 +19,17 @@ export default async function OrderPage({ params }: PageProps<"/pedidos/[id]">) 
   const { stage } = order;
   const canWrite = can(ctx.permissions, "delivery.write");
   const trip = order.trips.at(-1);
-  // Lo que recoge el cliente, o se entregó sin viaje, no pasa por la ruta.
-  const steps = (["TO_PICK", "PICKED", "ON_ROUTE", "DELIVERED"] as const).filter(
-    (s) => s !== "ON_ROUTE" || (order.logistic && (trip || stage !== "DELIVERED")),
+  const { pickSteps } = order;
+  const steps = (["TO_PICK", "PICKED", "CHECKED", "ON_ROUTE", "DELIVERED"] as const).filter(
+    (s) =>
+      ({
+        PICKED: pickSteps !== 2,
+        CHECKED: pickSteps === 4,
+        // Lo que recoge el cliente, o se entregó sin viaje, no pasa por la ruta.
+        ON_ROUTE: order.logistic && (trip || stage !== "DELIVERED"),
+        TO_PICK: true,
+        DELIVERED: true,
+      })[s],
   );
   return (
     <Sheet
@@ -46,7 +54,12 @@ export default async function OrderPage({ params }: PageProps<"/pedidos/[id]">) 
     >
       <SheetActions>
         {canWrite && order.needsPicking && stage !== "ON_ROUTE" && (
-          <OrderActions id={id} stage={stage} />
+          <OrderActions
+            id={id}
+            stage={stage}
+            pickSteps={pickSteps}
+            usesLocations={order.usesLocations}
+          />
         )}
         {canWrite && stage === "ON_ROUTE" && trip && (
           <NextStep href={`/viajes/${trip.id}/pedidos/${id}`} label="Registrar entrega" />
@@ -61,6 +74,7 @@ export default async function OrderPage({ params }: PageProps<"/pedidos/[id]">) 
           ["Distribución", order.shipping],
           ["Entregar en", order.deliverTo],
           ["Surtido", order.picked],
+          ["Revisado", order.checked],
           ...order.trips
             .filter((t) => t.failed)
             .map((t): [string, string] => [
@@ -81,6 +95,10 @@ export default async function OrderPage({ params }: PageProps<"/pedidos/[id]">) 
         rows={order.lines}
         columns={[
           { label: "Producto", render: (l) => `${l.name} · ${l.sku}` },
+          order.usesLocations && {
+            label: "Ubicación",
+            render: (l) => l.location || <span className="opacity-70">Sin ubicación</span>,
+          },
           order.lines.some((l) => l.lotCode) && {
             label: "Lote o serie",
             render: (l) => l.lotCode,

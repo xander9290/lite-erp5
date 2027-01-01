@@ -4,7 +4,7 @@ import { action } from "@/core/action";
 import { getContext } from "@/core/context";
 import { can } from "@/core/permissions";
 import { searchOrders } from "./queries";
-import { deliverySchema, odometerSchema, tripSchema, visitSchema } from "./schemas";
+import { deliverySchema, odometerSchema, pickSchema, tripSchema, visitSchema } from "./schemas";
 import * as service from "./service";
 import * as trips from "./trips";
 
@@ -21,8 +21,24 @@ export const deliverOrder = action(
   (ctx, { id, values }) => service.deliverOrder(ctx, id, values),
 );
 
+/** Surte de las ubicaciones indicadas, no de las que propone el sistema. */
+export const pickFrom = action(
+  "delivery.write",
+  z.object({ id, values: pickSchema }),
+  (ctx, { id, values: { deliver, places, ...values } }) =>
+    deliver ? service.deliverOrder(ctx, id, values, places) : service.pickOrder(ctx, id, places),
+);
+
 export const undoPick = action("delivery.write", confirmable, (ctx, { id, confirmed }) =>
   service.undoPick(ctx, id, confirmed),
+);
+
+export const checkOrder = action("delivery.write", z.object({ id }), (ctx, { id }) =>
+  service.checkOrder(ctx, id),
+);
+
+export const undoCheck = action("delivery.write", confirmable, (ctx, { id, confirmed }) =>
+  service.undoCheck(ctx, id, confirmed),
 );
 
 export const undoDelivery = action("delivery.write", confirmable, (ctx, { id, confirmed }) =>
@@ -68,7 +84,7 @@ export const undoVisit = action(
   (ctx, { tripId, saleId, confirmed }) => trips.undoVisit(ctx, tripId, saleId, confirmed),
 );
 
-/** Pedidos surtidos que se pueden agregar a un viaje. */
+/** Pedidos listos que se pueden agregar a un viaje. */
 export async function findOrders(q: string, tripId?: string) {
   const ctx = await getContext();
   if (!ctx || !can(ctx.permissions, "delivery.write")) return [];

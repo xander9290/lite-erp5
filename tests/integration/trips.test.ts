@@ -38,6 +38,7 @@ async function pickedOrder(folio: string, shippingMethodId = local) {
       folio,
       status: "CONFIRMED",
       stage: "PICKED",
+      pickSteps: 3,
       pickedAt: new Date(),
       confirmedAt: new Date(),
       customerId: customer.id,
@@ -170,8 +171,29 @@ test("solo lleva pedidos surtidos, por enviar y que no estén en otro viaje", as
   await expect(trips.startTrip(a, id, 1000)).rejects.toThrow("Ya no están por entregarse: V-1");
   await trips.cancelTrip(a, id, true);
   await expect(trips.startTrip(a, id, 1000)).rejects.toThrow("ya no es un borrador");
-  await service.pickOrder(a, orders[0]);
+  await db.sale.update({
+    where: { id: orders[0] },
+    data: { stage: "PICKED", pickedAt: new Date() },
+  });
   await save(orders);
+});
+
+test("un pedido con revisión sale revisado y así regresa si no se entrega", async () => {
+  const id = orders[0];
+  await db.sale.update({ where: { id }, data: { pickSteps: 4 } });
+  await expect(save([id])).rejects.toThrow("no está revisado");
+  expect((await searchOrders(a, "")).map((o) => o.value)).toEqual([orders[1]]);
+  await service.checkOrder(a, id);
+  expect((await searchOrders(a, "")).map((o) => o.value)).toEqual(orders);
+  const trip = await save([id]);
+  await trips.startTrip(a, trip.id, 1000);
+  await trips.undoStart(a, trip.id, true);
+  expect(await stage(id)).toBe("CHECKED");
+  await trips.startTrip(a, trip.id, 1000);
+  await trips.registerVisit(a, trip.id, id, visit({ result: "FAILED", reason: "Cerrado" }));
+  expect(await stage(id)).toBe("CHECKED");
+  await trips.undoVisit(a, trip.id, id, true);
+  expect(await stage(id)).toBe("ON_ROUTE");
 });
 
 test("un vehículo o un chofer no va en dos viajes a la vez", async () => {

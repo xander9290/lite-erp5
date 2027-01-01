@@ -21,7 +21,9 @@ Aprobado y programado el 2026-12-29.
 - Vender por debajo del costo requiere autorización.
 
 ## Existencias
-- Confirmar descuenta la mercancía del almacén de la venta; no hay entregas parciales.
+- Confirmar aparta la mercancía en el almacén de la venta y surtir la descuenta; si el almacén trabaja en 1 etapa, "Cliente aquí" sale al confirmar. No hay entregas parciales.
+- "Disponible" es la existencia menos lo apartado por otras ventas.
+- El costo de la venta es el promedio al surtir; hasta entonces, el del momento de confirmar.
 - Los negativos siguen el ajuste del almacén. Los servicios no descuentan.
 - En productos con lote o serie se elige cuál; se sugiere el que caduca antes.
 
@@ -37,12 +39,12 @@ Aprobado y programado el 2026-12-29.
 - Quien tiene el permiso confirma tras un aviso y queda en la auditoría. Quien no lo tiene deja el borrador.
 
 ## Cancelaciones y devoluciones
-- Cancelar regresa la mercancía. Antes hay que anular sus cobros y devoluciones.
-- Devoluciones parciales o totales, ligadas a la venta: regresan la mercancía al costo con que salió y bajan el saldo. Pueden entrar a otro almacén.
+- Cancelar regresa la mercancía o, si no se ha surtido, la deja disponible. Antes hay que anular sus cobros y devoluciones.
+- Devoluciones parciales o totales, ligadas a la venta: regresan la mercancía al costo con que salió y bajan el saldo. Pueden entrar a otro almacén. Antes de surtir no entra nada: solo se libera lo apartado.
 
 ## Permisos
 - Ver, editar y confirmar.
 - Especiales: precio libre y descuento, vender bajo costo, superar crédito, registrar cobros y ver márgenes.
 
 ## Fuera por ahora
-Facturación CFDI, punto de venta, entregas parciales, reservas, comisiones, otras monedas y promociones con fechas (irán separadas de las listas).
+Facturación CFDI, punto de venta, entregas parciales, comisiones, otras monedas y promociones con fechas (irán separadas de las listas).

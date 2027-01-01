@@ -50,7 +50,8 @@ export type Field<T extends FieldValues> = {
   /** Registros que ya trae la página; se buscan sin consultar al servidor. */
   | {
       type: "search";
-      options: Option[];
+      /** Puede depender de los demás campos. */
+      options: Option[] | ((form: UseFormReturn<T>) => Option[]);
       onChoose?: (value: string, form: UseFormReturn<T>) => void;
     }
   | {
@@ -151,8 +152,9 @@ export function Form<T extends FieldValues>({
     else if (document.activeElement === document.body) focusSubmit(element.current);
   }, [submitCount]);
 
-  const tabs = fields.filter(isTab);
-  const [tab, setTab] = useState(tabs[0]?.name);
+  const tabs = fields.filter(isTab).filter((t) => !t.when || t.when(form));
+  const [chosen, setTab] = useState(tabs[0]?.name);
+  const tab = tabs.some((t) => t.name === chosen) ? chosen : tabs[0]?.name;
   const groups: Field<T>[][] = [];
   for (const field of fields) {
     if (isTab(field)) continue;
@@ -278,7 +280,9 @@ export function Form<T extends FieldValues>({
           name={name}
           id={fieldId}
           {...("options" in field
-            ? { options: field.options }
+            ? {
+                options: typeof field.options === "function" ? field.options(form) : field.options,
+              }
             : { search: field.search, labelName: field.labelName })}
           onChoose={(value) => field.onChoose?.(value, form)}
           disabled={field.disabled}

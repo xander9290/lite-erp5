@@ -104,10 +104,13 @@ export function saveProduct(ctx: Ctx, id: string | null, input: ProductInput, co
       ((await tx.stockMove.findFirst({ where: { companyId, productId: before.id } })) ||
         (await tx.purchaseLine.findFirst({
           where: { companyId, productId: before.id, purchase: { status: "CONFIRMED" } },
+        })) ||
+        (await tx.saleLine.findFirst({
+          where: { companyId, productId: before.id, sale: { stage: "TO_PICK" } },
         })))
     )
       throw new UserError(
-        "El producto ya tiene movimientos o compras: su tipo, unidad y seguimiento no pueden cambiar.",
+        "El producto ya tiene movimientos, compras o ventas por surtir: su tipo, unidad y seguimiento no pueden cambiar.",
       );
 
     // Solo se pueden elegir catálogos activos de la empresa, o conservar los que ya tenía.

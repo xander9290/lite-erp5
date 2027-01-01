@@ -6,6 +6,7 @@ import { getProduct } from "@/modules/products/queries";
 import { productSchema } from "@/modules/products/schemas";
 import { saveProduct } from "@/modules/products/service";
 import { proposedCost } from "@/modules/purchases/pricing";
+import { getProductLocations } from "@/modules/inventory/queries";
 import * as queries from "@/modules/purchases/queries";
 import {
   purchaseSchema,
@@ -258,7 +259,7 @@ test("dos recepciones simultáneas no pasan de lo pedido", async () => {
 });
 
 test("sugerencias: lo que falta para el mínimo, menos lo pedido", async () => {
-  await saveMinimums(a, product, { minimums: { [warehouse]: "50" } });
+  await saveMinimums(a, product, { minimums: { [warehouse]: "50" }, locations: {} });
   const suggest = async () =>
     (await queries.suggestedLines(a, warehouse)).lines.map((l) => l.quantity);
   expect(await suggest()).toEqual(["50"]);
@@ -301,7 +302,7 @@ test("equivalencias del producto y bloqueo de unidad con compras", async () => {
   // La compra conserva la caja de 12.
   await receive(id, [{ quantity: "24" }]);
   await order([{ unitName: "" }]);
-  await expect(save({ tracking: "LOT" })).rejects.toThrow("movimientos o compras");
+  await expect(save({ tracking: "LOT" })).rejects.toThrow("movimientos, compras");
 });
 
 test("una empresa no toca las compras de otra", async () => {
@@ -331,4 +332,37 @@ test("lista: orden y fechas; sin ver costos no se ordena por total", async () =>
   expect(await list("total", { ...a, permissions: ["purchase.read"] })).toBe(1);
   const range = { q: "", page: 1, filters: {}, from: "2020-01-01", to: "2020-01-31" };
   expect((await queries.listPurchases(a, range)).total).toBe(0);
+});
+
+test("se recibe en la ubicación elegida y se devuelve desde ella", async () => {
+  await db.warehouse.update({ where: { id: warehouse }, data: { usesLocations: true } });
+  const { companyId } = a;
+  const at = async (code: string) =>
+    (await db.location.create({ data: { companyId, warehouseId: warehouse, code } })).id;
+  const [a1, b1] = [await at("A-1"), await at("B-1")];
+  const id = await order();
+  await receive(id, [
+    { quantity: "5", locationId: a1 },
+    { quantity: "4", locationId: b1 },
+    { quantity: "3" },
+  ]);
+  const spots = async () =>
+    Object.fromEntries(
+      (await getProductLocations(a, product))!.rows.map((r) => [r.code, r.quantity]),
+    );
+  expect(await spots()).toEqual({ "A-1": "5 pza", "B-1": "4 pza", "": "3 pza" });
+  const [, line] = await db.receiptLine.findMany({
+    where: { receipt: { purchaseId: id } },
+    orderBy: { position: "asc" },
+  });
+  const giveBack = (locationId: string) =>
+    service.returnPurchase(a, id, {
+      warehouseId: warehouse,
+      locationId,
+      reason: "Dañado",
+      quantities: { [line.id]: "4" },
+    });
+  await expect(giveBack("otra")).rejects.toThrow("no es de ese almacén");
+  await giveBack(b1);
+  expect(await spots()).toEqual({ "A-1": "5 pza", "": "3 pza" });
 });

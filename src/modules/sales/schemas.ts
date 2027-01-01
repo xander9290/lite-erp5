@@ -75,6 +75,8 @@ export const collectSchema = paymentSchema.extend({
 
 export const returnSchema = z.object({
   warehouseId: z.string().min(1, "Elige un almacén"),
+  /** Vacía entra a la habitual de cada producto. */
+  locationId: z.string().default(""),
   reason: z.string().trim().min(1, "Escribe el motivo").max(300),
   /** Por id de línea; vacío o cero no se devuelve. */
   quantities: z.record(

@@ -1,7 +1,10 @@
 "use client";
 import { Ban, Check } from "lucide-react";
+import type { UseFormReturn } from "react-hook-form";
+import { PICK_STEPS } from "@/core/shipping";
 import { ConfirmActions } from "@/ui/confirm-actions";
 import { Form, type Option } from "@/ui/form";
+import { LocationCell, type LocationOption } from "@/ui/location-cell";
 import {
   cancelDocument,
   confirmDocument,
@@ -42,7 +45,10 @@ export function WarehouseForm({
         warehouse ?? {
           name: "",
           branchId,
+          pickSteps: "1" as const,
           allowNegative: false,
+          usesLocations: false,
+          locations: [],
           active: true,
         }
       }
@@ -56,10 +62,23 @@ export function WarehouseForm({
           help: "Al cambiarla, sus documentos pasan a la otra sucursal; los folios no cambian.",
         },
         {
+          name: "pickSteps",
+          label: "Surtido",
+          type: "select",
+          options: Object.entries(PICK_STEPS).map(([value, label]) => ({ value, label })),
+          help: "Lo que el cliente recoge después lleva al menos 2 etapas, y lo que se envía, 3. Cambiarlo solo afecta a las ventas que se confirmen después.",
+        },
+        {
           name: "allowNegative",
           label: "Permitir negativos",
           type: "checkbox",
           help: "Deja sacar mercancía aunque el sistema no tenga existencias. No aplica a lotes ni series.",
+        },
+        {
+          name: "usesLocations",
+          label: "Usar ubicaciones",
+          type: "checkbox",
+          help: "Lleva la existencia en cada lugar del almacén, como A-01-03. Lo que ya hay empieza sin ubicación.",
         },
         ...(warehouse
           ? [
@@ -71,6 +90,19 @@ export function WarehouseForm({
               },
             ]
           : []),
+        {
+          name: "locations",
+          label: "Ubicaciones",
+          type: "lines",
+          when: (form) => form.watch("usesLocations"),
+          emptyRow: { id: "", code: "", description: "", active: true },
+          columns: [
+            { name: "code", label: "Código" },
+            { name: "description", label: "Descripción", width: "min-w-64" },
+            { name: "active", label: "Activa", type: "checkbox" },
+          ],
+          help: "Se surte en el orden de los códigos: A-2 va antes que A-10. La que ya se usó no se quita; se desactiva.",
+        },
       ]}
       onSubmit={(values) => saveWarehouse({ id: id ?? null, values })}
       successHref={id ? undefined : (savedId) => `/almacenes/${savedId}`}
@@ -126,6 +158,8 @@ type DocumentFormProps = {
   document?: { id: string; values: DocumentValues };
   /** Muestra las columnas de lote o serie y caducidad. */
   lots: boolean;
+  /** Vacío si ningún almacén las usa: no se muestran esas columnas. */
+  locations: LocationOption[];
   canCost: boolean;
   canConfirm?: boolean;
   canCancel?: boolean;
@@ -137,6 +171,7 @@ export function DocumentForm({
   destinations = [],
   document,
   lots,
+  locations,
   canCost,
   canConfirm,
   canCancel,
@@ -148,8 +183,28 @@ export function DocumentForm({
     lotCode: "",
     expiresAt: "",
     unitCost: "",
+    locationId: "",
+    toLocationId: "",
   };
   const incoming = type === "IN" || type === "ADJUST";
+  const locationColumn = (name: "locationId" | "toLocationId", label: string) => ({
+    name,
+    label,
+    width: "min-w-40",
+    render: (row: number, form: UseFormReturn<DocumentValues>) => (
+      <LocationCell
+        form={form}
+        name={`lines.${row}.${name}`}
+        warehouse={name === "locationId" ? "warehouseId" : "toWarehouseId"}
+        locations={locations}
+        accessibleLabel={`${label}, fila ${row + 1}`}
+      />
+    ),
+  });
+  /** Las del almacén anterior ya no sirven. */
+  const clear =
+    (name: "locationId" | "toLocationId") => (_: string, form: UseFormReturn<DocumentValues>) =>
+      form.getValues("lines").forEach((_, i) => form.setValue(`lines.${i}.${name}`, ""));
   return (
     <Form
       schema={documentSchema}
@@ -168,6 +223,7 @@ export function DocumentForm({
           label: type === "TRANSFER" ? "Sale de" : "Almacén",
           type: "search",
           options: warehouses,
+          onChoose: clear("locationId"),
         },
         ...(type === "TRANSFER"
           ? [
@@ -176,6 +232,7 @@ export function DocumentForm({
                 label: "Entra a",
                 type: "search" as const,
                 options: destinations,
+                onChoose: clear("toLocationId"),
               },
             ]
           : []),
@@ -197,6 +254,12 @@ export function DocumentForm({
               label: type === "ADJUST" ? "Contado" : "Cantidad",
               type: "quantity",
             },
+            ...(locations.length
+              ? [locationColumn("locationId", type === "TRANSFER" ? "De ubicación" : "Ubicación")]
+              : []),
+            ...(locations.length && type === "TRANSFER"
+              ? [locationColumn("toLocationId", "A ubicación")]
+              : []),
             ...(lots ? [{ name: "lotCode", label: "Lote o serie" }] : []),
             ...(lots && incoming
               ? [
@@ -218,12 +281,14 @@ export function DocumentForm({
                 ]
               : []),
           ],
-          help:
-            type === "ADJUST"
-              ? "Escribe lo que contaste, sin lo vendido por surtir. Al confirmar se registra la diferencia; lo que no anotes no cambia."
-              : type === "IN" && canCost
-                ? "Sin costo, entra con el costo promedio actual."
-                : undefined,
+          help: [
+            type === "ADJUST" &&
+              "Escribe lo que contaste, sin lo vendido por surtir. Al confirmar se registra la diferencia; lo que no anotes no cambia.",
+            type === "IN" && canCost && "Sin costo, entra con el costo promedio actual.",
+            locations.length > 0 && LOCATION_HELP[type],
+          ]
+            .filter(Boolean)
+            .join(" "),
         },
       ]}
       onSubmit={(values) => saveDocument({ id: document?.id ?? null, values })}
@@ -243,27 +308,56 @@ export function DocumentForm({
   );
 }
 
+const LOCATION_HELP = {
+  IN: "Sin ubicación, entra a la habitual del producto.",
+  OUT: "Sin ubicación, se toma en el orden del almacén.",
+  TRANSFER: "Para cambiar de ubicación, elige el mismo almacén en los dos campos.",
+  ADJUST: "Cuenta cada ubicación en su propia línea.",
+};
+
 type MinimumsFormProps = {
   productId: string;
-  warehouses: { id: string; name: string; quantity: string; minimum: string; toPick?: string }[];
+  warehouses: {
+    id: string;
+    name: string;
+    quantity: string;
+    minimum: string;
+    reserved: string;
+    usesLocations: boolean;
+    locationId: string;
+  }[];
+  locations: LocationOption[];
   readOnly?: boolean;
 };
 
-export function MinimumsForm({ productId, warehouses, readOnly }: MinimumsFormProps) {
+export function MinimumsForm({ productId, warehouses, locations, readOnly }: MinimumsFormProps) {
   return (
     <Form
       readOnly={readOnly}
       schema={minimumsSchema}
       defaultValues={{
         minimums: Object.fromEntries(warehouses.map((w) => [w.id, w.minimum])),
+        locations: Object.fromEntries(warehouses.map((w) => [w.id, w.locationId])),
       }}
-      fields={warehouses.map((w, i) => ({
-        name: `minimums.${w.id}` as const,
-        label: w.name,
-        section: i ? undefined : "Mínimo por almacén",
-        type: "quantity" as const,
-        help: `Hay ${w.quantity}${w.toPick ? `, más ${w.toPick} por surtir` : ""}.`,
-      }))}
+      fields={[
+        ...warehouses.map((w, i) => ({
+          name: `minimums.${w.id}` as const,
+          label: w.name,
+          section: i ? undefined : "Mínimo por almacén",
+          type: "quantity" as const,
+          help: `Hay ${w.quantity}${w.reserved && `; apartado: ${w.reserved}`}.`,
+        })),
+        ...warehouses
+          .filter((w) => w.usesLocations)
+          .map((w, i) => ({
+            name: `locations.${w.id}` as const,
+            label: w.name,
+            section: i ? undefined : "Ubicación habitual",
+            type: "search" as const,
+            options: locations.filter((l) => l.warehouseId === w.id),
+            help: i ? undefined : "A donde entra el producto si no se indica otra.",
+          })),
+      ]}
       onSubmit={(values) => saveMinimums({ productId, values })}
     />
   );

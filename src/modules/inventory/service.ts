@@ -8,21 +8,27 @@ import { ConfirmError, UserError } from "@/core/errors";
 import { Decimal } from "@/core/money";
 import { can } from "@/core/permissions";
 import { documentFolio } from "@/core/sequence";
-import { typeInfo, type DocumentInput, type MinimumsValues, type WarehouseValues } from "./schemas";
+import {
+  typeInfo,
+  type DocumentInput,
+  type MinimumsInput,
+  type RelocateInput,
+  type WarehouseInput,
+} from "./schemas";
 import { openStock } from "./stock";
-import { toPickRows } from "./to-pick";
 
 /** Un documento puede traer cientos de líneas. */
 const LONG = { timeout: 30_000 };
 
-export function saveWarehouse(ctx: Ctx, id: string | null, input: WarehouseValues) {
+export function saveWarehouse(ctx: Ctx, id: string | null, input: WarehouseInput) {
   const { companyId } = ctx;
+  const { locations, ...data } = input;
   return db.$transaction(async (tx) => {
     const branch = { id: input.branchId, companyId, active: true };
     if (input.active && !(await tx.branch.count({ where: branch })))
       throw new UserError("La sucursal no existe o está archivada.");
+    if (id) await tx.$queryRaw`SELECT 1 FROM "Warehouse" WHERE "id" = ${id} FOR UPDATE`;
     if (id && !input.active) {
-      await tx.$queryRaw`SELECT 1 FROM "Warehouse" WHERE "id" = ${id} FOR UPDATE`;
       const stock = await tx.stockMove.groupBy({
         by: ["productId"],
         where: { companyId, warehouseId: id },
@@ -30,15 +36,79 @@ export function saveWarehouse(ctx: Ctx, id: string | null, input: WarehouseValue
       });
       if (stock.length)
         throw new UserError(`Tiene existencias de ${stock.length} productos. Traspásalas antes.`);
+      if (await tx.sale.count({ where: { companyId, warehouseId: id, stage: "TO_PICK" } }))
+        throw new UserError("Tiene pedidos por surtir. Súrtelos o cancélalos antes.");
       if (!(await tx.warehouse.count({ where: { companyId, active: true, NOT: { id } } })))
         throw new UserError("Debe quedar al menos un almacén activo.");
     }
     const warehouse = id
-      ? await tx.warehouse.update({ where: { id, companyId }, data: input })
-      : await tx.warehouse.create({ data: { ...input, companyId } });
+      ? await tx.warehouse.update({ where: { id, companyId }, data })
+      : await tx.warehouse.create({ data: { ...data, companyId } });
+    await saveLocations(tx, companyId, warehouse.id, locations);
     await audit(tx, ctx, id ? "update" : "create", "warehouse", warehouse.id, input);
     return warehouse;
+  }, LONG);
+}
+
+/** Deja en un almacén ya bloqueado las ubicaciones indicadas. */
+async function saveLocations(
+  tx: Tx,
+  companyId: string,
+  warehouseId: string,
+  input: WarehouseInput["locations"],
+) {
+  const where = { companyId, warehouseId };
+  const current = await tx.location.findMany({ where });
+  const gone = current.filter((c) => !input.some((l) => l.id === c.id));
+  const used = await tx.location.findFirst({
+    where: {
+      id: { in: gone.map((l) => l.id) },
+      OR: [
+        { moves: { some: {} } },
+        { linesFrom: { some: {} } },
+        { linesTo: { some: {} } },
+        { usualFor: { some: {} } },
+      ],
+    },
   });
+  if (used)
+    throw new UserError(`La ubicación ${used.code} ya se usó. Desactívala en lugar de quitarla.`);
+  const archived = input.filter((l) => l.id && !l.active).map((l) => l.id);
+  const [stocked] = await tx.stockMove.groupBy({
+    by: ["locationId"],
+    where: { ...where, locationId: { in: archived } },
+    having: { quantity: { _sum: { not: 0 } } },
+  });
+  if (stocked) {
+    const { code } = current.find((l) => l.id === stocked.locationId)!;
+    throw new UserError(`La ubicación ${code} tiene existencias. Muévelas antes de archivarla.`);
+  }
+  await tx.location.deleteMany({ where: { id: { in: gone.map((l) => l.id) } } });
+  for (const { id, ...data } of input.filter((l) => l.id)) {
+    const before = current.find((l) => l.id === id);
+    if (!before) throw new UserError("Una ubicación ya no existe. Recarga la página.");
+    if (Object.entries(data).some(([k, v]) => before[k as keyof typeof data] !== v))
+      await tx.location.update({ where: { id }, data });
+  }
+  await tx.location.createMany({
+    data: input
+      .filter((l) => !l.id)
+      .map(({ code, description, active }) => ({ ...where, code, description, active })),
+  });
+}
+
+/** Las ubicaciones elegidas deben existir, estar activas y ser de su almacén. */
+async function checkLocations(
+  tx: Tx,
+  companyId: string,
+  chosen: { warehouseId: string; locationId: string }[],
+) {
+  const rows = chosen.filter((c) => c.locationId);
+  const found = await tx.location.findMany({
+    where: { companyId, active: true, id: { in: rows.map((c) => c.locationId) } },
+  });
+  if (rows.some((c) => found.find((l) => l.id === c.locationId)?.warehouseId !== c.warehouseId))
+    throw new UserError("Una ubicación no es de ese almacén o está archivada.");
 }
 
 type Line = { productId: string; quantity: Decimal | string; lotCode: string | null };
@@ -103,6 +173,12 @@ export function saveDocument(ctx: Ctx, id: string | null, input: DocumentInput) 
       include: { unit: true },
     });
     checkLines(lines, new Map(products.map((p) => [p.id, p])));
+    await checkLocations(tx, companyId, [
+      ...lines.map((l) => ({ warehouseId, locationId: l.locationId })),
+      ...(toWarehouseId
+        ? lines.map((l) => ({ warehouseId: toWarehouseId, locationId: l.toLocationId }))
+        : []),
+    ]);
 
     // Sin permiso de costos no los ve: se conservan los que ya tenía la línea.
     const canCost = can(ctx.permissions, "stock.cost");
@@ -144,6 +220,8 @@ export function saveDocument(ctx: Ctx, id: string | null, input: DocumentInput) 
         lotCode: line.lotCode || null,
         expiresAt: line.lotCode && line.expiresAt ? new Date(line.expiresAt) : null,
         unitCost: costOf(line),
+        locationId: line.locationId || null,
+        toLocationId: (toWarehouseId && line.toLocationId) || null,
       })),
     });
     await audit(tx, ctx, id ? "update" : "create", "stockDocument", document.id, {
@@ -162,18 +240,22 @@ export function confirmDocument(ctx: Ctx, id: string, confirmed = false) {
     const doc = await lockDocument(tx, companyId, id);
     if (doc.status !== "DRAFT") throw new UserError("Este movimiento ya no es un borrador.");
     await assertBranch(tx, ctx, doc.warehouseId);
-    const { free } = await register(tx, doc);
+    const { free, loose, stock } = await register(tx, doc);
     const warnings = free ? ["Hay productos que entrarán con costo cero."] : [];
     if (doc.type === "ADJUST") {
       const products = [...new Set(doc.lines.map((l) => l.productId))];
-      const pending = (await toPickRows(tx, companyId, products)).filter(
-        (t) => t.warehouseId === doc.warehouseId,
+      const short = products.filter((p) =>
+        stock.balance(p, doc.warehouseId).lessThan(stock.reserved(p, doc.warehouseId)),
       );
-      if (pending.length)
+      if (short.length)
         warnings.push(
-          `Vendido por surtir: ${pending.map((t) => `${t.name}, ${t.quantity.toFixed()} ${t.symbol}`).join("; ")}. Si lo contaste, réstalo.`,
+          `No alcanzará para lo apartado: ${short.map((p) => stock.products.get(p)!.name).join(", ")}.`,
         );
     }
+    if (loose.size)
+      warnings.push(
+        `Sin elegir ubicación solo se cuenta lo que no tiene; lo demás no cambia: ${[...loose].join(", ")}.`,
+      );
     if (warnings.length && !confirmed) throw new ConfirmError(warnings.join(" "));
     await audit(tx, ctx, "update", "stockDocument", id, { folio: doc.folio, status: "CONFIRMED" });
   }, LONG);
@@ -181,18 +263,22 @@ export function confirmDocument(ctx: Ctx, id: string, confirmed = false) {
 
 /**
  * Registra los movimientos de un borrador ya bloqueado y lo deja confirmado.
- * Devuelve en `costs` el costo promedio de cada producto antes de moverlo.
+ * Devuelve en `loose` lo contado sin ubicación que también está en alguna, y en `costs` el costo promedio de cada producto antes de moverlo.
  */
-async function register(tx: Tx, doc: Document) {
+async function register(tx: Tx, doc: Document, { picking = false, exact = false } = {}) {
   const { id, companyId, type, warehouseId, toWarehouseId, lines } = doc;
   const stock = await openStock(
     tx,
     companyId,
     [...new Set(lines.map((l) => l.productId))],
-    toWarehouseId ? [warehouseId, toWarehouseId] : [warehouseId],
+    toWarehouseId ? [...new Set([warehouseId, toWarehouseId])] : [warehouseId],
+    picking || type === "ADJUST",
   );
   checkLines(lines, stock.products, doc.automatic);
 
+  /** Dentro del mismo almacén solo cambia la ubicación. */
+  const internal = toWarehouseId === warehouseId;
+  const loose = new Set<string>();
   let free = false;
   for (const line of lines) {
     const { productId, quantity, lotCode } = line;
@@ -215,7 +301,9 @@ async function register(tx: Tx, doc: Document) {
           `${product.name}: el lote ${lotCode} ya existe con caducidad ${dateLabel(lot.expiresAt)}.`,
         );
     }
-    const base = { productId, lotId };
+    // Vacía la decide el sistema, salvo donde importa saber que no tiene.
+    const locationId = exact ? line.locationId : (line.locationId ?? undefined);
+    const base = { productId, lotId, locationId };
     switch (type) {
       case "IN":
         stock.move({ ...base, warehouseId, quantity, unitCost: line.unitCost });
@@ -230,12 +318,44 @@ async function register(tx: Tx, doc: Document) {
         });
         break;
       case "TRANSFER":
-        stock.move({ ...base, warehouseId, quantity: quantity.negated() }, false);
-        stock.move({ ...base, warehouseId: toWarehouseId!, quantity }, false);
+        stock.move(
+          {
+            ...base,
+            warehouseId,
+            quantity: quantity.negated(),
+            locationId: internal ? line.locationId : locationId,
+          },
+          { revalue: false, internal },
+        );
+        stock.move(
+          {
+            ...base,
+            warehouseId: toWarehouseId!,
+            quantity,
+            locationId: internal ? line.toLocationId : (line.toLocationId ?? undefined),
+          },
+          { revalue: false, internal },
+        );
         break;
       case "ADJUST": {
-        const difference = quantity.minus(stock.balance(productId, warehouseId, lotId));
-        if (!difference.isZero()) stock.move({ ...base, warehouseId, quantity: difference });
+        const total = stock.balance(productId, warehouseId, lotId);
+        // Donde se usan ubicaciones se cuenta cada una; si no, todo el almacén.
+        const byLocation = line.locationId || stock.usesLocations(warehouseId);
+        const before = byLocation
+          ? stock.at({ productId, warehouseId, lotId }, line.locationId)
+          : total;
+        if (byLocation && !line.locationId && !before.equals(total)) loose.add(product.name);
+        const difference = quantity.minus(before);
+        if (!difference.isZero())
+          stock.move(
+            {
+              ...base,
+              warehouseId,
+              quantity: difference,
+              locationId: byLocation ? line.locationId : undefined,
+            },
+            { counted: true },
+          );
       }
     }
   }
@@ -244,7 +364,35 @@ async function register(tx: Tx, doc: Document) {
     where: { id },
     data: { status: "CONFIRMED", confirmedAt: new Date() },
   });
-  return { free, costs: new Map([...stock.products].map(([id, p]) => [id, p.cost])) };
+  return { free, loose, stock, costs: averageCosts(stock) };
+}
+
+const averageCosts = ({ products }: Awaited<ReturnType<typeof openStock>>) =>
+  new Map([...products].map(([id, p]) => [id, p.cost]));
+
+/**
+ * Para otros módulos: comprueba que alcance lo que se va a apartar, sin mover existencias, y
+ * devuelve los costos promedio. Lo apartado se calcula con las ventas por surtir (`reserved`).
+ */
+export async function reserveStock(
+  tx: Tx,
+  { companyId }: Ctx,
+  warehouseId: string,
+  lines: { productId: string; quantity: Decimal; lotCode: string | null }[],
+) {
+  const productIds = [...new Set(lines.map((l) => l.productId))];
+  const stock = await openStock(tx, companyId, productIds, [warehouseId]);
+  checkLines(lines, stock.products, true);
+  const lots = await tx.lot.findMany({ where: { companyId, productId: { in: productIds } } });
+  for (const { productId, quantity, lotCode } of lines) {
+    const lot = lots.find((l) => l.productId === productId && l.code === lotCode);
+    if (lotCode && !lot)
+      throw new UserError(
+        `${stock.products.get(productId)!.name}: no existe el lote o serie ${lotCode}.`,
+      );
+    stock.hold({ productId, warehouseId, lotId: lot?.id ?? null }, quantity);
+  }
+  return averageCosts(stock);
 }
 
 /** Un borrador solo se marca; un confirmado además registra los movimientos inversos. */
@@ -273,7 +421,8 @@ export function cancelDocument(ctx: Ctx, id: string, confirmed = false) {
 }
 
 /** Registra los movimientos inversos de un documento confirmado. */
-async function revert(tx: Tx, { id, companyId, type }: Document) {
+async function revert(tx: Tx, { id, companyId, type, warehouseId, toWarehouseId }: Document) {
+  const internal = toWarehouseId === warehouseId;
   const moves = await tx.stockMove.findMany({
     where: { companyId, documentId: id },
     orderBy: { id: "asc" },
@@ -284,18 +433,26 @@ async function revert(tx: Tx, { id, companyId, type }: Document) {
     [...new Set(moves.map((m) => m.productId))],
     [...new Set(moves.map((m) => m.warehouseId))],
   );
-  for (const { productId, warehouseId, lotId, quantity, unitCost } of moves.reverse())
+  for (const { productId, warehouseId, lotId, locationId, quantity, unitCost } of moves.reverse())
     stock.move(
-      { productId, warehouseId, lotId, quantity: quantity.negated(), unitCost },
-      type !== "TRANSFER",
+      { productId, warehouseId, lotId, locationId, quantity: quantity.negated(), unitCost },
+      // Lo que entró pudo cambiar de ubicación: se toma de donde esté.
+      { revalue: type !== "TRANSFER", internal, flexible: !internal },
     );
   await stock.save(id);
 }
 
 type AutomaticDocument = {
-  type: "IN" | "OUT";
+  type: "IN" | "OUT" | "TRANSFER";
   warehouseId: string;
+  toWarehouseId?: string;
+  /** Falso si se puede cancelar desde Inventario. */
+  automatic?: boolean;
   reason: string;
+  /** Surte un pedido: puede tomar lo apartado. */
+  picking?: boolean;
+  /** Las ubicaciones se eligieron a mano: la vacía es "Sin ubicación" y no la decide el sistema. */
+  exact?: boolean;
   lines: {
     productId: string;
     quantity: Decimal;
@@ -303,18 +460,31 @@ type AutomaticDocument = {
     expiresAt?: Date | null;
     /** Sin valor, el costo promedio. */
     unitCost?: Decimal;
+    locationId?: string | null;
+    toLocationId?: string | null;
   }[];
 };
 
 /** Para otros módulos: crea y confirma un documento dentro de su transacción. */
-export async function postStock(tx: Tx, ctx: Ctx, { type, lines, ...data }: AutomaticDocument) {
+export async function postStock(
+  tx: Tx,
+  ctx: Ctx,
+  { type, lines, picking, exact, ...data }: AutomaticDocument,
+) {
   const { companyId } = ctx;
+  const { warehouseId, toWarehouseId } = data;
+  await checkLocations(tx, companyId, [
+    ...lines.map((l) => ({ warehouseId, locationId: l.locationId ?? "" })),
+    ...(toWarehouseId
+      ? lines.map((l) => ({ warehouseId: toWarehouseId, locationId: l.toLocationId ?? "" }))
+      : []),
+  ]);
   const { id, folio } = await tx.stockDocument.create({
     data: {
+      automatic: true,
       ...data,
       companyId,
       type,
-      automatic: true,
       folio: await documentFolio(
         tx,
         companyId,
@@ -327,7 +497,10 @@ export async function postStock(tx: Tx, ctx: Ctx, { type, lines, ...data }: Auto
   await tx.stockDocumentLine.createMany({
     data: lines.map((l, position) => ({ ...l, companyId, documentId: id, position })),
   });
-  const { costs } = await register(tx, await lockDocument(tx, companyId, id));
+  const { costs } = await register(tx, await lockDocument(tx, companyId, id), {
+    picking,
+    exact,
+  });
   await audit(tx, ctx, "create", "stockDocument", id, { folio, reason: data.reason });
   return { id, costs };
 }
@@ -343,8 +516,28 @@ export async function cancelStock(tx: Tx, ctx: Ctx, id: string) {
   await audit(tx, ctx, "update", "stockDocument", id, { folio: doc.folio, status: "CANCELLED" });
 }
 
-/** Reemplaza los mínimos de un producto; vacío o cero quita el del almacén. */
-export function saveMinimums(ctx: Ctx, productId: string, { minimums }: MinimumsValues) {
+/** Cambia piezas de ubicación dentro de un almacén: un traspaso ya confirmado. */
+export function relocate(ctx: Ctx, input: RelocateInput) {
+  const { productId, warehouseId, quantity, lotCode } = input;
+  const locationId = input.locationId || null;
+  const toLocationId = input.toLocationId || null;
+  return db.$transaction(async (tx) => {
+    if (locationId === toLocationId) throw new UserError("Elige una ubicación distinta.");
+    await assertWarehouse(tx, ctx, warehouseId);
+    const line = { productId, lotCode: lotCode || null, locationId, toLocationId };
+    return postStock(tx, ctx, {
+      type: "TRANSFER",
+      warehouseId,
+      toWarehouseId: warehouseId,
+      automatic: false,
+      reason: "Cambio de ubicación",
+      lines: [{ ...line, quantity: new Decimal(quantity) }],
+    });
+  });
+}
+
+/** Reemplaza los mínimos y las ubicaciones habituales de un producto; vacío los quita. */
+export function saveMinimums(ctx: Ctx, productId: string, { minimums, locations }: MinimumsInput) {
   const { companyId } = ctx;
   return db.$transaction(async (tx) => {
     const product = await tx.product.findFirst({
@@ -352,17 +545,28 @@ export function saveMinimums(ctx: Ctx, productId: string, { minimums }: Minimums
       include: { unit: true },
     });
     if (!product) throw new UserError("El producto no existe o no lleva existencias.");
-    const rows = Object.entries(minimums)
-      .filter(([, minimum]) => Number(minimum) > 0)
-      .map(([warehouseId, minimum]) => ({ companyId, productId, warehouseId, minimum }));
-    if (!product.unit.allowsDecimals && rows.some((r) => !new Decimal(r.minimum).isInteger()))
+    const rows = [...new Set([...Object.keys(minimums), ...Object.keys(locations)])]
+      .map((warehouseId) => ({
+        companyId,
+        productId,
+        warehouseId,
+        minimum: Number(minimums[warehouseId]) > 0 ? minimums[warehouseId] : null,
+        locationId: locations[warehouseId] || null,
+      }))
+      .filter((r) => r.minimum || r.locationId);
+    if (!product.unit.allowsDecimals && rows.some((r) => !new Decimal(r.minimum ?? 0).isInteger()))
       throw new UserError(`${product.unit.name} solo permite cantidades enteras.`);
     const known = await tx.warehouse.count({
       where: { companyId, id: { in: rows.map((r) => r.warehouseId) } },
     });
     if (known !== rows.length) throw new UserError("El almacén no existe.");
+    await checkLocations(
+      tx,
+      companyId,
+      rows.map((r) => ({ warehouseId: r.warehouseId, locationId: r.locationId ?? "" })),
+    );
     await tx.stockMinimum.deleteMany({ where: { productId, companyId } });
     await tx.stockMinimum.createMany({ data: rows });
-    await audit(tx, ctx, "update", "stockMinimum", productId, { minimums });
+    await audit(tx, ctx, "update", "stockMinimum", productId, { minimums, locations });
   });
 }

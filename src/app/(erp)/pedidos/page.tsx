@@ -8,6 +8,7 @@ import { Sheet } from "@/ui/sheet";
 const BADGES = {
   TO_PICK: "badge-warning",
   PICKED: "badge-info",
+  CHECKED: "badge-secondary",
   ON_ROUTE: "badge-primary",
   DELIVERED: "badge-success",
 };
@@ -30,6 +31,7 @@ export default async function OrdersPage({ searchParams }: PageProps<"/pedidos">
               { value: "", label: "Pendientes" },
               { value: "por-surtir", label: "Por surtir" },
               { value: "surtidos", label: "Surtidos" },
+              { value: "revisados", label: "Revisados" },
               { value: "en-ruta", label: "En ruta" },
               { value: "entregados", label: "Entregados" },
               { value: "todos", label: "Todos" },

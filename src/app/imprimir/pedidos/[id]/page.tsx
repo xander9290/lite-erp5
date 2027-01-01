@@ -7,6 +7,7 @@ export default async function PrintOrderPage({ params }: PageProps<"/imprimir/pe
   const ctx = await pageContext("delivery.read");
   const order = await getOrder(ctx, (await params).id);
   if (!order) notFound();
+  const located = order.usesLocations;
   return (
     <PrintDocument
       company={order.company}
@@ -19,8 +20,13 @@ export default async function PrintOrderPage({ params }: PageProps<"/imprimir/pe
         ["Distribución", order.shipping],
         ["Entregar en", order.deliverTo],
       ]}
-      columns={["Producto", "Lote o serie", "Cantidad"]}
-      rows={order.lines.map((l) => [`${l.name} · ${l.sku}`, l.lotCode, l.quantity])}
+      columns={["Producto", ...(located ? ["Ubicación"] : []), "Lote o serie", "Cantidad"]}
+      rows={order.lines.map((l) => [
+        `${l.name} · ${l.sku}`,
+        ...(located ? [l.location || "Sin ubicación"] : []),
+        l.lotCode,
+        l.quantity,
+      ])}
       totals={[]}
       notes={order.notes}
     />
