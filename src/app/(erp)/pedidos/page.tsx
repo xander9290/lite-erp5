@@ -1,9 +1,12 @@
 import { pageContext } from "@/core/context";
 import { listParams } from "@/core/list";
+import { can } from "@/core/permissions";
+import { hasRestaurant } from "@/core/restaurant";
 import { STAGES } from "@/core/shipping";
 import { branchFilter } from "@/modules/admin";
 import { listOrders, shippingFilter } from "@/modules/distribution";
 import { DataTable } from "@/ui/data-table";
+import { Related } from "@/ui/related";
 import { Sheet } from "@/ui/sheet";
 
 const BADGES = {
@@ -19,7 +22,16 @@ export default async function OrdersPage({ searchParams }: PageProps<"/pedidos">
   const params = await listParams(searchParams, ["etapa", "envio", "sucursal"]);
   const [orders, methods] = await Promise.all([listOrders(ctx, params), shippingFilter(ctx)]);
   return (
-    <Sheet fill title="Pedidos">
+    <Sheet
+      fill
+      title="Pedidos"
+      tools={
+        can(ctx.permissions, "pos.order") &&
+        (await hasRestaurant(ctx.companyId)) && (
+          <Related items={[{ href: "/domicilios", label: "Domicilios" }]} />
+        )
+      }
+    >
       <DataTable
         path="/pedidos"
         params={params}

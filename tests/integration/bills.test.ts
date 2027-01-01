@@ -1,7 +1,12 @@
 import { randomUUID } from "node:crypto";
+import { hashPassword } from "better-auth/crypto";
 import { beforeEach, expect, test } from "vitest";
 import type { Ctx } from "@/core/context";
+import { addDays, today } from "@/core/dates";
 import { db } from "@/core/db";
+import { deliverySchema } from "@/core/shipping";
+import { searchContacts } from "@/modules/contacts/queries";
+import { registerDelivery } from "@/modules/contacts/service";
 import { deviceSchema } from "@/modules/devices/schemas";
 import * as devices from "@/modules/devices/service";
 import { getShift } from "@/modules/pos/queries";
@@ -10,9 +15,16 @@ import { catalogSchema, productSchema } from "@/modules/products/schemas";
 import * as products from "@/modules/products/service";
 import * as bills from "@/modules/sales/bills";
 import * as counter from "@/modules/sales/counter";
+import * as couriers from "@/modules/sales/couriers";
 import * as kitchen from "@/modules/sales/kitchen";
-import { getSale } from "@/modules/sales/queries";
-import { billTicketSchema, cancelItemsSchema, chargeSchema } from "@/modules/sales/schemas";
+import { salesMonitor } from "@/modules/sales/monitor";
+import { getSale, saleCustomer } from "@/modules/sales/queries";
+import {
+  billTicketSchema,
+  cancelItemsSchema,
+  chargeSchema,
+  monitorSchema,
+} from "@/modules/sales/schemas";
 import * as receipts from "@/modules/sales/receipts";
 import * as sales from "@/modules/sales/service";
 import { newCompany } from "./helpers";
@@ -71,7 +83,10 @@ const charge = (ctx: Ctx, input: object, total: string) =>
       payments: [{ method: "CASH", amount: total, reference: "" }],
     }),
   );
-const pendingIn = async (area: kitchen.Area) => (await kitchen.kitchenOrders(a, area)).pending;
+const areaId = async (name: string) =>
+  (await db.prepArea.findFirstOrThrow({ where: { companyId: a.companyId, name } })).id;
+const pendingIn = async (area: string) =>
+  (await kitchen.kitchenOrders(a, await areaId(area))).pending;
 const cancel = (id: string, quantities: Record<string, string>, confirmed = false) =>
   bills.cancelItems(a, id, cancelItemsSchema.parse({ reason: "Se cayó", quantities }), confirmed);
 
@@ -108,10 +123,10 @@ beforeEach(async () => {
         }),
       )
     ).id;
-  const food = await category("Comida", { area: "KITCHEN" });
+  const food = await category("Comida");
   taco = await dish("Taco", "20", await category("Tacos", { parentId: food }));
-  beer = await dish("Cerveza", "50", await category("Cervezas", { area: "BAR" }));
-  water = await dish("Agua", "15", "");
+  beer = await dish("Cerveza", "50", await category("Cervezas", { areaId: await areaId("Barra") }));
+  water = await dish("Agua", "15", await category("Aguas", { prepared: false }));
 });
 
 test("el mesero abre la mesa sin turno y cada área recibe solo lo suyo", async () => {
@@ -121,14 +136,14 @@ test("el mesero abre la mesa sin turno y cada área recibe solo lo suyo", async 
     line({ productId: water }),
   ]);
   const { id } = await save(waiter, first);
-  const [food] = await pendingIn("KITCHEN");
+  const [food] = await pendingIn("Cocina");
   expect(food).toMatchObject({ label: "Mesa 2", waiter: "Beto" });
   expect(food.items).toMatchObject([{ name: "Taco", quantity: "3", detail: ["Sin cebolla"] }]);
-  expect((await pendingIn("BAR"))[0].items.map((i) => i.name)).toEqual(["Cerveza"]);
+  expect((await pendingIn("Barra"))[0].items.map((i) => i.name)).toEqual(["Cerveza"]);
 
   // Solo se envía lo nuevo.
   await save(waiter, await reopen(id, [line({ productId: taco })]));
-  const orders = await pendingIn("KITCHEN");
+  const orders = await pendingIn("Cocina");
   expect(orders.map((o) => o.items.map((i) => i.quantity))).toEqual([["3"], ["1"]]);
   const board = await bills.billBoard(a);
   expect(board.zones[0].tables.map((t) => [t.name, t.bills[0]?.state])).toEqual([
@@ -170,7 +185,7 @@ test("cancelar lo enviado baja la cuenta y la cocina lo ve", async () => {
   await expect(cancel(id, { [sentId]: "4" })).rejects.toThrow("solo hay 3");
   await cancel(id, { [sentId]: "1" });
   expect((await getSale(a, id))!.total).toBe("$40.00");
-  const items = (await pendingIn("KITCHEN"))[0].items;
+  const items = (await pendingIn("Cocina"))[0].items;
   expect(items.map((i) => [i.quantity, i.cancelled]).sort()).toEqual([
     ["1", true],
     ["2", false],
@@ -180,16 +195,16 @@ test("cancelar lo enviado baja la cuenta y la cocina lo ve", async () => {
   expect((await getSale(a, id))!.status).toBe("CANCELLED");
   expect((await bills.billBoard(a)).zones[0].tables[0].bills).toEqual([]);
   // Sigue en pantalla hasta que la cocina se entera.
-  const [order] = await pendingIn("KITCHEN");
+  const [order] = await pendingIn("Cocina");
   await kitchen.setOrderDone(a, order.id, true);
-  expect(await pendingIn("KITCHEN")).toEqual([]);
+  expect(await pendingIn("Cocina")).toEqual([]);
 });
 
 test("cambiar a una mesa libre la mueve, y a una ocupada junta las cuentas", async () => {
   const one = await save(waiter, values([line({ productId: taco })]));
   await expect(bills.moveBill(waiter, one.id, table)).rejects.toThrow("ya está en");
   await bills.moveBill(waiter, one.id, other);
-  expect((await pendingIn("KITCHEN"))[0].label).toBe("Mesa 10");
+  expect((await pendingIn("Cocina"))[0].label).toBe("Mesa 10");
 
   const two = await save(waiter, values([line({ productId: beer }), line({ productId: water })]));
   await expect(bills.moveBill(waiter, two.id, other)).rejects.toThrow("Se juntarán");
@@ -197,7 +212,7 @@ test("cambiar a una mesa libre la mueve, y a una ocupada junta las cuentas", asy
   const joined = (await bills.getBill(a, one.id))!;
   expect(joined).toMatchObject({ total: "$85.00", bill: { guests: "4" } });
   expect(joined.values.lines).toHaveLength(3);
-  expect((await pendingIn("BAR"))[0].label).toBe("Mesa 10");
+  expect((await pendingIn("Barra"))[0].label).toBe("Mesa 10");
   expect((await getSale(a, two.id))!).toMatchObject({ status: "CANCELLED", total: "$0.00" });
   // Las cuentas juntas se pueden seguir y guardar.
   await save(waiter, await reopen(one.id, [line({ productId: taco })]));
@@ -213,8 +228,8 @@ test("cobrar pide turno, envía lo que falta y conserva al mesero", async () => 
   await charge(a, bill, "70.00");
   const ticket = (await counter.getTicket(a, id))!;
   expect(ticket).toMatchObject({ bill: "Mesa 2", waiter: "Beto", cashier: "Admin", paid: true });
-  expect(await pendingIn("KITCHEN")).toHaveLength(1);
-  expect((await pendingIn("BAR"))[0].items).toHaveLength(1);
+  expect(await pendingIn("Cocina")).toHaveLength(1);
+  expect((await pendingIn("Barra"))[0].items).toHaveLength(1);
   expect(await db.saleLine.count({ where: { saleId: id, sentId: null } })).toBe(0);
   // La mesa queda libre.
   await save(waiter, values([line({ productId: taco })]));
@@ -232,12 +247,12 @@ test("para llevar se puede cobrar al pedirla, y lo que pide según su tipo", asy
   });
   const { id } = await charge(a, input, "20.00");
   expect((await counter.getTicket(a, id))!.bill).toBe("Para llevar · Ana");
-  expect((await pendingIn("KITCHEN"))[0].label).toBe("Para llevar · Ana");
+  expect((await pendingIn("Cocina"))[0].label).toBe("Para llevar · Ana");
 });
 
 test("una cuenta abierta no se mueve desde Ventas", async () => {
   const { id } = await save(waiter, values([line({ productId: taco })]), false);
-  expect(await pendingIn("KITCHEN")).toEqual([]);
+  expect(await pendingIn("Cocina")).toEqual([]);
   await expect(sales.confirmSale(a, id, true)).rejects.toThrow("en Cuentas");
   await expect(sales.cancelSale(a, id, true)).rejects.toThrow("en Cuentas");
   await bills.cancelBill(waiter, id, true);
@@ -259,13 +274,13 @@ test("la cocina marca por platillo, regresa una comanda y es de su sucursal", as
     waiter,
     values([line({ productId: taco }), line({ productId: taco, note: "Sin sal" })]),
   );
-  const [order] = await pendingIn("KITCHEN");
+  const [order] = await pendingIn("Cocina");
   await kitchen.setItemReady(a, order.items[0].id, true);
-  expect((await pendingIn("KITCHEN"))[0].items.map((i) => i.ready)).toEqual([true, false]);
+  expect((await pendingIn("Cocina"))[0].items.map((i) => i.ready)).toEqual([true, false]);
   await kitchen.setItemReady(a, order.items[1].id, true);
-  expect(await pendingIn("KITCHEN")).toEqual([]);
+  expect(await pendingIn("Cocina")).toEqual([]);
   await kitchen.setOrderDone(a, order.id, false);
-  expect((await pendingIn("KITCHEN"))[0].items.map((i) => i.ready)).toEqual([false, false]);
+  expect((await pendingIn("Cocina"))[0].items.map((i) => i.ready)).toEqual([false, false]);
   const b = await newCompany();
   await expect(kitchen.setOrderDone(b, order.id, true)).rejects.toThrow("no existe");
   await expect(kitchen.setOrderDone({ ...a, branchIds: [] }, order.id, true)).rejects.toThrow(
@@ -311,7 +326,7 @@ test("dividir por productos abre otra cuenta en la mesa, con lo enviado, y se pu
     ...{ label: "Mesa 2", total: "$55.00", bill: { guests: "1" } },
   });
   // La cocina sigue viendo una comanda con los tres.
-  const [order, ...more] = await pendingIn("KITCHEN");
+  const [order, ...more] = await pendingIn("Cocina");
   expect(more).toEqual([]);
   expect([order.label, ...order.items.map((i) => i.quantity).sort()]).toEqual(["Mesa 2", "1", "2"]);
   expect((await bills.billBoard(a)).zones[0].tables[0].bills.map((b) => b.label)).toEqual([
@@ -422,14 +437,14 @@ async function withPrinters() {
         null,
         deviceSchema.parse({
           ...{ name, bridgeId: bridge.id, type: "PRINTER", address: "10.0.0.5", columns: "48" },
-          ...{ kitchen: false, bar: false, bill: false, command: "", baud: "9600", active: true },
+          ...{ areaIds: [], printsBills: false, command: "", baud: "9600", active: true },
           ...more,
         }),
       )
     ).id;
-  const printerId = await printer("Caja", { bill: true });
-  await printer("Cocina", { kitchen: true });
-  await printer("Barra", { bar: true });
+  const printerId = await printer("Caja", { printsBills: true });
+  await printer("Cocina", { areaIds: [await areaId("Cocina")] });
+  await printer("Barra", { areaIds: [await areaId("Barra")] });
   const register = await db.register.findUniqueOrThrow({ where: { id: registerId } });
   await pos.saveRegister(a, registerId, {
     ...{ name: register.name, warehouseId: register.warehouseId, mode: register.mode },
@@ -465,7 +480,7 @@ test("con impresoras: la comanda sale en su área, la cuenta y el ticket en la c
     expect(food.text).toContain(part);
   expect(food.text).not.toContain("Cerveza");
 
-  const item = (await pendingIn("KITCHEN"))[0].items[0];
+  const item = (await pendingIn("Cocina"))[0].items[0];
   await cancel(id, { [item.id]: "1" });
   const [gone] = await printed();
   expect(gone.on).toBe("Cocina: PRINT");
@@ -495,4 +510,281 @@ test("con impresoras: la comanda sale en su área, la cuenta y el ticket en la c
     }),
   );
   expect((await printed()).map((j) => j.on).sort()).toEqual(["Caja: PRINT", "Cocina: PRINT"]);
+});
+
+test("registrar a un cliente a domicilio, otro domicilio y su cuenta", async () => {
+  const entry = { customerId: "", name: "Ana López", phone: "33 1234 5678", street: "Roble 20" };
+  const place = (more = {}) =>
+    deliverySchema.parse({ ...entry, neighborhood: "", reference: "portón verde", ...more });
+  // El mesero lo registra sin permiso de Contactos.
+  const { id: ana } = await registerDelivery(waiter, place());
+  const found = async () => (await saleCustomer(a, ana))!;
+  const { priceListId } = await db.contact.findFirstOrThrow({
+    where: { companyId: a.companyId, isGeneric: true },
+  });
+  expect(await found()).toMatchObject({
+    ...{ name: "Ana López", phone: "+523312345678", priceListId, isGeneric: false },
+    places: ["Roble 20, portón verde"],
+  });
+  for (const q of ["1234 56", "ana"])
+    expect(await searchContacts(a, q, "isCustomer")).toEqual([
+      { value: ana, label: "Ana López · +52 33 1234 5678" },
+    ]);
+
+  // Mismo teléfono: avisa y deja continuar.
+  await expect(registerDelivery(a, place({ name: "Luis" }))).rejects.toThrow("Ana López ya tiene");
+  await registerDelivery(a, place({ name: "Luis" }), true);
+
+  const more = { customerId: ana, name: "", phone: "", street: "Pino 3", neighborhood: "Centro" };
+  await registerDelivery(a, place({ ...more, reference: "" }));
+  const { places } = await found();
+  expect(places).toEqual(["Roble 20, portón verde", "Pino 3, Centro"]);
+
+  const input = values([line({ productId: taco })], { type: "DELIVERY", tableId: null });
+  const bill = { ...input.bill, name: "Ana López", phone: "33 1234 5678", address: places[1] };
+  const { id } = await save(waiter, { ...input, customerId: ana, bill });
+  const { facts } = (await receipts.billReceipt(a, id))!;
+  expect(facts).toContainEqual(["Teléfono", "+52 33 1234 5678"]);
+  expect(facts).toContainEqual(["Entregar en", "Pino 3, Centro"]);
+});
+
+test("qué no se registra a domicilio", async () => {
+  const entry = { customerId: "", name: "Ana", phone: "", street: "Roble 20" };
+  const parse = (more = {}) =>
+    deliverySchema.parse({ ...entry, neighborhood: "", reference: "", ...more });
+  expect(() => parse()).toThrow("Escribe el teléfono");
+  expect(() => parse({ phone: "3312345678", name: "" })).toThrow("Escribe un nombre");
+  const generic = await counter.genericCustomer(a);
+  await expect(registerDelivery(a, parse({ customerId: generic.id }))).rejects.toThrow("no existe");
+  const { id } = await registerDelivery(a, parse({ phone: "3312345678" }));
+  await expect(registerDelivery(await newCompany(), parse({ customerId: id }))).rejects.toThrow(
+    "no existe",
+  );
+});
+
+const toHome = async (name: string, lines: object[], send = true) =>
+  (
+    await save(
+      waiter,
+      values(lines, {
+        ...{ type: "DELIVERY", tableId: null, name, address: "Roble 20" },
+      } as Bill),
+      send,
+    )
+  ).id;
+const newDriver = async (name: string) =>
+  (await db.driver.create({ data: { companyId: a.companyId, name } })).id;
+const ready = async () => {
+  for (const o of await pendingIn("Cocina")) await kitchen.setOrderDone(a, o.id, true);
+};
+const names = (cards: { name: string }[]) => cards.map((c) => c.name);
+
+test("el repartidor sale con varias cuentas y al regresar se cobran juntas en efectivo", async () => {
+  const printed = await withPrinters();
+  const driverId = await newDriver("Chuy");
+  const ana = await toHome("Ana", [line({ productId: taco, quantity: "3" })]);
+  const luis = await toHome("Luis", [line({ productId: water })]);
+  const eva = await toHome("Eva", [line({ productId: taco })]);
+  await expect(couriers.sendOut(waiter, { driverId, ids: [ana, luis] })).rejects.toThrow(
+    "La cocina aún no marca listo: A domicilio · Ana.",
+  );
+  // El aviso no deja salir a nadie.
+  expect(names((await couriers.deliveryBoard(a)).waiting)).toEqual(["Ana", "Luis", "Eva"]);
+  await ready();
+  await couriers.sendOut(waiter, { driverId, ids: [ana, luis] });
+  const board = await couriers.deliveryBoard(a);
+  expect(names(board.waiting)).toEqual(["Eva"]);
+  expect(board.couriers).toMatchObject([{ name: "Chuy", total: "$75.00" }]);
+  expect(board.couriers[0].cards).toMatchObject([
+    { name: "Ana", state: "ON_ROUTE", minutesOut: 0 },
+    { name: "Luis", state: "ON_ROUTE" },
+  ]);
+  await expect(couriers.sendOut(waiter, { driverId, ids: [ana] })).rejects.toThrow("ya salió");
+  await expect(save(waiter, await reopen(ana, [line({ productId: taco })]))).rejects.toThrow(
+    "Chuy ya lleva esta cuenta",
+  );
+
+  const settle = (total: string, confirmed = false) =>
+    couriers.settleCourier(a, { driverId, total }, confirmed);
+  await expect(settle("75.00")).rejects.toThrow("Abre tu turno");
+  const shift = await pos.openShift(a, { registerId, openingCash: "0" });
+  await printed();
+  await expect(settle("60.00", true)).rejects.toThrow("ahora son $75.00");
+  await expect(settle("75.00")).rejects.toThrow("Chuy entrega $75.00 en efectivo");
+  expect((await couriers.deliveryBoard(a)).couriers).toHaveLength(1);
+  await settle("75.00", true);
+  expect((await couriers.deliveryBoard(a)).couriers).toEqual([]);
+  for (const id of [ana, luis])
+    expect(await counter.getTicket(a, id)).toMatchObject({ waiter: "Beto", paid: true });
+  const payments = await db.payment.findMany({ where: { shiftId: shift.id } });
+  expect(payments.map((p) => `${p.method} ${p.amount}`).sort()).toEqual(["CASH 15", "CASH 60"]);
+  // El cajón se abre una sola vez, sin tickets.
+  expect((await printed()).map((j) => j.on)).toEqual(["Caja: DRAWER"]);
+  await expect(settle("75.00", true)).rejects.toThrow("ya no lleva cuentas");
+  expect(await db.bill.findUnique({ where: { saleId: eva } })).toMatchObject({ leftAt: null });
+});
+
+test("qué no sale, y lo no entregado vuelve a esperar", async () => {
+  const driverId = await newDriver("Chuy");
+  const unsent = await toHome("Ana", [line({ productId: taco })], false);
+  const send = (ids: string[], who = a, id = driverId) =>
+    couriers.sendOut(who, { driverId: id, ids }, true);
+  await expect(send([unsent])).rejects.toThrow("sin enviar a la cocina");
+  const { id: atTable } = await save(waiter, values([line({ productId: water })]));
+  await expect(send([atTable])).rejects.toThrow("no es a domicilio");
+  const id = await toHome("Luis", [line({ productId: water }), line({ productId: beer })]);
+  await expect(send([id], a, "otro")).rejects.toThrow("no existe o está archivado");
+  const stranger = await newCompany();
+  await expect(send([id], stranger)).rejects.toThrow("no existe");
+
+  await send([id]);
+  // Lo que se divide en el camino lo sigue llevando él.
+  const lineId = (await db.saleLine.findFirstOrThrow({ where: { saleId: id, productId: beer } }))
+    .id;
+  await bills.splitBill(a, id, { quantities: { [lineId]: "1" } });
+  const [chuy] = (await couriers.deliveryBoard(a)).couriers;
+  expect(chuy).toMatchObject({ total: "$65.00" });
+  expect(chuy.cards).toHaveLength(2);
+
+  await expect(couriers.undoSendOut(a, id)).rejects.toThrow("Vuelve a las que esperan");
+  await couriers.undoSendOut(a, id, true);
+  await expect(couriers.undoSendOut(a, id, true)).rejects.toThrow("no ha salido");
+  const board = await couriers.deliveryBoard(a);
+  expect(names(board.waiting)).toEqual(["Ana", "Luis"]);
+  expect(board.couriers).toMatchObject([{ total: "$50.00" }]);
+
+  // En una mesa ya no es de un repartidor.
+  await send([id]);
+  await bills.moveBill(a, id, other);
+  expect(await db.bill.findUnique({ where: { saleId: id } })).toMatchObject({
+    ...{ driverId: null, leftAt: null },
+  });
+});
+
+test("el monitor suma las ventas de caja por pago, servicio y repartidor, y pide la clave", async () => {
+  const membership = await db.membership.findFirstOrThrow({
+    where: { companyId: a.companyId, userId: a.userId },
+  });
+  const look = (more: object = {}) =>
+    salesMonitor(a, monitorSchema.parse({ day: today(), shiftId: "", key: "4071", ...more }));
+  await expect(look()).rejects.toThrow("Primero crea tu clave");
+  await db.supervisorKey.create({
+    data: { membershipId: membership.id, companyId: a.companyId, hash: await hashPassword("4071") },
+  });
+  await expect(look({ key: "1111" })).rejects.toThrow("La clave no es correcta");
+  expect(await look()).toMatchObject({ count: 0, total: "$0.00", services: [], couriers: [] });
+
+  const shift = await pos.openShift(a, { registerId, openingCash: "0" });
+  // Mesa: 60, con 10 de propina en tarjeta.
+  const atTable = (await save(waiter, values([line({ productId: taco, quantity: "3" })]))).id;
+  await counter.chargeSale(
+    a,
+    chargeSchema.parse({
+      ...{ ...(await reopen(atTable)), total: "60.00" },
+      payments: [{ method: "DEBIT_CARD", amount: "70.00", tip: "10.00", reference: "" }],
+    }),
+  );
+  // Mostrador: 100, y se devuelve la mitad.
+  const direct = {
+    id: randomUUID(),
+    customerId,
+    lines: [line({ productId: beer, quantity: "2" })],
+  };
+  await charge(a, direct, "100.00");
+  const { id: lineId } = await db.saleLine.findFirstOrThrow({ where: { saleId: direct.id } });
+  await counter.returnTicket(
+    a,
+    direct.id,
+    {
+      ...{ shiftId: shift.id, method: "CASH", reference: "", reason: "Tibia" },
+      quantities: { [lineId]: "1" },
+    },
+    true,
+  );
+  // Cancelada: no cuenta. Abierta: tampoco.
+  const wrong = { id: randomUUID(), customerId, lines: [line({ productId: water })] };
+  await charge(a, wrong, "15.00");
+  await db.sale.update({ where: { id: wrong.id }, data: { status: "CANCELLED" } });
+  await save(waiter, values([line({ productId: water })]));
+  // A domicilio: 15 y 20 con el mismo repartidor.
+  const driverId = await newDriver("Chuy");
+  const ids = [
+    await toHome("Ana", [line({ productId: water })]),
+    await toHome("Luis", [line({ productId: taco })]),
+  ];
+  await couriers.sendOut(a, { driverId, ids }, true);
+  await couriers.settleCourier(a, { driverId, total: "35.00" }, true);
+
+  const expected = {
+    ...{ count: 4, total: "$145.00", returned: "$50.00", tips: "$10.00" },
+    methods: [
+      { name: "Efectivo", amount: "$85.00" },
+      { name: "Tarjeta de débito", amount: "$60.00" },
+    ],
+    services: [
+      { name: "Comedor", count: 1, total: "$60.00" },
+      { name: "Mostrador", count: 1, total: "$50.00" },
+      { name: "A domicilio", count: 2, total: "$35.00" },
+    ],
+    couriers: [{ name: "Chuy", count: 2, total: "$35.00" }],
+  };
+  expect(await look()).toMatchObject(expected);
+  expect(await look({ shiftId: shift.id })).toMatchObject(expected);
+  expect(await look({ day: addDays(today(), -1) })).toMatchObject({ count: 0 });
+  expect(await look({ shiftId: "otro" })).toMatchObject({ count: 0 });
+  // Cada quien ve la sucursal donde está.
+  const branch = await db.branch.create({
+    data: { companyId: a.companyId, name: "Norte", code: "NTE" },
+  });
+  expect(
+    await salesMonitor(
+      { ...a, branchId: branch.id },
+      { day: today(), shiftId: shift.id, key: "4071" },
+    ),
+  ).toMatchObject({ count: 0 });
+});
+
+test("un área nueva recibe lo suyo, y lo que no tiene área va a la primera", async () => {
+  const area = (values: object, id: string | null = null) =>
+    products.saveCatalog(a, id, catalogSchema.parse({ kind: "areas", values }));
+  const desserts = { name: "Postres", position: "3", active: true };
+  const { id: dessertsId } = await area(desserts);
+  const sweets = await category("Dulces", { areaId: dessertsId });
+  await db.product.update({ where: { id: taco }, data: { categoryId: null } });
+  await db.product.update({
+    where: { id: beer },
+    data: { categoryId: await category("Flanes", { parentId: sweets }) },
+  });
+  const { id } = await save(
+    waiter,
+    values([taco, beer, water].map((productId) => line({ productId }))),
+  );
+  expect((await pendingIn("Cocina"))[0].items.map((i) => i.name)).toEqual(["Taco"]);
+  const [order] = await pendingIn("Postres");
+  expect(order.items.map((i) => i.name)).toEqual(["Cerveza"]);
+
+  // La vista rápida dice en qué va cada cosa.
+  await kitchen.setOrderDone(a, order.id, true);
+  const card = (await bills.billBoard(a)).zones.flatMap((z) => z.tables.flatMap((t) => t.bills))[0];
+  expect(card).toMatchObject({ id, isSent: true });
+  expect(card.items.map((i) => [i.name, i.state])).toEqual([
+    ["Taco", "COOKING"],
+    ["Cerveza", "READY"],
+    ["Agua", null],
+  ]);
+
+  const archive = (areaId: string, name: string) =>
+    area({ name, position: "1", active: false }, areaId);
+  await expect(archive(dessertsId, "Postres")).rejects.toThrow("La usa la categoría Dulces");
+  await expect(archive(await areaId("Cocina"), "Cocina")).rejects.toThrow("comandas pendientes");
+  await db.category.updateMany({
+    where: { companyId: a.companyId, name: "Cervezas" },
+    data: { areaId: null },
+  });
+  await archive(await areaId("Barra"), "Barra");
+  for (const o of await pendingIn("Cocina")) await kitchen.setOrderDone(a, o.id, true);
+  await archive(await areaId("Cocina"), "Cocina");
+  await db.category.updateMany({ where: { companyId: a.companyId }, data: { areaId: null } });
+  await expect(archive(dessertsId, "Postres")).rejects.toThrow("al menos un área");
+  await expect(category("Ajena", { areaId: "otra" })).rejects.toThrow("El área no existe");
 });

@@ -25,6 +25,7 @@ model Company {
   contacts         Contact[]
   units            Unit[]
   categories       Category[]
+  prepAreas        PrepArea[]
   taxes            Tax[]
   modifierGroups   ModifierGroup[]
   products         Product[]
@@ -93,26 +94,27 @@ model Role {
 }
 
 model Membership {
-  id            String     @id @default(uuid())
+  id            String         @id @default(uuid())
   userId        String
-  user          User       @relation(fields: [userId], references: [id])
+  user          User           @relation(fields: [userId], references: [id])
   companyId     String
-  company       Company    @relation(fields: [companyId], references: [id])
+  company       Company        @relation(fields: [companyId], references: [id])
   roleId        String
   /// La llave compuesta impide asignar un rol de otra empresa.
-  role          Role       @relation(fields: [roleId, companyId], references: [id, companyId])
-  active        Boolean    @default(true)
+  role          Role           @relation(fields: [roleId, companyId], references: [id, companyId])
+  active        Boolean        @default(true)
   /// También las que se abran después; si no, solo las de `branches`.
-  allBranches   Boolean    @default(false)
+  allBranches   Boolean        @default(false)
   branches      Branch[]
-  createdAt     DateTime   @default(now())
-  updatedAt     DateTime   @updatedAt
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
   contacts      Contact[]
-  sales         Sale[]     @relation("salesperson")
-  attendedSales Sale[]     @relation("attendedBy")
+  sales         Sale[]         @relation("salesperson")
+  attendedSales Sale[]         @relation("attendedBy")
   purchases     Purchase[]
   receipts      Receipt[]
   driver        Driver?
+  supervisorKey SupervisorKey?
 
   @@unique([userId, companyId])
   @@unique([id, companyId])

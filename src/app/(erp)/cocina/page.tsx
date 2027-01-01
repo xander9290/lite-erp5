@@ -1,35 +1,38 @@
 import Link from "next/link";
 import { pageContext } from "@/core/context";
-import { KITCHEN_AREAS } from "@/core/menu";
+import { prepAreas } from "@/modules/products";
 import { KitchenBoard, kitchenOrders } from "@/modules/sales";
 import { AutoRefresh } from "@/ui/auto-refresh";
 import { Sheet } from "@/ui/sheet";
 
 export default async function KitchenPage({ searchParams }: PageProps<"/cocina">) {
   const ctx = await pageContext("kitchen.use");
-  const area = (await searchParams).area === "barra" ? "BAR" : "KITCHEN";
-  const orders = await kitchenOrders(ctx, area);
+  const { area } = await searchParams;
+  const areas = await prepAreas(ctx.companyId);
+  const current = areas.find((a) => a.id === area) ?? areas.at(0);
   return (
     <Sheet
       fill
-      title={KITCHEN_AREAS[area]}
+      title={current?.name ?? "Cocina"}
       tools={
-        <nav aria-label="Áreas" className="ml-auto flex gap-2">
-          {(["KITCHEN", "BAR"] as const).map((a) => (
+        <nav aria-label="Áreas" className="ml-auto flex flex-wrap gap-2">
+          {areas.map((a) => (
             <Link
-              key={a}
-              href={a === "BAR" ? "/cocina?area=barra" : "/cocina"}
-              aria-current={a === area ? "page" : undefined}
-              className={`btn btn-sm ${a === area ? "btn-primary" : "btn-ghost"}`}
+              key={a.id}
+              href={`/cocina?area=${a.id}`}
+              aria-current={a === current ? "page" : undefined}
+              className={`btn btn-sm ${a === current ? "btn-primary" : "btn-ghost"}`}
             >
-              {KITCHEN_AREAS[a]}
+              {a.name}
             </Link>
           ))}
         </nav>
       }
     >
       <AutoRefresh seconds={5} />
-      <KitchenBoard {...orders} />
+      <KitchenBoard
+        {...(current ? await kitchenOrders(ctx, current.id) : { pending: [], done: [] })}
+      />
     </Sheet>
   );
 }

@@ -23,13 +23,15 @@ async function checkCategory(
   tx: Tx,
   companyId: string,
   id: string | null,
-  { parentId, active }: { parentId: string | null; active: boolean },
+  { parentId, areaId, active }: { parentId: string | null; areaId: string | null; active: boolean },
 ) {
   // De una en una: dos cambios simultáneos podrían meter cada categoría dentro de la otra.
   await tx.$queryRaw`SELECT 1 FROM "Company" WHERE "id" = ${companyId} FOR NO KEY UPDATE`;
   const tree = categoryTree(await tx.category.findMany({ where: { companyId } }));
   const current = tree.find((c) => c.id === id);
   const parent = tree.find((c) => c.id === parentId);
+  if (areaId && !(await tx.prepArea.count({ where: { id: areaId, companyId, active: true } })))
+    throw new UserError("El área no existe o está archivada.");
   if (parentId && !parent) throw new UserError("La categoría superior no existe.");
   if (parent && current && (parent.id === id || current.below.includes(parent.id)))
     throw new UserError("Una categoría no puede quedar dentro de sí misma.");
@@ -39,6 +41,17 @@ async function checkCategory(
     throw new UserError("La categoría superior está archivada.");
   if (!active && tree.some((c) => c.active && current?.below.includes(c.id)))
     throw new UserError("Archiva primero sus subcategorías.");
+}
+
+/** La última no se archiva, ni una en uso: lo que se vende siempre tiene a dónde ir. */
+async function checkArea(tx: Tx, companyId: string, id: string | null, active: boolean) {
+  if (!id || active) return;
+  const category = await tx.category.findFirst({ where: { companyId, areaId: id } });
+  if (category) throw new UserError(`La usa la categoría ${category.name}. Cámbiala primero.`);
+  if (await tx.kitchenOrder.count({ where: { companyId, areaId: id, doneAt: null } }))
+    throw new UserError("Tiene comandas pendientes. Termínalas primero.");
+  if (!(await tx.prepArea.count({ where: { companyId, active: true, id: { not: id } } })))
+    throw new UserError("Debe quedar al menos un área activa.");
 }
 
 /** Solo bienes activos sin lote ni serie, en cantidades que su unidad admita. */
@@ -107,6 +120,7 @@ export function saveCatalog({ companyId, ...ctx }: Ctx, id: string | null, input
   const where = { id: id ?? "", companyId };
   return db.$transaction(async (tx) => {
     if (input.kind === "categorias") await checkCategory(tx, companyId, id, input.values);
+    if (input.kind === "areas") await checkArea(tx, companyId, id, input.values.active);
     if (input.kind === "envios") await checkShipping(tx, companyId, id, input.values.type);
     const save = () => {
       switch (input.kind) {
@@ -120,6 +134,10 @@ export function saveCatalog({ companyId, ...ctx }: Ctx, id: string | null, input
             : tx.category.create({ data: { ...input.values, companyId } });
         case "modificadores":
           return saveModifiers(tx, { ...ctx, companyId }, id, input.values);
+        case "areas":
+          return id
+            ? tx.prepArea.update({ where, data: input.values })
+            : tx.prepArea.create({ data: { ...input.values, companyId } });
         case "impuestos":
           return id
             ? tx.tax.update({ where, data: input.values })

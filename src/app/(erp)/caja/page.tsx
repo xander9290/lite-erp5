@@ -4,7 +4,7 @@ import { pageContext } from "@/core/context";
 import { today } from "@/core/dates";
 import { can } from "@/core/permissions";
 import { countWaiting, weigh } from "@/modules/devices";
-import { myShift } from "@/modules/pos";
+import { DrawerButton, myShift, supervisorOptions } from "@/modules/pos";
 import { setSoldOut } from "@/modules/products";
 import { countPending, Counter, genericCustomer, saleCustomer } from "@/modules/sales";
 import { Related } from "@/ui/related";
@@ -22,26 +22,39 @@ export default async function CounterPage() {
       : undefined;
   const pending = await countPending(ctx);
   const waiting = await countWaiting(ctx);
-  // Otro en cada venta: al guardar una, la pantalla queda limpia para la siguiente.
-  const id = randomUUID();
   return (
     <Sheet
       fill
       title="Vender"
       tools={
-        <Related
-          items={[
-            waiting > 0 && { href: "/impresiones", label: "Sin imprimir", count: waiting },
-            { href: "/caja/buscar", label: "Buscar ticket" },
-            pending > 0 && { href: "/caja/pendientes", label: "Pendientes", count: pending },
-            { href: `/turnos/${shift.id}`, label: `${shift.register.name} · ${shift.folio}` },
-          ]}
-        />
+        <>
+          {shift.register.hasDrawer && shift.register.printerId && (
+            <span className="order-last">
+              <DrawerButton
+                shiftId={shift.id}
+                supervisors={
+                  can(ctx.permissions, "pos.supervise")
+                    ? undefined
+                    : await supervisorOptions(ctx, shift.warehouse.branchId)
+                }
+              />
+            </span>
+          )}
+          <Related
+            items={[
+              waiting > 0 && { href: "/impresiones", label: "Sin imprimir", count: waiting },
+              { href: "/caja/buscar", label: "Buscar ticket" },
+              pending > 0 && { href: "/caja/pendientes", label: "Pendientes", count: pending },
+              { href: `/turnos/${shift.id}`, label: `${shift.register.name} · ${shift.folio}` },
+            ]}
+          />
+        </>
       }
     >
       <Counter
-        key={id}
-        id={id}
+        // Al guardar una venta la pantalla queda limpia; abrir el cajón o agotar un producto no la borra.
+        key={shift._count.sales}
+        id={randomUUID()}
         values={{
           customerId,
           customerLabel: name,

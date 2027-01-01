@@ -87,7 +87,7 @@ const billSchema = z
       .transform((v) => Number(v) || null),
     name: z.string().trim().max(80),
     phone: optionalPhone,
-    address: z.string().trim().max(300),
+    address: z.string().trim().max(600),
     version: z.number().int().min(0),
   })
   .refine((b) => b.type !== "TABLE" || b.guests, "Escribe cuántas personas son")
@@ -100,6 +100,22 @@ export const ticketSchema = saleSchema
   .extend({ id: z.uuid(), bill: billSchema.optional() });
 
 export const billTicketSchema = ticketSchema.required({ bill: true });
+
+/** Con turno no cuenta el día. */
+export const monitorSchema = z.object({
+  day: date,
+  shiftId: z.string(),
+  key: z.string().min(1, "Escribe tu clave"),
+});
+
+/** Cuentas que se lleva un repartidor. */
+export const sendOutSchema = z.object({
+  driverId: z.string().min(1, "Elige al repartidor"),
+  ids: z.array(z.string()).min(1, "Marca qué se lleva").max(50),
+});
+
+/** `total`, el que vio quien recibe el dinero. */
+export const settleSchema = z.object({ driverId: z.string().min(1), total: money });
 
 export const moveSchema = z.object({ tableId: z.string().min(1, "Elige una mesa") });
 

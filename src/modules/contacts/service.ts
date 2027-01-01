@@ -6,6 +6,7 @@ import { db } from "@/core/db";
 import { ConfirmError, UserError } from "@/core/errors";
 import { syncLines } from "@/core/lines";
 import { can } from "@/core/permissions";
+import type { DeliveryInput } from "@/core/shipping";
 import { GENERIC_TAX_IDS, type ContactInput } from "./schemas";
 
 export function saveContact(ctx: Ctx, id: string | null, input: ContactInput, confirmed = false) {
@@ -84,5 +85,54 @@ export function saveContact(ctx: Ctx, id: string | null, input: ContactInput, co
       people,
     });
     return contact;
+  });
+}
+
+/**
+ * Agrega un domicilio de entrega a un cliente o, si es nuevo, lo registra con lo mínimo. Lo usa
+ * quien toma pedidos, sin permiso de Contactos: nace con la lista de precios de público en general.
+ */
+export function registerDelivery(ctx: Ctx, input: DeliveryInput, confirmed = false) {
+  const { companyId } = ctx;
+  const { customerId, name, phone, ...address } = input;
+  return db.$transaction(async (tx) => {
+    const mine = { companyId, active: true, isCustomer: true };
+    if (customerId)
+      await tx.$queryRaw`SELECT 1 FROM "Contact" WHERE "id" = ${customerId} FOR UPDATE`;
+    const current =
+      customerId &&
+      (await tx.contact.findFirst({
+        where: { ...mine, id: customerId, isGeneric: false },
+        include: { addresses: true },
+      }));
+    if (customerId && !current) throw new UserError("El cliente no existe o está archivado.");
+    if (!current && !confirmed) {
+      const owner = await tx.contact.findFirst({ where: { ...mine, phone } });
+      if (owner) throw new ConfirmError(`${owner.name} ya tiene ese teléfono.`);
+    }
+    const before = current ? current.addresses : [];
+    if (before.length >= 50) throw new UserError("Este cliente ya tiene 50 direcciones.");
+    const added = {
+      ...address,
+      kind: "DELIVERY" as const,
+      label: before.length ? `Domicilio ${before.length + 1}` : "Domicilio",
+      country: "México",
+      position: Math.max(-1, ...before.map((a) => a.position)) + 1,
+      isPrimary: !before.length,
+    };
+    if (current) {
+      await tx.contactAddress.create({ data: { ...added, contactId: current.id } });
+      await audit(tx, ctx, "update", "contact", current.id, {
+        addresses: [...before, added],
+      });
+      return { id: current.id };
+    }
+    const generic = await tx.contact.findFirstOrThrow({ where: { companyId, isGeneric: true } });
+    const data = { name, phone, isCustomer: true, priceListId: generic.priceListId };
+    const { id } = await tx.contact.create({
+      data: { ...data, companyId, addresses: { create: added } },
+    });
+    await audit(tx, ctx, "create", "contact", id, { ...data, addresses: [added] });
+    return { id };
   });
 }

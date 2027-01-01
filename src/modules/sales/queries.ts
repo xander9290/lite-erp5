@@ -398,6 +398,14 @@ export async function saleCustomer({ companyId }: Ctx, id: string) {
   });
   if (!c) return null;
   return {
+    id: c.id,
+    name: c.name,
+    phone: c.phone ?? "",
+    isGeneric: c.isGeneric,
+    /** Sus domicilios como van en una cuenta a domicilio, el más nuevo al final. */
+    places: c.addresses.map((a) =>
+      [a.street, a.neighborhood, a.city, a.reference].filter(Boolean).join(", "),
+    ),
     priceListId: c.priceListId,
     priceListName: c.priceList?.name,
     getsInvoice: getsInvoice(c.taxId),

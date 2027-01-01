@@ -3,7 +3,6 @@ import { createHash, randomBytes } from "node:crypto";
 import { audit } from "@/core/audit";
 import type { Ctx } from "@/core/context";
 import { db, type Tx } from "@/core/db";
-import type { PrintUse } from "@/core/devices";
 import { UserError } from "@/core/errors";
 import type { Device, Prisma } from "@/generated/prisma/client";
 import { DRAWER_PULSE, printData, type PrintLine } from "./escpos";
@@ -50,7 +49,7 @@ export function renewKey(ctx: Ctx, id: string) {
 
 export function saveDevice(ctx: Ctx, id: string | null, input: DeviceInput) {
   const { companyId } = ctx;
-  const { kitchen, bar, bill, ...rest } = input;
+  const { areaIds, printsBills, ...rest } = input;
   return db.$transaction(async (tx) => {
     const current =
       id && (await tx.device.findFirst({ where: { id, companyId }, include: { bridge: true } }));
@@ -62,15 +61,22 @@ export function saveDevice(ctx: Ctx, id: string | null, input: DeviceInput) {
     if (!(await tx.bridge.count({ where: { id: input.bridgeId, companyId, branchId } })))
       throw new UserError("El puente no existe o es de otra sucursal.");
     const isPrinter = input.type === "PRINTER";
-    const uses = Object.entries({ KITCHEN: kitchen, BAR: bar, BILL: bill })
-      .filter(([, on]) => isPrinter && on)
-      .map(([use]) => use as PrintUse);
-    const data = { ...rest, uses };
+    const areas = isPrinter
+      ? await tx.prepArea.findMany({ where: { id: { in: areaIds }, companyId } })
+      : [];
+    const data = { ...rest, printsBills: isPrinter && printsBills };
+    const chosen = areas.map(({ id }) => ({ id }));
     const device = id
-      ? await tx.device.update({ where: { id, companyId }, data })
-      : await tx.device.create({ data: { ...data, companyId } });
+      ? await tx.device.update({
+          where: { id, companyId },
+          data: { ...data, areas: { set: chosen } },
+        })
+      : await tx.device.create({ data: { ...data, companyId, areas: { connect: chosen } } });
     if (!input.active) await cancelJobs(tx, { deviceId: device.id }, "El equipo se archivó.");
-    await audit(tx, ctx, id ? "update" : "create", "device", device.id, data);
+    await audit(tx, ctx, id ? "update" : "create", "device", device.id, {
+      ...data,
+      areas: areas.map((a) => a.name).join(", "),
+    });
     return device;
   });
 }
@@ -96,10 +102,16 @@ export const queuePrint = (tx: Tx, device: Target, title: string, lines: PrintLi
   });
 
 /** Impresoras de una sucursal que sacan esto solas. */
-export const printersFor = (tx: Tx, companyId: string, branchId: string, use: PrintUse) =>
+export const printersFor = (
+  tx: Tx,
+  companyId: string,
+  branchId: string,
+  use: Pick<Prisma.DeviceWhereInput, "areas" | "printsBills">,
+) =>
   tx.device.findMany({
     where: {
-      ...{ companyId, type: "PRINTER", active: true, uses: { has: use } },
+      ...{ companyId, type: "PRINTER", active: true },
+      ...use,
       bridge: { branchId, active: true },
     },
     orderBy: { name: "asc" },

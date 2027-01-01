@@ -1,7 +1,9 @@
 "use client";
+import { useState } from "react";
 import { REGISTER_MODES } from "@/core/menu";
 import { ConfirmActions } from "@/ui/confirm-actions";
 import { Form, type Option } from "@/ui/form";
+import { FormWindow } from "@/ui/form-window";
 import {
   addCashMove,
   cancelCashMove,
@@ -9,18 +11,22 @@ import {
   closeShift,
   explainDifference,
   openDrawer,
+  openDrawerWithKey,
   openShift,
   payTips,
   saveRegister,
+  saveSupervisorKey,
   saveTable,
 } from "../actions";
 import {
+  authorizedDrawerSchema,
   cashMoveSchema,
   closeSchema,
   drawerSchema,
   openSchema,
   reasonSchema,
   registerSchema,
+  supervisorKeySchema,
   tableSchema,
   type RegisterValues,
   type TableValues,
@@ -188,15 +194,85 @@ export function CashMoveForm({ shiftId, canWithdraw }: { shiftId: string; canWit
   );
 }
 
-export function DrawerForm({ shiftId }: { shiftId: string }) {
+const reasonField = {
+  name: "reason" as const,
+  label: "Motivo",
+  help: "Queda en el historial del turno.",
+};
+
+type DrawerProps = {
+  shiftId: string;
+  /** Quiénes pueden autorizarlo; sin la lista, lo abre quien supervisa. */
+  supervisors?: Option[];
+  className?: string;
+};
+
+/** Ventana para abrir el cajón sin una venta. */
+export function DrawerButton({ shiftId, supervisors, className = "btn-ghost" }: DrawerProps) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" className={`btn ${className} btn-sm`} onClick={() => setOpen(true)}>
+        Abrir cajón
+      </button>
+      {open && (
+        <FormWindow title="Abrir cajón" onClose={() => setOpen(false)}>
+          {(close) =>
+            !supervisors ? (
+              <Form
+                schema={drawerSchema}
+                defaultValues={{ reason: "" }}
+                fields={[reasonField]}
+                submitLabel="Abrir"
+                onSubmit={(values) => openDrawer({ id: shiftId, values })}
+                onSaved={close}
+              />
+            ) : supervisors.length ? (
+              <Form
+                schema={authorizedDrawerSchema}
+                defaultValues={{
+                  reason: "",
+                  supervisorId: supervisors.length === 1 ? supervisors[0].value : "",
+                  key: "",
+                }}
+                fields={[
+                  reasonField,
+                  { name: "supervisorId", label: "Autoriza", type: "search", options: supervisors },
+                  { name: "key", label: "Clave de supervisor", type: "pin" },
+                ]}
+                submitLabel="Abrir"
+                onSubmit={(values) => openDrawerWithKey({ id: shiftId, values })}
+                onSaved={close}
+              />
+            ) : (
+              <p>
+                Nadie que supervise esta sucursal tiene su clave. Cada quien la crea en el menú de
+                su nombre, en Clave de supervisor.
+              </p>
+            )
+          }
+        </FormWindow>
+      )}
+    </>
+  );
+}
+
+export function SupervisorKeyForm() {
   return (
     <Form
-      schema={drawerSchema}
-      defaultValues={{ reason: "" }}
-      fields={[{ name: "reason", label: "Motivo", help: "Queda en el historial del turno." }]}
-      submitLabel="Abrir"
-      onSubmit={(values) => openDrawer({ id: shiftId, values })}
-      successHref={`/turnos/${shiftId}`}
+      schema={supervisorKeySchema}
+      defaultValues={{ password: "", key: "" }}
+      fields={[
+        {
+          name: "password",
+          label: "Tu contraseña",
+          type: "password",
+          autoComplete: "current-password",
+          help: "Con la que entras al sistema.",
+        },
+        { name: "key", label: "Clave nueva", type: "pin", help: "De 4 a 8 números." },
+      ]}
+      onSubmit={saveSupervisorKey}
     />
   );
 }

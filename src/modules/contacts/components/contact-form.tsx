@@ -149,6 +149,7 @@ export function ContactForm({
             state: "",
             zip: "",
             country: "México",
+            reference: "",
             isPrimary: false,
           },
           columns: [
@@ -165,6 +166,7 @@ export function ContactForm({
             { name: "state", label: "Estado", options: stateOptions, width: "min-w-40" },
             { name: "zip", label: "CP", width: "min-w-18" },
             { name: "country", label: "País" },
+            { name: "reference", label: "Referencias", width: "min-w-44" },
             { name: "isPrimary", label: "Principal", type: "checkbox" },
           ],
         },

@@ -79,7 +79,7 @@ export async function writeTicket(
   await tx.$queryRaw`SELECT 1 FROM "Sale" WHERE "id" = ${id} FOR UPDATE`;
   const current = await tx.sale.findFirst({
     where: { id, companyId },
-    include: { lines: true, bill: true, warehouse: true },
+    include: { lines: true, bill: { include: { driver: true } }, warehouse: true },
   });
   if (current && current.status !== "DRAFT")
     throw new UserError(
@@ -90,6 +90,10 @@ export async function writeTicket(
   if (current && !current.bill !== !bill) throw new UserError("Ábrela de nuevo para seguirla.");
   if (bill && bill.version !== (current?.bill?.version ?? 0))
     throw new UserError("Otro equipo cambió esta cuenta. Ábrela de nuevo para ver lo que tiene.");
+  if (!charging && current?.bill?.leftAt)
+    throw new UserError(
+      `${current.bill.driver!.name} ya lleva esta cuenta. Para cambiarla, márcala como no entregada en Domicilios.`,
+    );
   const warehouse =
     (shift && shift.warehouse) || current?.warehouse || (await billWarehouse(tx, ctx));
   if (bill?.type === "TABLE" && !current) {

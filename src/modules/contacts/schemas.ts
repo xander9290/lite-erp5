@@ -46,6 +46,7 @@ const addressSchema = z.object({
   state: optionalState,
   zip: optionalText(10),
   country: requiredText("Escribe el país", 60),
+  reference: optionalText().default(""),
   isPrimary: z.boolean(),
 });
 

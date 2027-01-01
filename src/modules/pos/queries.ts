@@ -121,7 +121,10 @@ export const myShift = ({ companyId, userId }: Ctx) =>
       folio: true,
       warehouseId: true,
       warehouse: { select: { branchId: true } },
-      register: { select: { name: true, mode: true, printerId: true, scaleId: true } },
+      _count: { select: { sales: true } },
+      register: {
+        select: { name: true, mode: true, printerId: true, hasDrawer: true, scaleId: true },
+      },
     },
   });
 
@@ -134,6 +137,22 @@ export const openShifts = async ({ companyId }: Ctx, branchId: string) =>
       orderBy: { openedAt: "asc" },
     })
   ).map((s) => ({ value: s.id, label: `${s.register.name} · ${s.cashier.name}` }));
+
+const RECENT = 100;
+
+/** Últimos turnos de la sucursal activa, abiertos o cerrados, para elegir uno. */
+export const recentShifts = async ({ companyId, branchId }: Ctx) =>
+  (
+    await db.shift.findMany({
+      where: { companyId, warehouse: { branchId } },
+      include: { register: true, cashier: true },
+      orderBy: { openedAt: "desc" },
+      take: RECENT,
+    })
+  ).map((s) => ({
+    value: s.id,
+    label: `${s.folio} · ${s.register.name} · ${s.cashier.name} · ${formatDateTime(s.openedAt)}`,
+  }));
 
 /** Quien supervisa ve los de la sucursal; los demás, solo los suyos. */
 export async function listShifts(ctx: Ctx, params: ListParams) {
@@ -247,6 +266,7 @@ export async function getShift(ctx: Ctx, id: string) {
   return {
     folio: s.folio,
     branch: s.warehouse.branch.name,
+    branchId: s.warehouse.branchId,
     register: s.register.name,
     hasDrawer: s.register.hasDrawer && !!s.register.printerId,
     cashier: s.cashier.name,

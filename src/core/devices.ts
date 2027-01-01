@@ -1,13 +1,5 @@
 export const DEVICE_TYPES = { PRINTER: "Impresora", SCALE: "Báscula" } as const;
 
-/** Lo que una impresora saca sin que se lo pida una caja. */
-export const PRINT_USES = {
-  KITCHEN: "Comandas de cocina",
-  BAR: "Comandas de barra",
-  BILL: "Cuentas de las mesas",
-} as const;
-export type PrintUse = keyof typeof PRINT_USES;
-
 export const PAPER = { "48": "80 mm", "32": "58 mm" } as const;
 
 const BYTE = "(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)";

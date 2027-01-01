@@ -14,9 +14,8 @@ export const deviceSchema = z
     type: z.enum(["PRINTER", "SCALE"], "Elige el tipo"),
     address: z.string().trim(),
     columns: z.enum(["48", "32"], "Elige el papel").transform(Number),
-    kitchen: z.boolean(),
-    bar: z.boolean(),
-    bill: z.boolean(),
+    areaIds: z.array(z.string()),
+    printsBills: z.boolean(),
     command: z
       .string()
       .trim()

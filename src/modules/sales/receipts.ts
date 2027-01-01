@@ -3,7 +3,8 @@ import { UserError } from "@/core/errors";
 import type { Ctx } from "@/core/context";
 import { formatDateTime } from "@/core/dates";
 import { db, type Tx } from "@/core/db";
-import { billLabel, type KitchenArea } from "@/core/menu";
+import { billLabel } from "@/core/menu";
+import { formatPhone } from "@/core/phone";
 import { printersFor, queuePrint, registerPrinter, type PrintLine } from "@/modules/devices";
 import { getBill } from "./bills";
 import { getTicket, takeOriginal } from "./counter";
@@ -88,6 +89,7 @@ export async function billReceipt(ctx: Ctx, id: string): Promise<ReceiptData | n
       ["Abierta", bill.openedAt],
       ["Cuenta", bill.label],
       ["Mesero", bill.waiter],
+      ...(bill.bill.phone ? [["Teléfono", formatPhone(bill.bill.phone)] as const] : []),
       ...(bill.bill.address ? [["Entregar en", bill.bill.address] as const] : []),
     ],
     lines: bill.receipt,
@@ -140,7 +142,7 @@ export async function printTicket(ctx: Ctx, id: string) {
 }
 
 const billPrinter = async ({ companyId }: Ctx, branchId: string) =>
-  (await printersFor(db, companyId, branchId, "BILL")).at(0);
+  (await printersFor(db, companyId, branchId, { printsBills: true })).at(0);
 
 export const hasBillPrinter = async (ctx: Ctx, branchId: string) =>
   !!(await billPrinter(ctx, branchId));
@@ -160,10 +162,9 @@ type Dish = { name: string; quantity: string; detail: string[] };
 export async function queueKitchen(
   tx: Tx,
   companyId: string,
-  { saleId, area, cancelled }: { saleId: string; area: KitchenArea; cancelled?: string },
+  { saleId, areaId, cancelled }: { saleId: string; areaId: string; cancelled?: string },
   dishes: Dish[],
 ) {
-  if (area === "NONE") return;
   const sale = await tx.sale.findUniqueOrThrow({
     where: { id: saleId, companyId },
     include: {
@@ -174,7 +175,9 @@ export async function queueKitchen(
   });
   const label = sale.bill ? billLabel(sale.bill) : sale.folio;
   const mark = cancelled === undefined ? "Comanda" : "Cancelación";
-  for (const printer of await printersFor(tx, companyId, sale.warehouse.branchId, area))
+  for (const printer of await printersFor(tx, companyId, sale.warehouse.branchId, {
+    areas: { some: { id: areaId } },
+  }))
     await queuePrint(tx, printer, `${mark} ${label}`, [
       ...(cancelled === undefined
         ? []

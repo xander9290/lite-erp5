@@ -46,8 +46,10 @@ const APPS: {
     items: [
       { href: "/caja", label: "Vender", permission: "pos.use" },
       { href: "/cuentas", label: "Cuentas", permission: "pos.order", restaurant: true },
+      { href: "/domicilios", label: "Domicilios", permission: "pos.order", restaurant: true },
       { href: "/cocina", label: "Cocina", permission: "kitchen.use", restaurant: true },
       { href: "/turnos", label: "Turnos", permission: "pos.use" },
+      { href: "/monitor", label: "Monitor", permission: "pos.monitor" },
       {
         href: "/cajas",
         label: "Cajas",
@@ -71,6 +73,13 @@ const APPS: {
         label: "Puentes",
         group: "Configuración",
         permission: "pos.supervise",
+      },
+      {
+        href: "/catalogos/areas",
+        label: "Áreas de preparación",
+        group: "Configuración",
+        permission: "catalog.read",
+        restaurant: true,
       },
       {
         href: "/mesas",

@@ -50,6 +50,7 @@ model Driver {
   updatedAt        DateTime    @updatedAt
   vehicles         Vehicle[]
   trips            Trip[]
+  bills            Bill[]
 
   @@unique([membershipId, companyId])
   @@unique([id, companyId])

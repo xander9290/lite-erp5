@@ -41,18 +41,32 @@ Programado el 2027-01-01; probado con equipos simulados, falta con reales. Sirve
 - **Impresoras:** ESC/POS de red, de 80 o 58 mm. Cada caja elige la de sus tickets; las de comandas y cuentas son de la sucursal. Sin impresora se sigue imprimiendo desde el navegador.
 - Si una falla, la venta sigue: lo que falte espera en "Sin imprimir", con el motivo, y se reintenta cada 10 segundos hasta por 12 horas. Se puede descartar.
 - **Comandas:** salen al enviar. Lo cancelado sale aparte como CANCELADO, con su motivo. Un cambio de mesa solo se ve en la pantalla.
-- **Cajón:** lo abre la impresora de la caja con un cobro o reembolso en efectivo, una entrada o un retiro. Abrirlo sin eso es de quien supervisa, pide motivo y queda en el historial del turno. Si pasan 15 segundos sin poder, ya no se abre.
+- **Cajón:** lo abre la impresora de la caja con un cobro o reembolso en efectivo, una entrada o un retiro. Abrirlo sin eso es de quien supervisa, o con su clave; pide motivo y queda en el historial del turno. Si pasan 15 segundos sin poder, ya no se abre.
 - **Báscula conectada:** por puerto serie o red. En un producto cuya unidad es el kilogramo del SAT (KGM), la cantidad se toma del peso ya estable. Si no responde, se escribe a mano.
 - **Báscula que imprime etiquetas:** no usa el puente. El formato va en Empresa, como `20PPPPPKKKKKC`: P es el SKU, K el peso en gramos o I el importe en centavos, y C el control.
+
+## Clave de supervisor
+- Cada quien que supervisa crea la suya en el menú de su nombre, con su contraseña: de 4 a 8 números, sin repetidos ni seguidos. Es por empresa, se guarda cifrada y nadie más la ve ni la cambia.
+- Abre el cajón del turno del cajero, desde Vender o su turno: pide motivo, quién autoriza y su clave. El historial del turno guarda los tres datos, menos la clave.
+- Cinco fallos seguidos la bloquean 15 minutos, y queda en el historial de su usuario desde qué sesión fue.
+- Solo autoriza quien conserva el permiso y trabaja en la sucursal. Quien supervisa y usa su propia sesión no necesita la clave.
+
+## Monitor de ventas
+- Por día o turno, de la sucursal activa: total vendido, por forma de pago, por servicio (mostrador, comedor, para llevar y a domicilio) y por repartidor, con pedidos e importe.
+- Solo ventas de caja ya cobradas; las de Ventas y las cuentas abiertas no cuentan. Sin canceladas, y con lo devuelto descontado del día de la venta. Las propinas van aparte.
+- Pide su propio permiso, que incluye supervisar, y la clave de quien consulta cada vez, porque revela lo que el corte a ciegas esconde. Se oculta solo a los 5 minutos.
 
 ## Permisos
 - **Usar la caja:** abrir, cobrar, facturar sus ventas y cerrar su propio turno, sin ver la facturación de toda la empresa.
 - **Supervisar cajas:** crear cajas, ver todos los turnos de sus sucursales, cerrar los ajenos y registrar retiros, devoluciones y anulaciones. Incluye usar la caja.
+- **Monitor de ventas:** ver lo vendido, con su clave. Incluye supervisar cajas.
 
 ## Orden
 1. Cajas, turnos, movimientos de efectivo y corte. Programado.
 2. Pantalla de venta, cobro y ticket. Programado.
 3. Devoluciones en caja, factura desde la caja y cambio de cliente. Programado; sin probar en SW desde la caja.
+4. Clave de supervisor para el cajón. Programado.
+5. Monitor de ventas. Programado.
 
 ## Fuera por ahora
 Vender sin internet, cobro conectado a la terminal bancaria, puntos y promociones.

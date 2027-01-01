@@ -40,6 +40,8 @@ export type Field<T extends FieldValues> = {
 } & (
   | { type?: "text" | "email" | "password" | "checkbox"; autoComplete?: string }
   | { type: "date" | "phone" }
+  /** Clave corta de números. */
+  | { type: "pin" }
   /** `tab` lo pone en su propia pestaña, junto a las líneas. */
   | { type: "textarea"; tab?: boolean }
   /** `places` cambia los decimales que admite el tipo. */
@@ -319,8 +321,14 @@ export function Form<T extends FieldValues>({
       ) : (
         <input
           id={fieldId}
-          type={field.type ?? "text"}
-          autoComplete={("autoComplete" in field && field.autoComplete) || "off"}
+          type={field.type === "pin" ? "password" : (field.type ?? "text")}
+          // Así el navegador no ofrece guardarla.
+          {...(field.type === "pin" && { inputMode: "numeric" })}
+          autoComplete={
+            field.type === "pin"
+              ? "one-time-code"
+              : ("autoComplete" in field && field.autoComplete) || "off"
+          }
           disabled={field.disabled}
           className={inputClass}
           {...describe}
@@ -379,7 +387,7 @@ export function Form<T extends FieldValues>({
       // En una hoja, Enter avanza al siguiente campo en lugar de guardar.
       onKeyDown={(e) => {
         const field = e.target as HTMLElement;
-        if (!inSheet || e.key !== "Enter" || e.defaultPrevented) return;
+        if (!(inSheet || onSaved) || e.key !== "Enter" || e.defaultPrevented) return;
         if (!field.matches("input, select")) return;
         e.preventDefault();
         if (!e.repeat) focusNext(field);

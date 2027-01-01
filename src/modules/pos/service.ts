@@ -10,6 +10,7 @@ import { can } from "@/core/permissions";
 import { documentFolio } from "@/core/sequence";
 import { openDrawer } from "@/modules/devices";
 import type { CashMoveInput, OpenInput, RegisterInput, TableInput } from "./schemas";
+import { authorize } from "./supervisor";
 
 /** Un turno no se abre en la caja mientras dure la transacción. */
 async function lockRegister(tx: Tx, companyId: string, id: string) {
@@ -46,6 +47,10 @@ export function saveRegister(ctx: Ctx, id: string | null, input: RegisterInput) 
     const register = id
       ? await tx.register.update({ where: { id, companyId }, data: input })
       : await tx.register.create({ data: { ...input, companyId } });
+    if (input.mode === "RESTAURANT" && !(await tx.prepArea.count({ where: { companyId } })))
+      await tx.prepArea.createMany({
+        data: ["Cocina", "Barra"].map((name, i) => ({ companyId, name, position: i + 1 })),
+      });
     await audit(tx, ctx, id ? "update" : "create", "register", register.id, input);
     return register;
   });
@@ -241,15 +246,31 @@ export function cancelTip(ctx: Ctx, id: string, confirmed = false) {
   });
 }
 
-/** Abre el cajón sin una venta. Queda en el historial del turno, con su motivo. */
-export function openShiftDrawer(ctx: Ctx, id: string, reason: string) {
+/** Abre el cajón sin una venta. Queda en el historial del turno, con su motivo y quién autorizó. */
+export async function openShiftDrawer(
+  ctx: Ctx,
+  id: string,
+  reason: string,
+  by?: { supervisorId: string; key: string },
+) {
+  const mine =
+    by &&
+    (await db.shift.findFirst({
+      where: { id, companyId: ctx.companyId, cashierId: ctx.userId, closedAt: null },
+      include: { warehouse: true },
+    }));
+  if (by && !mine) throw new UserError("Solo se abre el cajón de tu turno.");
+  const authorizedBy =
+    by && mine && (await authorize(ctx, mine.warehouse.branchId, by.supervisorId, by.key));
   return db.$transaction(async (tx) => {
-    const shift = await lockOpen(tx, ctx, id, { supervisor: true });
+    const shift = await lockOpen(tx, ctx, id, { supervisor: !authorizedBy });
     if (!(await openDrawer(tx, ctx.companyId, shift.registerId, "Cajón")))
       throw new UserError("La caja no tiene un cajón conectado a su impresora.");
     await audit(tx, ctx, "update", "shift", id, {
       // Con la hora, dos iguales no se confunden con una.
-      drawerOpened: `${reason} · ${formatDateTime(new Date())}`,
+      drawerOpened: [reason, formatDateTime(new Date()), authorizedBy && `autorizó ${authorizedBy}`]
+        .filter(Boolean)
+        .join(" · "),
     });
     return { id };
   });

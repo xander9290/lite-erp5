@@ -1,6 +1,7 @@
 "use client";
+import type { UseFormReturn } from "react-hook-form";
 import type { z } from "zod";
-import { BUTTON_COLORS, KITCHEN_AREAS } from "@/core/menu";
+import { BUTTON_COLORS } from "@/core/menu";
 import { formatMoney } from "@/core/money";
 import { SAT_TAXES } from "@/core/sat";
 import { SHIPPING_TYPES, type ShippingType } from "@/core/shipping";
@@ -10,6 +11,7 @@ import {
   categorySchema,
   modifierGroupSchema,
   paymentTermSchema,
+  prepAreaSchema,
   shippingMethodSchema,
   taxSchema,
   unitSchema,
@@ -23,7 +25,10 @@ const emptyModifier = {
 };
 
 type Props = {
-  /** Categorías que pueden contenerla. */ parents?: Option[];
+  /** Categorías que pueden contenerla. */
+  parents?: Option[];
+  /** Áreas de preparación. */
+  areas?: Option[];
   kind: CatalogKind;
   id?: string;
   row?: CatalogValues;
@@ -38,6 +43,7 @@ export function CatalogForm({
   id = "",
   row,
   parents = [],
+  areas = [],
   readOnly,
   restaurant,
   canPrice,
@@ -98,7 +104,8 @@ export function CatalogForm({
                   color: "" as const,
                   position: "",
                   hasButton: true,
-                  area: "" as const,
+                  prepared: true,
+                  areaId: "",
                   active: true,
                 }
           }
@@ -138,15 +145,22 @@ export function CatalogForm({
                     help: "Apagado la oculta con todo lo que tiene dentro.",
                   },
                   {
-                    name: "area" as const,
-                    label: "Se prepara en",
+                    name: "prepared" as const,
+                    label: "Se prepara",
                     section: "Comandas",
-                    type: "select" as const,
-                    options: Object.entries(KITCHEN_AREAS).map(([value, label]) => ({
-                      value,
-                      label,
-                    })),
-                    help: "Vacío usa el de la categoría superior. Lo que no se prepara no se envía.",
+                    type: "checkbox" as const,
+                    help: "Apágalo en lo que se entrega sin avisar a nadie, como refrescos embotellados.",
+                  },
+                  {
+                    name: "areaId" as const,
+                    label: "Área",
+                    type: "search" as const,
+                    options: areas,
+                    when: (form: UseFormReturn<z.input<typeof categorySchema>>) =>
+                      !!form.watch("prepared"),
+                    help: areas.length
+                      ? `Vacío usa la de la categoría superior o, si no tiene, ${areas[0].label}.`
+                      : undefined,
                   },
                 ]
               : []),
@@ -211,6 +225,25 @@ export function CatalogForm({
               ],
               help: "Gasta es el ingrediente que sale de las existencias con ese extra. Vacío no saca nada.",
             },
+          ]}
+          onSubmit={(values) => save({ kind, values })}
+        />
+      );
+    case "areas":
+      return (
+        <Form
+          {...common}
+          schema={prepAreaSchema}
+          defaultValues={row?.kind === kind ? row.values : { name: "", position: "", active: true }}
+          fields={[
+            { ...name, help: "Como Cocina, Barra o Postres." },
+            {
+              name: "position",
+              label: "Orden",
+              type: "integer",
+              help: "Los números menores van primero. La primera recibe lo que no tiene área.",
+            },
+            active,
           ]}
           onSubmit={(values) => save({ kind, values })}
         />

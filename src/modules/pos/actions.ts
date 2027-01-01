@@ -2,15 +2,18 @@
 import { z } from "zod";
 import { action } from "@/core/action";
 import {
+  authorizedDrawerSchema,
   cashMoveSchema,
   closeSchema,
   drawerSchema,
   openSchema,
   reasonSchema,
   registerSchema,
+  supervisorKeySchema,
   tableSchema,
 } from "./schemas";
 import * as service from "./service";
+import { saveKey } from "./supervisor";
 
 const id = z.string().min(1);
 
@@ -40,6 +43,15 @@ export const openDrawer = action(
   z.object({ id, values: drawerSchema }),
   (ctx, { id, values }) => service.openShiftDrawer(ctx, id, values.reason),
 );
+
+/** Con la clave de quien supervisa, desde la sesión del cajero. */
+export const openDrawerWithKey = action(
+  "pos.use",
+  z.object({ id, values: authorizedDrawerSchema }),
+  (ctx, { id, values: { reason, ...by } }) => service.openShiftDrawer(ctx, id, reason, by),
+);
+
+export const saveSupervisorKey = action("pos.supervise", supervisorKeySchema, saveKey);
 
 export const cancelCashMove = action(
   "pos.supervise",

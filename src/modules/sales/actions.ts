@@ -2,12 +2,16 @@
 import { z } from "zod";
 import { action } from "@/core/action";
 import { getContext } from "@/core/context";
+import { UserError } from "@/core/errors";
 import { can } from "@/core/permissions";
-import { searchContacts } from "@/modules/contacts";
+import { deliverySchema } from "@/core/shipping";
+import { registerDelivery, searchContacts } from "@/modules/contacts";
 import { searchProducts } from "@/modules/products";
 import * as bills from "./bills";
 import * as counter from "./counter";
+import * as couriers from "./couriers";
 import * as kitchen from "./kitchen";
+import { salesMonitor, type SalesReport } from "./monitor";
 import * as receipts from "./receipts";
 import * as queries from "./queries";
 import {
@@ -15,10 +19,13 @@ import {
   cancelItemsSchema,
   chargeSchema,
   collectSchema,
+  monitorSchema,
   moveSchema,
   paymentSchema,
   returnSchema,
   saleSchema,
+  sendOutSchema,
+  settleSchema,
   splitSchema,
   ticketCustomerSchema,
   ticketReturnSchema,
@@ -85,6 +92,20 @@ export const saveBill = action(
   (ctx, { values, send }) => bills.saveBill(ctx, values, send),
 );
 
+export const sendOut = action(
+  "pos.order",
+  sendOutSchema.extend({ confirmed: z.boolean() }),
+  (ctx, { confirmed, ...input }) => couriers.sendOut(ctx, input, confirmed),
+);
+export const undoSendOut = action("pos.order", confirmable, (ctx, { id, confirmed }) =>
+  couriers.undoSendOut(ctx, id, confirmed),
+);
+export const settleCourier = action(
+  "pos.use",
+  settleSchema.extend({ confirmed: z.boolean() }),
+  (ctx, { confirmed, ...input }) => couriers.settleCourier(ctx, input, confirmed),
+);
+
 /** Repite el ticket en la impresora de la caja. */
 export const printTicket = action("pos.use", id, receipts.printTicket);
 export const printBill = action("pos.order", id, receipts.printBill);
@@ -121,6 +142,12 @@ export const setOrderDone = action(
   "kitchen.use",
   z.object({ id, done: z.boolean() }),
   (ctx, { id, done }) => kitchen.setOrderDone(ctx, id, done),
+);
+
+export const saveDelivery = action(
+  "pos.order",
+  z.object({ values: deliverySchema, confirmed: z.boolean() }),
+  (ctx, { values, confirmed }) => registerDelivery(ctx, values, confirmed),
 );
 
 /** Solo un borrador: lo demás pide permisos de Ventas. */
@@ -182,4 +209,20 @@ export async function getSaleCustomer(id: string) {
 export async function getSaleProduct(id: string) {
   const ctx = await seller();
   return ctx ? (await queries.saleProducts(ctx, [String(id)]))[0] : undefined;
+}
+
+/** No usa `action`: devuelve el informe y no cambia nada que haya que volver a consultar. */
+export async function viewMonitor(
+  input: z.input<typeof monitorSchema>,
+): Promise<{ error?: string; report?: SalesReport }> {
+  const ctx = await getContext();
+  if (!ctx || !can(ctx.permissions, "pos.monitor")) return { error: "No tienes permiso." };
+  const parsed = monitorSchema.safeParse(input);
+  if (!parsed.success) return { error: parsed.error.issues[0].message };
+  try {
+    return { report: await salesMonitor(ctx, parsed.data) };
+  } catch (e) {
+    if (e instanceof UserError) return { error: e.message };
+    throw e;
+  }
 }

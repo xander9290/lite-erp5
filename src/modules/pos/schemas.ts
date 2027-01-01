@@ -34,6 +34,23 @@ export const closeSchema = z.object({ countedCash: money });
 
 export const drawerSchema = z.object({ reason: requiredText("Escribe el motivo", 300) });
 
+/** Desde la sesión de quien no supervisa. */
+export const authorizedDrawerSchema = drawerSchema.extend({
+  supervisorId: z.string().min(1, "Elige quién autoriza"),
+  key: z.string().min(1, "Escribe la clave"),
+});
+
+export const supervisorKeySchema = z.object({
+  password: z.string().min(1, "Escribe tu contraseña"),
+  key: z
+    .string()
+    .regex(/^\d{4,8}$/, "Usa de 4 a 8 números")
+    .refine(
+      (v) => !/^(\d)\1+$/.test(v) && !"01234567890 09876543210".includes(v),
+      "Es muy fácil de adivinar: no uses números seguidos ni repetidos",
+    ),
+});
+
 export const reasonSchema = z.object({ differenceReason: requiredText("Escribe el motivo", 300) });
 
 export const tableSchema = z.object({
@@ -53,5 +70,6 @@ export type RegisterValues = z.input<typeof registerSchema>;
 type Devices = "printerId" | "hasDrawer" | "scaleId";
 type RegisterOutput = z.output<typeof registerSchema>;
 export type RegisterInput = Omit<RegisterOutput, Devices> & Partial<Pick<RegisterOutput, Devices>>;
+export type SupervisorKeyInput = z.output<typeof supervisorKeySchema>;
 export type OpenInput = z.output<typeof openSchema>;
 export type CashMoveInput = z.output<typeof cashMoveSchema>;

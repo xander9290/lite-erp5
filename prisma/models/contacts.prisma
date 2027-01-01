@@ -66,6 +66,8 @@ model ContactAddress {
   state        String?
   zip          String?
   country      String
+  /// Cómo reconocer el lugar: "portón verde".
+  reference    String?
   isPrimary    Boolean     @default(false)
   sales        Sale[]
 

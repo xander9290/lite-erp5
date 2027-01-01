@@ -1,7 +1,7 @@
 import "server-only";
 import type { Ctx } from "@/core/context";
 import { db } from "@/core/db";
-import { phoneContains } from "@/core/phone";
+import { formatPhone, phoneContains } from "@/core/phone";
 import type { Prisma } from "@/generated/prisma/client";
 import type { CustomValues } from "@/ui/custom-fields";
 import { contains, pageArgs, sortBy, type ListParams } from "@/core/list";
@@ -55,12 +55,20 @@ export const searchContacts = async (
         companyId,
         active: true,
         [role]: true,
-        OR: [{ name: contains(q) }, { legalName: contains(q) }, { taxId: contains(q) }],
+        OR: [
+          { name: contains(q) },
+          { legalName: contains(q) },
+          { taxId: contains(q) },
+          ...phoneContains(q),
+        ],
       },
       orderBy: [{ name: "asc" }, { id: "asc" }],
       take: 20,
     })
-  ).map((c) => ({ value: c.id, label: c.taxId ? `${c.name} · ${c.taxId}` : c.name }));
+  ).map((c) => ({
+    value: c.id,
+    label: [c.name, c.taxId ?? (c.phone && formatPhone(c.phone))].filter(Boolean).join(" · "),
+  }));
 
 /** Plazos activos para elegir, más `current` aunque esté archivado. */
 export const paymentTermOptions = async ({ companyId }: Ctx, current: string[] = []) =>
@@ -108,6 +116,7 @@ export async function getContact({ companyId }: Ctx, id: string): Promise<Contac
       state: a.state ?? "",
       zip: a.zip ?? "",
       country: a.country,
+      reference: a.reference ?? "",
       isPrimary: a.isPrimary,
     })),
     people: contact.people.map((p) => ({

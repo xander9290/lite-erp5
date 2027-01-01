@@ -1,27 +1,44 @@
 "use client";
+import { MapPinPlus } from "lucide-react";
 import { useEffect, useRef } from "react";
-import type { UseFormReturn } from "react-hook-form";
+import { useWatch, type UseFormReturn } from "react-hook-form";
+import { deliverySchema } from "@/core/shipping";
 import { Form, type Option } from "@/ui/form";
+import { FormWindow } from "@/ui/form-window";
 import { NumberField } from "@/ui/number-field";
 import { PhoneField } from "@/ui/phone-field";
-import { cancelItems, moveBill, splitBill } from "../actions";
+import { cancelItems, moveBill, saveDelivery, splitBill } from "../actions";
+import type { SaleCustomer } from "../queries";
 import { cancelItemsSchema, moveSchema, splitSchema, type BillValues } from "../schemas";
 
 type BillFieldsProps = {
   form: UseFormReturn<BillValues>;
   isNew: boolean;
+  customer: SaleCustomer | null;
+  /** Registrar otro domicilio del cliente. */
+  onNewPlace: () => void;
   onEdit: () => void;
   /** Enter en el último campo. */
   onDone: () => void;
 };
 
 /** Datos de una cuenta: personas en la mesa, o a quién se entrega. */
-export function BillFields({ form, isNew, onEdit, onDone }: BillFieldsProps) {
+export function BillFields({ form, isNew, customer, onNewPlace, onEdit, onDone }: BillFieldsProps) {
   const type = form.getValues("type");
   const fields = useRef<HTMLFieldSetElement>(null);
+  const address = useWatch({ control: form.control, name: "address" });
+  const places = customer && !customer.isGeneric ? customer.places : [];
+  const addressProps = {
+    name: "address",
+    value: address,
+    className: `${places.length ? "select" : "input"} w-full font-normal`,
+    onChange: (e: { target: { value: string } }) => form.setValue("address", e.target.value),
+  };
   useEffect(() => {
-    if (isNew) fields.current?.querySelector("input")?.focus();
-  }, [isNew]);
+    // A domicilio se empieza por buscar al cliente.
+    if (isNew && type === "DELIVERY") document.getElementById("customerId")?.focus();
+    else if (isNew) fields.current?.querySelector("input")?.focus();
+  }, [isNew, type]);
   return (
     <fieldset
       ref={fields}
@@ -29,9 +46,9 @@ export function BillFields({ form, isNew, onEdit, onDone }: BillFieldsProps) {
       onChange={onEdit}
       onKeyDown={(e) => {
         const field = e.target as HTMLInputElement;
-        if (e.key !== "Enter" || !field.matches("input")) return;
+        if (e.key !== "Enter" || !field.matches("input, select")) return;
         e.preventDefault();
-        const inputs = [...e.currentTarget.querySelectorAll("input")];
+        const inputs = [...e.currentTarget.querySelectorAll<HTMLElement>("input, select")];
         const next = inputs[inputs.indexOf(field) + 1];
         if (next) next.focus();
         else onDone();
@@ -55,14 +72,90 @@ export function BillFields({ form, isNew, onEdit, onDone }: BillFieldsProps) {
             <PhoneField form={form} name="phone" />
           </label>
           {type === "DELIVERY" && (
-            <label className="flex flex-col gap-1 text-sm font-medium">
-              Dirección
-              <input autoComplete="off" className="input w-full" {...form.register("address")} />
-            </label>
+            <div className="flex flex-col gap-1">
+              <label className="flex flex-col gap-1 text-sm font-medium">
+                Domicilio
+                {places.length ? (
+                  <select {...addressProps}>
+                    <option value="">Elige el domicilio</option>
+                    {[...new Set([...places, address])].filter(Boolean).map((place) => (
+                      <option key={place}>{place}</option>
+                    ))}
+                  </select>
+                ) : (
+                  <input autoComplete="off" {...addressProps} />
+                )}
+              </label>
+              {customer && !customer.isGeneric && (
+                <button
+                  type="button"
+                  className="btn self-start btn-ghost btn-xs"
+                  onClick={onNewPlace}
+                >
+                  <MapPinPlus size={14} aria-hidden="true" />
+                  Otro domicilio
+                </button>
+              )}
+            </div>
           )}
         </>
       )}
     </fieldset>
+  );
+}
+
+type DeliveryDialogProps = {
+  /** Nulo para registrar uno nuevo. */
+  customer: SaleCustomer | null;
+  /** Lo que se buscó sin encontrarlo: un teléfono o un nombre. */
+  typed: string;
+  onSaved: (customerId: string) => void;
+  onClose: () => void;
+};
+
+/** Ventana para registrar un cliente con su domicilio, o solo otro domicilio. */
+export function DeliveryDialog({ customer, typed, onSaved, onClose }: DeliveryDialogProps) {
+  const saved = useRef("");
+  const isPhone = /^[\d\s().+-]+$/.test(typed);
+  return (
+    <FormWindow
+      title={customer ? `Domicilio de ${customer.name}` : "Nuevo cliente"}
+      onClose={onClose}
+    >
+      {(close) => (
+        <Form
+          schema={deliverySchema}
+          defaultValues={{
+            customerId: customer?.id ?? "",
+            name: isPhone ? "" : typed,
+            phone: isPhone ? typed : "",
+            ...{ street: "", neighborhood: "", reference: "" },
+          }}
+          fields={[
+            { name: "phone", label: "Teléfono", type: "phone", when: () => !customer },
+            { name: "name", label: "Nombre", when: () => !customer },
+            { name: "street", label: "Calle y número" },
+            { name: "neighborhood", label: "Colonia" },
+            {
+              name: "reference",
+              label: "Referencias",
+              help: "Como portón verde, junto a la tienda.",
+            },
+          ]}
+          submitLabel="Registrar"
+          acceptLabel="Registrar de todos modos"
+          onSubmit={async (values, confirmed) => {
+            const result = await saveDelivery({ values, confirmed });
+            saved.current = result.id ?? "";
+            return result;
+          }}
+          onSaved={() => {
+            close();
+            onSaved(saved.current);
+          }}
+        />
+      )}
+    </FormWindow>
   );
 }
 

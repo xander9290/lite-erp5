@@ -1,3 +1,6 @@
+import { z } from "zod";
+import { optionalPhone, optionalText, requiredText } from "./fields";
+
 /**
  * Cómo llega la venta al cliente. Las logísticas piden dirección de entrega.
  * `minSteps`: lo que no se lleva en el momento nunca se da por entregado al confirmar,
@@ -52,3 +55,18 @@ export type Address = {
 
 export const addressText = (a: Address) =>
   [a.label, a.street, a.neighborhood, a.zip, a.city, a.state].filter(Boolean).join(", ");
+
+/** Domicilio de entrega registrado desde la caja; sin `customerId`, también su cliente. */
+export const deliverySchema = z
+  .object({
+    customerId: z.string(),
+    name: z.string().trim().max(80),
+    phone: optionalPhone,
+    street: requiredText("Escribe la calle y el número", 200),
+    neighborhood: optionalText(),
+    reference: optionalText(),
+  })
+  .refine((d) => d.customerId || d.name, { message: "Escribe un nombre", path: ["name"] })
+  .refine((d) => d.customerId || d.phone, { message: "Escribe el teléfono", path: ["phone"] });
+
+export type DeliveryInput = z.output<typeof deliverySchema>;

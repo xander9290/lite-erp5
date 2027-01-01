@@ -2,7 +2,7 @@ import "server-only";
 import type { Ctx } from "@/core/context";
 import { formatDateTime } from "@/core/dates";
 import { db } from "@/core/db";
-import { DEVICE_TYPES, PRINT_USES } from "@/core/devices";
+import { DEVICE_TYPES } from "@/core/devices";
 import { contains, pageArgs, type ListParams } from "@/core/list";
 import type { DeviceType } from "@/generated/prisma/client";
 import type { BridgeValues, DeviceValues } from "./schemas";
@@ -93,7 +93,7 @@ export async function listDevices({ companyId, branchId }: Ctx, params: ListPara
   const [rows, total] = await Promise.all([
     db.device.findMany({
       where,
-      include: { bridge: true, prints: true, weighs: true },
+      include: { bridge: true, prints: true, weighs: true, areas: true },
       orderBy: [{ name: "asc" }, { id: "asc" }],
       ...pageArgs(params),
     }),
@@ -106,8 +106,8 @@ export async function listDevices({ companyId, branchId }: Ctx, params: ListPara
       type: DEVICE_TYPES[d.type],
       address: d.address,
       uses: [
-        ...d.uses.map((u) => PRINT_USES[u]),
-        ...[...d.prints, ...d.weighs].map((r) => r.name),
+        ...[...d.areas, ...d.prints, ...d.weighs].map((r) => r.name),
+        ...(d.printsBills ? ["Cuentas de las mesas"] : []),
       ].join(", "),
       bridge: d.bridge.name,
       status: bridgeStatus(d.bridge),
@@ -120,14 +120,13 @@ export async function listDevices({ companyId, branchId }: Ctx, params: ListPara
 export async function getDevice(ctx: Ctx, id: string) {
   const d = await db.device.findFirst({
     where: { id, companyId: ctx.companyId, bridge: { branchId: { in: ctx.branchIds } } },
-    include: { bridge: true },
+    include: { bridge: true, areas: true },
   });
   const values: DeviceValues | null = d && {
     ...{ name: d.name, bridgeId: d.bridgeId, type: d.type, address: d.address },
     columns: String(d.columns) as DeviceValues["columns"],
-    kitchen: d.uses.includes("KITCHEN"),
-    bar: d.uses.includes("BAR"),
-    bill: d.uses.includes("BILL"),
+    areaIds: d.areas.map((a) => a.id),
+    printsBills: d.printsBills,
     command: d.command,
     baud: String(d.baud) as DeviceValues["baud"],
     active: d.active,

@@ -1,6 +1,8 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { createServer as createHttp, type Server } from "node:http";
 import { createServer, type AddressInfo, type Socket } from "node:net";
+import { hashPassword } from "better-auth/crypto";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import type { Ctx } from "@/core/context";
 import { db } from "@/core/db";
@@ -8,7 +10,9 @@ import { readLabel } from "@/core/devices";
 import { printData, wrap } from "@/modules/devices/escpos";
 import { deviceSchema, reportSchema, type DeviceValues } from "@/modules/devices/schemas";
 import * as devices from "@/modules/devices/service";
+import { supervisorKeySchema } from "@/modules/pos/schemas";
 import * as pos from "@/modules/pos/service";
+import { hasKey, saveKey, supervisorOptions } from "@/modules/pos/supervisor";
 import { newCompany } from "./helpers";
 
 let a: Ctx;
@@ -21,7 +25,7 @@ const device = (values: Partial<DeviceValues>) =>
     null,
     deviceSchema.parse({
       ...{ name: "Impresora", bridgeId, type: "PRINTER", address: "127.0.0.1", columns: "48" },
-      ...{ kitchen: false, bar: false, bill: false, command: "P", baud: "9600", active: true },
+      ...{ areaIds: [], printsBills: false, command: "P", baud: "9600", active: true },
       ...values,
     }),
   );
@@ -108,7 +112,7 @@ test("solo equipos de la red del local", () => {
   const ok = (address: string, type = "PRINTER") =>
     deviceSchema.safeParse({
       ...{ name: "X", bridgeId, type, address, columns: "48", command: "", baud: "9600" },
-      ...{ kitchen: false, bar: false, bill: false, active: true },
+      ...{ areaIds: [], printsBills: false, active: true },
     }).success;
   for (const good of ["192.168.1.50", "10.0.0.8:9101", "172.16.4.2"]) expect(ok(good)).toBe(true);
   for (const bad of ["8.8.8.8", "169.254.169.254", "erp.example.com", "COM3", "192.168.1", ""])
@@ -247,3 +251,78 @@ test("el programa imprime, avisa si falta papel y lee la báscula", async () => 
   readings.fill("  0.000 kg\r\n");
   await expect(devices.testDevice(a, scale.id)).rejects.toThrow("Pon el producto");
 }, 30_000);
+
+const accepts = (key: string) => supervisorKeySchema.safeParse({ password: "x", key }).success;
+
+test("la clave de supervisor abre el cajón del cajero, y se bloquea al fallar", async () => {
+  const { companyId } = a;
+  const person = async (name: string, permissions: string[]) => {
+    const user = await db.user.create({ data: { name, email: `${randomUUID()}@example.test` } });
+    await db.account.create({
+      data: {
+        ...{ userId: user.id, accountId: user.id, providerId: "credential" },
+        password: await hashPassword(`secreta-${name}`),
+      },
+    });
+    const role = await db.role.create({ data: { companyId, name, permissions } });
+    const { id } = await db.membership.create({
+      data: { companyId, userId: user.id, roleId: role.id, allBranches: true },
+    });
+    return { ctx: { ...a, userId: user.id, permissions }, id };
+  };
+  const boss = await person("Rosa", ["pos.use", "pos.supervise"]);
+  const cashier = await person("Ana", ["pos.use"]);
+  const { id: warehouseId } = await db.warehouse.findFirstOrThrow({ where: { companyId } });
+  const printer = await device({});
+  const register = await pos.saveRegister(a, null, {
+    ...{ name: "Caja 1", warehouseId, mode: "STORE", active: true },
+    ...{ printerId: printer.id, hasDrawer: true },
+  });
+  const shift = await pos.openShift(cashier.ctx, { registerId: register.id, openingCash: "0" });
+  const open = (key: string, ctx = cashier.ctx, supervisorId = boss.id) =>
+    pos.openShiftDrawer(ctx, shift.id, "Cambio de billete", { supervisorId, key });
+
+  expect(["1234", "9876", "7777", "123", "12a4"].map(accepts)).toEqual(Array(5).fill(false));
+  expect(accepts("4071")).toBe(true);
+  await expect(open("4071")).rejects.toThrow("Elige quién autoriza");
+  await expect(saveKey(boss.ctx, { password: "otra", key: "4071" })).rejects.toThrow(
+    "Tu contraseña no es correcta",
+  );
+  expect(await hasKey(boss.ctx)).toBe(false);
+  await saveKey(boss.ctx, { password: "secreta-Rosa", key: "4071" });
+  // Una clave de quien no supervisa no sirve.
+  await saveKey(cashier.ctx, { password: "secreta-Ana", key: "5082" });
+  expect(await supervisorOptions(a, a.branchId)).toEqual([{ value: boss.id, label: "Rosa" }]);
+  await expect(open("5082", cashier.ctx, cashier.id)).rejects.toThrow("Elige quién autoriza");
+
+  await open("4071");
+  const entry = await db.auditLog.findFirstOrThrow({
+    where: { entityId: shift.id, userId: cashier.ctx.userId, action: "update" },
+  });
+  expect(JSON.stringify(entry.data)).toContain("autorizó Rosa");
+  expect(JSON.stringify(entry.data)).not.toContain("4071");
+  expect((await serve())!.jobs).toMatchObject([{ type: "DRAWER" }]);
+  // Solo el cajón de su turno.
+  await expect(open("4071", a)).rejects.toThrow("cajón de tu turno");
+
+  // Probar varias a la vez no da más intentos.
+  const tries = await Promise.allSettled(Array.from({ length: 6 }, () => open("0000")));
+  const errors = tries.map((t) => String((t as PromiseRejectedResult).reason.message));
+  expect(errors.filter((e) => e.includes("no es correcta"))).toHaveLength(5);
+  await expect(open("4071")).rejects.toThrow("Bloqueada por intentos fallidos");
+  expect(
+    await db.auditLog.count({
+      where: {
+        entityId: boss.ctx.userId,
+        data: { path: ["supervisorKey"], string_contains: "Bloqueada" },
+      },
+    }),
+  ).toBe(1);
+  const where = { membershipId: boss.id };
+  await db.supervisorKey.update({ where, data: { lockedUntil: new Date(0) } });
+  await open("4071");
+
+  // Sin el permiso deja de autorizar.
+  await db.role.updateMany({ where: { companyId, name: "Rosa" }, data: { permissions: [] } });
+  await expect(open("4071")).rejects.toThrow("Elige quién autoriza");
+});

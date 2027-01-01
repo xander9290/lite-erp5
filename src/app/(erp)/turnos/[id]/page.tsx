@@ -3,7 +3,14 @@ import { notFound } from "next/navigation";
 import { pageContext } from "@/core/context";
 import { can } from "@/core/permissions";
 import { HistoryButton } from "@/modules/admin";
-import { AnnulCashMove, AnnulTip, getShift, PayTips } from "@/modules/pos";
+import {
+  AnnulCashMove,
+  AnnulTip,
+  DrawerButton,
+  getShift,
+  PayTips,
+  supervisorOptions,
+} from "@/modules/pos";
 import { Amounts, Facts, Rows } from "@/ui/document-view";
 import { PrintLink } from "@/ui/print-link";
 import { Sheet, SheetActions } from "@/ui/sheet";
@@ -163,10 +170,14 @@ export default async function ShiftPage({ params }: PageProps<"/turnos/[id]">) {
             <Link href={`/turnos/${id}/efectivo`} className="btn btn-secondary btn-sm">
               {shift.canSupervise ? "Entrada o retiro" : "Entrada de efectivo"}
             </Link>
-            {shift.hasDrawer && shift.canSupervise && (
-              <Link href={`/turnos/${id}/cajon`} className="btn btn-secondary btn-sm">
-                Abrir cajón
-              </Link>
+            {shift.hasDrawer && (
+              <DrawerButton
+                shiftId={id}
+                className="btn-secondary"
+                supervisors={
+                  shift.canSupervise ? undefined : await supervisorOptions(ctx, shift.branchId)
+                }
+              />
             )}
             <Link href={`/turnos/${id}/cerrar`} className="btn btn-secondary btn-sm">
               Cerrar turno

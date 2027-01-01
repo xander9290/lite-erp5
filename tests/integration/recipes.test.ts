@@ -107,7 +107,7 @@ beforeEach(async () => {
   piece = (await unit("Pieza", false)).id;
   const kitchenArea = catalogSchema.parse({
     kind: "categorias",
-    values: { name: "Comida", area: "KITCHEN", active: true },
+    values: { name: "Comida", active: true },
   });
   const categoryId = (await products.saveCatalog(a, null, kitchenArea)).id;
   meat = await save(null, { name: "Carne" });

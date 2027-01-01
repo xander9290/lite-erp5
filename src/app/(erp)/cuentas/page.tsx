@@ -3,7 +3,7 @@ import Link from "next/link";
 import { pageContext } from "@/core/context";
 import { can } from "@/core/permissions";
 import { countWaiting } from "@/modules/devices";
-import { billBoard } from "@/modules/sales";
+import { billBoard, BillPeek } from "@/modules/sales";
 import { AutoRefresh } from "@/ui/auto-refresh";
 import { Related } from "@/ui/related";
 import { Sheet, SheetActions } from "@/ui/sheet";
@@ -14,13 +14,14 @@ const STATES = {
   UNSENT: { label: "Por enviar", badge: "badge-warning" },
   COOKING: { label: "En preparación", badge: "badge-info" },
   READY: { label: "Todo listo", badge: "badge-success" },
+  ON_ROUTE: { label: "En camino", badge: "badge-primary" },
 };
 
 const GRID = "grid grid-cols-[repeat(auto-fill,minmax(8rem,1fr))] gap-3";
 const card = "flex h-full min-h-28 flex-col gap-1 rounded-box border-2 p-3";
 
 const BillCard = ({ bill }: { bill: Bill }) => (
-  <Link href={`/cuentas/${bill.id}`} className={`${card} border-primary bg-primary/10`}>
+  <BillPeek bill={bill} className={`${card} w-full border-primary bg-primary/10`}>
     <span className="font-semibold">{bill.label}</span>
     <span className="text-sm">
       {[bill.waiter, bill.guests && `${bill.guests} pers.`].filter(Boolean).join(" · ")}
@@ -33,7 +34,7 @@ const BillCard = ({ bill }: { bill: Bill }) => (
         {STATES[bill.state].label}
       </span>
     )}
-  </Link>
+  </BillPeek>
 );
 
 export default async function BillsPage() {

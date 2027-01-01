@@ -179,6 +179,7 @@ export async function recordHistory({ companyId }: Ctx, entity: string, entityId
     db.warehouse.findMany(query),
     db.branch.findMany(query),
     db.category.findMany(query),
+    db.prepArea.findMany(query),
     db.unit.findMany(query),
     db.priceList.findMany(query),
     db.paymentTerm.findMany(query),

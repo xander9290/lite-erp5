@@ -88,6 +88,10 @@ export const SPECIAL = {
       "Supervisar cajas: crearlas, ver y cerrar turnos ajenos, registrar retiros, devoluciones y anulaciones",
     needs: ["pos.use", "pos.order"],
   },
+  "pos.monitor": {
+    label: "Monitor de ventas: ver lo vendido por día o turno, con su clave de supervisor",
+    needs: ["pos.supervise", "pos.use", "pos.order"],
+  },
   "sale.margin": { label: "Ver costos y márgenes en ventas", needs: ["sale.read"] },
 } as const;
 

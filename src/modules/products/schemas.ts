@@ -38,10 +38,17 @@ export const categorySchema = z.object({
     .default(null),
   position,
   hasButton: z.boolean().default(true),
-  area: z
-    .enum(["", "KITCHEN", "BAR", "NONE"], "Elige un área")
+  prepared: z.boolean().default(true),
+  areaId: z
+    .string()
     .transform((v) => v || null)
     .default(null),
+  active: z.boolean(),
+});
+
+export const prepAreaSchema = z.object({
+  name: requiredText("Escribe un nombre", 30),
+  position,
   active: z.boolean(),
 });
 
@@ -138,6 +145,7 @@ export const CATALOGS = {
   unidades: { title: "Unidades", create: "Nueva unidad", entity: "unit" },
   categorias: { title: "Categorías", create: "Nueva categoría", entity: "category" },
   modificadores: { title: "Modificadores", create: "Nuevo grupo", entity: "modifierGroup" },
+  areas: { title: "Áreas de preparación", create: "Nueva área", entity: "prepArea" },
   impuestos: { title: "Impuestos", create: "Nuevo impuesto", entity: "tax" },
   plazos: { title: "Plazos de pago", create: "Nuevo plazo", entity: "paymentTerm" },
   envios: { title: "Formas de envío", create: "Nueva forma de envío", entity: "shippingMethod" },
@@ -151,6 +159,7 @@ export const catalogSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("unidades"), values: unitSchema }),
   z.object({ kind: z.literal("categorias"), values: categorySchema }),
   z.object({ kind: z.literal("modificadores"), values: modifierGroupSchema }),
+  z.object({ kind: z.literal("areas"), values: prepAreaSchema }),
   z.object({ kind: z.literal("impuestos"), values: taxSchema }),
   z.object({ kind: z.literal("plazos"), values: paymentTermSchema }),
   z.object({ kind: z.literal("envios"), values: shippingMethodSchema }),

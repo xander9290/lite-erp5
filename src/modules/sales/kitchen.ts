@@ -2,13 +2,10 @@ import "server-only";
 import type { Ctx } from "@/core/context";
 import { db, type Tx } from "@/core/db";
 import { UserError } from "@/core/errors";
-import { billLabel, type KitchenArea } from "@/core/menu";
+import { billLabel } from "@/core/menu";
 import type { Prisma } from "@/generated/prisma/client";
-import { kitchenAreas } from "@/modules/products";
+import { kitchenAreas, prepAreas } from "@/modules/products";
 import { queueKitchen } from "./receipts";
-
-export const AREAS = ["KITCHEN", "BAR"] as const satisfies KitchenArea[];
-export type Area = (typeof AREAS)[number];
 
 /** Envía lo que falta de una venta: una comanda por área. Lo que no se prepara se queda igual. */
 export async function sendNew(tx: Tx, { companyId, userId }: Ctx, saleId: string) {
@@ -18,12 +15,12 @@ export async function sendNew(tx: Tx, { companyId, userId }: Ctx, saleId: string
     orderBy: { position: "asc" },
   });
   const areaOf = await kitchenAreas(companyId, tx);
-  for (const area of AREAS) {
-    const own = lines.filter((l) => areaOf(l.product.categoryId) === area);
+  for (const { id: areaId } of await prepAreas(companyId, tx)) {
+    const own = lines.filter((l) => areaOf(l.product.categoryId) === areaId);
     if (!own.length) continue;
     const { branchId } = own[0].sale.warehouse;
     const order = await tx.kitchenOrder.create({
-      data: { companyId, branchId, saleId, area, sentById: userId },
+      data: { companyId, branchId, saleId, areaId, sentById: userId },
     });
     const dishes = [];
     for (const [position, l] of own.entries()) {
@@ -42,7 +39,7 @@ export async function sendNew(tx: Tx, { companyId, userId }: Ctx, saleId: string
       await tx.saleLine.update({ where: { id: l.id }, data: { sentId: item.id } });
       dishes.push({ name: l.name, quantity: l.quantity.toFixed(), detail: item.detail });
     }
-    await queueKitchen(tx, companyId, { saleId, area }, dishes);
+    await queueKitchen(tx, companyId, { saleId, areaId }, dishes);
   }
 }
 
@@ -52,8 +49,8 @@ export const minutesSince = (at: Date) => Math.floor((Date.now() - at.getTime())
 const RECENT = 12;
 
 /** Lo pendiente de un área en la sucursal activa, primero lo que más espera, y lo último que salió. */
-export async function kitchenOrders({ companyId, branchId }: Ctx, area: Area) {
-  const where = { companyId, branchId, area };
+export async function kitchenOrders({ companyId, branchId }: Ctx, areaId: string) {
+  const where = { companyId, branchId, areaId };
   const include = {
     items: {
       orderBy: [

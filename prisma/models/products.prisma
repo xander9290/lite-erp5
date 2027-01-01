@@ -18,25 +18,28 @@ model Unit {
 }
 
 model Category {
-  id        String       @id @default(uuid())
+  id        String     @id @default(uuid())
   companyId String
-  company   Company      @relation(fields: [companyId], references: [id])
+  company   Company    @relation(fields: [companyId], references: [id])
   name      String
   /// Hasta cuatro niveles; lo comprueba el servicio.
   parentId  String?
-  parent    Category?    @relation("tree", fields: [parentId, companyId], references: [id, companyId], onDelete: Restrict)
-  children  Category[]   @relation("tree")
+  parent    Category?  @relation("tree", fields: [parentId, companyId], references: [id, companyId], onDelete: Restrict)
+  children  Category[] @relation("tree")
   /// Nombre de un color del tema, para su botón. Vacío usa el de su superior.
   color     String?
   /// Orden en los botones de la caja.
-  position  Int          @default(0)
+  position  Int        @default(0)
   /// Tiene botón en las cajas de restaurante.
-  hasButton Boolean      @default(true)
-  /// A dónde van sus comandas. Vacío usa la de su superior.
-  area      KitchenArea?
-  active    Boolean      @default(true)
-  createdAt DateTime     @default(now())
-  updatedAt DateTime     @updatedAt
+  hasButton Boolean    @default(true)
+  /// A dónde van sus comandas. Vacío usa la de su superior o, en el primer nivel, la primera área.
+  areaId    String?
+  area      PrepArea?  @relation(fields: [areaId, companyId], references: [id, companyId], onDelete: Restrict)
+  /// Apagado no se envía a ninguna área, ni lo de sus subcategorías sin área propia.
+  prepared  Boolean    @default(true)
+  active    Boolean    @default(true)
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
   products  Product[]
 
   /// Sin repetir dentro del mismo nivel; en la migración, también entre las que no tienen superior.

@@ -2,7 +2,7 @@
 import { KeyRound, Trash2, Zap } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { DEVICE_TYPES, PAPER, PRINT_USES } from "@/core/devices";
+import { DEVICE_TYPES, PAPER } from "@/core/devices";
 import { ConfirmActions } from "@/ui/confirm-actions";
 import { Form, type Option } from "@/ui/form";
 import { discardJob, renewKey, saveBridge, saveDevice, testDevice } from "../actions";
@@ -70,9 +70,9 @@ export function BridgeKey({ id, hasKey }: { id: string; hasKey: boolean }) {
   );
 }
 
-type DeviceFormProps = { id?: string; device?: DeviceValues; bridges: Option[] };
+type DeviceFormProps = { id?: string; device?: DeviceValues; bridges: Option[]; areas: Option[] };
 
-export function DeviceForm({ id, device, bridges }: DeviceFormProps) {
+export function DeviceForm({ id, device, bridges, areas }: DeviceFormProps) {
   const isPrinter = (form: { watch: (name: "type") => string }) => form.watch("type") === "PRINTER";
   return (
     <Form
@@ -81,7 +81,7 @@ export function DeviceForm({ id, device, bridges }: DeviceFormProps) {
         device ?? {
           ...{ name: "", type: "PRINTER" as const, address: "", columns: "48" as const },
           bridgeId: bridges.length === 1 ? bridges[0].value : "",
-          ...{ kitchen: false, bar: false, bill: false },
+          ...{ areaIds: [], printsBills: false },
           ...{ command: "P", baud: "9600" as const, active: true },
         }
       }
@@ -132,16 +132,16 @@ export function DeviceForm({ id, device, bridges }: DeviceFormProps) {
         },
         ...(id ? [active] : []),
         {
-          name: "kitchen",
+          name: "areaIds",
           section: "Imprime sola",
-          label: PRINT_USES.KITCHEN,
-          type: "checkbox",
+          label: "Comandas de",
+          type: "tags",
+          options: areas,
           when: isPrinter,
         },
-        { name: "bar", label: PRINT_USES.BAR, type: "checkbox", when: isPrinter },
         {
-          name: "bill",
-          label: PRINT_USES.BILL,
+          name: "printsBills",
+          label: "Cuentas de las mesas",
           type: "checkbox",
           help: "Los tickets salen en la impresora de cada caja, que se elige en Cajas.",
           when: isPrinter,

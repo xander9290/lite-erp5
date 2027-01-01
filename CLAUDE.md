@@ -22,13 +22,13 @@ La API de Next cambió: consulta `node_modules/next/dist/docs/` antes de usar al
 - Listas: `sort` en la columna y `dates` en `DataTable`; la consulta los aplica con `sortBy` y `inDates` (`@db.Date`) o `inDays` (con hora), de `src/core/list.ts`.
 - Cada pantalla es una `Sheet` (`src/ui/sheet.tsx`): ruta a la izquierda y acciones a la derecha, siempre visibles; solo se desplaza el cuerpo. Con `fill` para listas. Las hojas relacionadas van en `below`.
 - `Form` agrupa por `section` en recuadros y pone las líneas en pestañas (y un `textarea` con `tab`). Etiqueta al lado del campo; los sí/no son interruptores.
-- Campos con tipo: `money`, `quantity`, `percent`, `integer` y `number` (`NumberField`, con `places` según la unidad), `date` (`DateField`) y `phone` (`PhoneField`; se guarda como `+523312345678` con `optionalPhone` y se muestra con `formatPhone`). `textarea` para texto largo. `select` solo para opciones fijas; un registro se elige con `search`, con `options` si la página ya los trae o con una consulta si son muchos. Nunca `inputMode` ni `type="date"` sueltos.
+- Campos con tipo: `money`, `quantity`, `percent`, `integer` y `number` (`NumberField`, con `places` según la unidad), `date` (`DateField`), `pin` (clave corta) y `phone` (`PhoneField`; se guarda como `+523312345678` con `optionalPhone` y se muestra con `formatPhone`). `textarea` para texto largo. `select` solo para opciones fijas; un registro se elige con `search`, con `options` si la página ya los trae o con una consulta si son muchos. Nunca `inputMode` ni `type="date"` sueltos.
 - `Form` avisa al salir con cambios sin guardar; lo que navega sin un enlace pasa por `leave` (`src/ui/leave-warning.tsx`).
 - Un documento confirmado o cancelado no se pinta como formulario: `Facts`, `Rows` y `Amounts` (`src/ui/document-view.tsx`).
 - Cada registro lleva `HistoryButton` en `tools`, para quien tenga `audit.read`. Un dato nuevo que se audite necesita su etiqueta en `src/modules/admin/history.ts`.
 - Un registro ya creado lleva `create` en su `Sheet` (botón Nuevo), para quien pueda crearlos.
 - La `Sheet` pone el título de la pestaña; una pantalla sin hoja lleva su `<title>`.
-- Guardar no saca del registro; en una ventana usa `onSaved`.
+- Guardar no saca del registro; en una ventana (`FormWindow`) usa `onSaved`.
 - En `status` de la `Sheet` van las etapas (`Steps`) y los enlaces a otros registros (`Related`).
 - Los documentos se imprimen con `PrintLink` desde `src/app/imprimir/`, al momento y sin guardar archivos.
 - Botón principal `btn-primary`; los demás, `btn-secondary` o `btn-ghost`. Tamaño `sm` dentro de las hojas.

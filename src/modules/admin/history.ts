@@ -1,7 +1,7 @@
 import { showDate } from "@/core/dates";
 import { DEVICE_TYPES } from "@/core/devices";
 import { FEDERAL_ROADS, SERVICE_TYPES } from "@/core/fleet";
-import { BUTTON_COLORS, KITCHEN_AREAS, REGISTER_MODES } from "@/core/menu";
+import { BUTTON_COLORS, REGISTER_MODES } from "@/core/menu";
 import { formatPhone } from "@/core/phone";
 import { SHIPPING_TYPES, STAGES, TRIP_STATUSES } from "@/core/shipping";
 
@@ -17,7 +17,8 @@ const LABELS: Record<string, string> = {
   allowsDecimals: "Admite decimales",
   addresses: "Direcciones",
   amount: "Importe",
-  area: "Se prepara en",
+  areaId: "Área",
+  areas: "Comandas de",
   attendedById: "Atendió",
   barcode: "Código de barras",
   branchId: "Sucursal",
@@ -49,6 +50,7 @@ const LABELS: Record<string, string> = {
   departTime: "Hora de salida",
   departOdometer: "Kilometraje de salida",
   driverId: "Chofer",
+  courier: "Repartidor",
   email: "Correo",
   evidence: "Evidencia",
   federalRoad: "Carretera federal",
@@ -158,15 +160,16 @@ const LABELS: Record<string, string> = {
   columns: "Letras por renglón",
   command: "Orden para pesar",
   drawerOpened: "Abrió el cajón",
+  supervisorKey: "Clave de supervisor",
   hasDrawer: "Cajón de dinero",
   keyRenewed: "Clave nueva",
   labelFormat: "Código de etiquetas",
   printerId: "Impresora de tickets",
   scaleId: "Báscula",
-  uses: "Imprime sola",
+  prepared: "Se prepara",
+  printsBills: "Cuentas de las mesas",
 };
 const VALUES: Record<string, string> = {
-  ...KITCHEN_AREAS,
   ...DEVICE_TYPES,
   GOOD: "Bien",
   SERVICE: "Servicio",

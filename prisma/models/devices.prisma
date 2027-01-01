@@ -24,35 +24,31 @@ enum DeviceType {
   SCALE
 }
 
-/// Lo que imprime sin que se lo pida una caja.
-enum PrintUse {
-  KITCHEN
-  BAR
-  BILL
-}
-
 model Device {
-  id        String      @id @default(uuid())
-  companyId String
-  company   Company     @relation(fields: [companyId], references: [id])
-  bridgeId  String
-  bridge    Bridge      @relation(fields: [bridgeId, companyId], references: [id, companyId])
-  type      DeviceType
-  name      String
+  id          String      @id @default(uuid())
+  companyId   String
+  company     Company     @relation(fields: [companyId], references: [id])
+  bridgeId    String
+  bridge      Bridge      @relation(fields: [bridgeId, companyId], references: [id, companyId])
+  type        DeviceType
+  name        String
   /// "192.168.1.50:9100" o, en una báscula, también su puerto serie: "COM3" o "/dev/cu.usbserial-10".
-  address   String
+  address     String
   /// Letras por renglón: 48 en papel de 80 mm y 32 en el de 58.
-  columns   Int         @default(48)
-  uses      PrintUse[]
+  columns     Int         @default(48)
+  /// Saca las comandas de estas áreas.
+  areas       PrepArea[]
+  /// Saca las cuentas de las mesas.
+  printsBills Boolean     @default(false)
   /// Lo que se le manda a la báscula para pedirle el peso. Vacío si lo manda sola.
-  command   String      @default("P")
-  baud      Int         @default(9600)
-  active    Boolean     @default(true)
-  createdAt DateTime    @default(now())
-  updatedAt DateTime    @updatedAt
-  jobs      DeviceJob[]
-  prints    Register[]  @relation("printer")
-  weighs    Register[]  @relation("scale")
+  command     String      @default("P")
+  baud        Int         @default(9600)
+  active      Boolean     @default(true)
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+  jobs        DeviceJob[]
+  prints      Register[]  @relation("printer")
+  weighs      Register[]  @relation("scale")
 
   @@unique([companyId, name])
   @@unique([id, companyId])

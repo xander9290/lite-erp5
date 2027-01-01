@@ -1,5 +1,15 @@
 "use client";
-import { Ban, ChefHat, Minus, Plus, Printer, ScanBarcode, Scale, Trash2 } from "lucide-react";
+import {
+  Ban,
+  ChefHat,
+  Minus,
+  Plus,
+  Printer,
+  ScanBarcode,
+  Scale,
+  Trash2,
+  UserPlus,
+} from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -39,7 +49,7 @@ import {
 import type { SaleCustomer, SaleProduct } from "../queries";
 import { MAX_PAYMENTS, type BillValues, type ChargeValues, type SaleValues } from "../schemas";
 import { priceLines } from "../pricing";
-import { BillFields } from "./bill-forms";
+import { BillFields, DeliveryDialog } from "./bill-forms";
 import { MenuButtons, ModifierDialog, type Picked } from "./menu";
 import {
   AvailableCell,
@@ -79,7 +89,7 @@ const NOTHING: Picked = { modifiers: [], note: "" };
 
 /** Pantalla de venta de una caja: se captura con el lector, el teclado o botones, y se cobra al lado. */
 export function Counter({
-  id,
+  id: first,
   values,
   parked,
   canPrice,
@@ -90,6 +100,8 @@ export function Counter({
   ...initial
 }: CounterProps) {
   const router = useRouter();
+  // El mismo hasta guardarla, aunque la página se vuelva a consultar: así no se duplica.
+  const [id] = useState(first);
   const form = useForm<SaleValues>({ defaultValues: values });
   const { fields, append, remove } = useFieldArray({
     control: form.control,
@@ -98,6 +110,16 @@ export function Counter({
   });
   const billForm = useForm<BillValues>({ defaultValues: bill?.values });
   const [charging, setCharging] = useState(!bill);
+  const isDelivery = bill?.values.type === "DELIVERY";
+  /** Ventana abierta: el cliente al que se le agrega un domicilio, o nulo si es uno nuevo. */
+  const [registering, setRegistering] = useState<{
+    customer: SaleCustomer | null;
+    typed: string;
+  }>();
+  /** El último cliente registrado; vuelve a pintar el campo con su nombre. */
+  const [registered, setRegistered] = useState("");
+  /** Lo último que se buscó en Cliente, para no volver a escribirlo al registrarlo. */
+  const typed = useRef("");
   const [customer, setCustomer] = useState(initial.customer);
   const [products, setProducts] = useState<Products>(
     () => new Map(initial.products.map((p) => [p.id, p])),
@@ -247,13 +269,28 @@ export function Counter({
     return amount && formatMoney(amount.total);
   };
 
-  async function chooseCustomer(customerId: string) {
+  /** Llena a quién y a dónde se entrega. Sin domicilios, abre la ventana para registrarlo. */
+  function fillBill(next: SaleCustomer, isNew: boolean) {
+    if (!bill || bill.values.type === "TABLE" || next.isGeneric) return;
+    billForm.setValue("name", next.name);
+    billForm.setValue("phone", next.phone);
+    if (!isDelivery) return;
+    const { places } = next;
+    billForm.setValue("address", (isNew || places.length === 1 ? places.at(-1) : "") ?? "");
+    if (!places.length) setRegistering({ customer: next, typed: "" });
+    else if (places.length > 1 && !isNew)
+      setTimeout(() => document.querySelector<HTMLElement>("[name=address]")?.focus());
+  }
+
+  async function chooseCustomer(customerId: string, isNew = false) {
+    typed.current = "";
     scanner.current?.focus();
     setDirty(true);
     setResult({});
     const next = await getSaleCustomer(customerId).catch(() => null);
     if (!next || form.getValues("customerId") !== customerId) return;
     setCustomer(next);
+    fillBill(next, isNew);
     // Las líneas que seguían la lista del cliente anterior toman la del nuevo.
     form.getValues("lines").forEach((l, i) => {
       if (l.source === source) form.setValue(`lines.${i}.source`, next.priceListId ?? "base");
@@ -288,6 +325,46 @@ export function Counter({
   const quantityOf = (row: number) =>
     table.current?.rows[row]?.querySelector<HTMLInputElement>("[data-quantity] input");
 
+  const customerField = (
+    <div className="flex flex-col gap-1">
+      <label htmlFor="customerId" className="text-sm font-medium">
+        Cliente
+      </label>
+      <div className="flex items-start gap-1">
+        <div className="flex-1">
+          <SearchField
+            key={registered}
+            form={form}
+            name="customerId"
+            labelName="customerLabel"
+            search={(q) => {
+              if (q.trim()) typed.current = q.trim();
+              return findCustomers(q);
+            }}
+            onChoose={(id) => void chooseCustomer(id)}
+            invalid={!!customer && !customer.priceListId}
+          />
+        </div>
+        {isDelivery && (
+          <button
+            type="button"
+            className="btn btn-square btn-secondary btn-sm"
+            aria-label="Nuevo cliente"
+            title="Nuevo cliente"
+            onClick={() => setRegistering({ customer: null, typed: typed.current })}
+          >
+            <UserPlus size={15} aria-hidden="true" />
+          </button>
+        )}
+      </div>
+      {customer && !customer.priceListId && (
+        <p className="text-xs text-error">
+          No tiene lista de precios. Asígnale una en Contactos para venderle.
+        </p>
+      )}
+    </div>
+  );
+
   return (
     <div
       className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden"
@@ -297,6 +374,20 @@ export function Counter({
       }}
     >
       {dirty && !pending && <LeaveWarning />}
+      {registering && (
+        <DeliveryDialog
+          customer={registering.customer}
+          typed={registering.typed}
+          onClose={() => setRegistering(undefined)}
+          onSaved={async (customerId) => {
+            const found = await getSaleCustomer(customerId).catch(() => null);
+            form.setValue("customerId", customerId);
+            form.setValue("customerLabel", found?.name ?? "");
+            setRegistered(customerId);
+            await chooseCustomer(customerId, true);
+          }}
+        />
+      )}
       <div className="flex min-w-0 flex-1 flex-col lg:min-h-0">
         <Scanner
           input={scanner}
@@ -464,32 +555,18 @@ export function Counter({
       </div>
 
       <aside className="flex shrink-0 flex-col gap-4 border-base-300 bg-base-200/65 p-4 max-lg:border-t lg:w-96 lg:overflow-y-auto lg:border-l">
+        {isDelivery && customerField}
         {bill && (
           <BillFields
             form={billForm}
+            customer={customer}
+            onNewPlace={() => setRegistering({ customer, typed: "" })}
             isNew={!bill.values.version}
             onEdit={edited}
             onDone={() => scanner.current?.focus()}
           />
         )}
-        <div className="flex flex-col gap-1">
-          <label htmlFor="customerId" className="text-sm font-medium">
-            Cliente
-          </label>
-          <SearchField
-            form={form}
-            name="customerId"
-            labelName="customerLabel"
-            search={findCustomers}
-            onChoose={chooseCustomer}
-            invalid={!!customer && !customer.priceListId}
-          />
-          {customer && !customer.priceListId && (
-            <p className="text-xs text-error">
-              No tiene lista de precios. Asígnale una en Contactos para venderle.
-            </p>
-          )}
-        </div>
+        {!isDelivery && customerField}
         {menu && (
           <ul
             aria-label="Productos"

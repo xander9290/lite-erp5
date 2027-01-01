@@ -67,6 +67,10 @@ model Bill {
   name      String       @default("")
   phone     String?
   address   String       @default("")
+  /// Repartidor que la lleva, y desde cuándo. Siguen ahí después de liquidarla.
+  driverId  String?
+  driver    Driver?      @relation(fields: [driverId, companyId], references: [id, companyId], onDelete: Restrict)
+  leftAt    DateTime?
   /// Al dividir una cuenta, qué parte es: "Mesa 2", "Mesa 2 · cuenta 2"…
   part      Int          @default(1)
   /// Sube con cada cambio, para no pisar lo que guardó otro equipo.
@@ -74,12 +78,27 @@ model Bill {
 
   @@unique([saleId, companyId])
   @@index([tableId])
+  @@index([driverId])
 }
 
-enum KitchenArea {
-  KITCHEN
-  BAR
-  NONE
+/// Dónde se preparan los pedidos: Cocina, Barra, Postres…
+model PrepArea {
+  id         String         @id @default(uuid())
+  companyId  String
+  company    Company        @relation(fields: [companyId], references: [id])
+  name       String
+  /// La primera recibe lo que no tiene área.
+  position   Int            @default(0)
+  active     Boolean        @default(true)
+  createdAt  DateTime       @default(now())
+  updatedAt  DateTime       @updatedAt
+  categories Category[]
+  orders     KitchenOrder[]
+  /// Impresoras que sacan sus comandas.
+  printers   Device[]
+
+  @@unique([companyId, name])
+  @@unique([id, companyId])
 }
 
 /// Comanda: lo que se envió a un área de una vez.
@@ -90,7 +109,8 @@ model KitchenOrder {
   branch    Branch        @relation(fields: [branchId, companyId], references: [id, companyId])
   saleId    String
   sale      Sale          @relation(fields: [saleId, companyId], references: [id, companyId])
-  area      KitchenArea
+  areaId    String
+  area      PrepArea      @relation(fields: [areaId, companyId], references: [id, companyId])
   sentById  String
   sentBy    User          @relation(fields: [sentById], references: [id])
   sentAt    DateTime      @default(now())
@@ -98,7 +118,7 @@ model KitchenOrder {
   items     KitchenItem[]
 
   @@unique([id, companyId])
-  @@index([branchId, area, doneAt])
+  @@index([branchId, areaId, doneAt])
   @@index([saleId])
 }
 
@@ -204,4 +224,18 @@ model Tip {
   @@index([shiftId])
   @@index([saleId])
   @@index([moveId])
+}
+
+/// Clave corta con la que alguien que supervisa autoriza desde la sesión de otro.
+model SupervisorKey {
+  membershipId String     @id
+  companyId    String
+  membership   Membership @relation(fields: [membershipId, companyId], references: [id, companyId], onDelete: Cascade)
+  /// Cifrada; vacía hasta que la crea.
+  hash         String?
+  /// Fallos seguidos; al llegar al límite se bloquea un rato.
+  fails        Int        @default(0)
+  lockedUntil  DateTime?
+
+  @@unique([membershipId, companyId])
 }

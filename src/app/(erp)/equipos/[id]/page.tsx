@@ -3,6 +3,7 @@ import { pageContext } from "@/core/context";
 import { can } from "@/core/permissions";
 import { HistoryButton } from "@/modules/admin";
 import { bridgeOptions, DeviceForm, getDevice, TestDevice } from "@/modules/devices";
+import { areaOptions } from "@/modules/products";
 import { Sheet } from "@/ui/sheet";
 
 export default async function DevicePage({ params }: PageProps<"/equipos/[id]">) {
@@ -26,6 +27,7 @@ export default async function DevicePage({ params }: PageProps<"/equipos/[id]">)
       <DeviceForm
         id={id}
         device={values}
+        areas={await areaOptions(ctx)}
         bridges={await bridgeOptions(ctx, branchId, values.bridgeId)}
       />
     </Sheet>

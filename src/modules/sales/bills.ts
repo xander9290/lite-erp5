@@ -7,6 +7,7 @@ import { db, type Tx } from "@/core/db";
 import { ConfirmError, UserError } from "@/core/errors";
 import { billLabel } from "@/core/menu";
 import { Decimal, formatMoney } from "@/core/money";
+import { formatPhone } from "@/core/phone";
 import { documentFolio } from "@/core/sequence";
 import type { Prisma } from "@/generated/prisma/client";
 import { postStock } from "@/modules/inventory";
@@ -27,7 +28,7 @@ export const saveBill = (ctx: Ctx, input: BillTicketInput, send: boolean) =>
   }, LONG);
 
 /** Cuenta abierta, bloqueada. */
-async function lockBill(tx: Tx, ctx: Ctx, id: string) {
+export async function lockBill(tx: Tx, ctx: Ctx, id: string) {
   const { bill, ...sale } = await lockSale(tx, ctx.companyId, id);
   if (!bill) throw new UserError("La cuenta no existe.");
   if (sale.status !== "DRAFT")
@@ -70,7 +71,7 @@ export function moveBill(ctx: Ctx, id: string, tableId: string, confirmed = fals
     const other = table.bills.find((b) => b.saleId !== id);
     if (!other) {
       if (bill.tableId === tableId) throw new UserError(`La cuenta ya está en ${table.name}.`);
-      await bump(tx, id, { type: "TABLE", tableId, part: 1 });
+      await bump(tx, id, { type: "TABLE", tableId, part: 1, driverId: null, leftAt: null });
       await audit(tx, ctx, "update", "sale", id, { tableId: table.name });
       return { id };
     }
@@ -147,7 +148,7 @@ export function splitBill(ctx: Ctx, id: string, { quantities }: SplitInput) {
     const { bill, lines, branchId, ...sale } = await lockBill(tx, ctx, id);
     const entries = Object.entries(quantities).filter(([, q]) => Number(q));
     if (!entries.length) throw new UserError("Escribe qué pasa a la otra cuenta.");
-    const { type, tableId, name, phone, address, guests } = bill;
+    const { type, tableId, name, phone, address, guests, driverId, leftAt } = bill;
     const { _max } = await tx.bill.aggregate({
       _max: { part: true },
       where: {
@@ -175,6 +176,7 @@ export function splitBill(ctx: Ctx, id: string, { quantities }: SplitInput) {
     await tx.bill.create({
       data: {
         ...{ companyId, saleId: other.id, type, tableId, name, phone, address },
+        ...{ driverId, leftAt },
         guests: guests && 1,
         part: (_max.part ?? 1) + 1,
         version: 1,
@@ -265,9 +267,12 @@ export function cancelItems(
           quantity: new Decimal(quantity),
           modifierIds: modifierIds(line),
         });
-      await queueKitchen(tx, companyId, { saleId: id, area: item.order.area, cancelled: reason }, [
-        { name: item.name, quantity: new Decimal(quantity).toFixed(), detail: item.detail },
-      ]);
+      await queueKitchen(
+        tx,
+        companyId,
+        { saleId: id, areaId: item.order.areaId, cancelled: reason },
+        [{ name: item.name, quantity: new Decimal(quantity).toFixed(), detail: item.detail }],
+      );
     }
     const { goods } = await recipesOf(companyId, wasted, tx);
     if (goods.length)
@@ -312,6 +317,22 @@ const byName = (a: { position: number; name: string }, b: { position: number; na
 
 const open = { status: "DRAFT" as const };
 
+type PreparedLine = {
+  product: { categoryId: string | null };
+  sent: { readyAt: Date | null } | null;
+};
+
+/** En qué va la cocina con una cuenta; nada, si no lleva nada que preparar. */
+export function kitchenState(
+  lines: PreparedLine[],
+  areaOf: Awaited<ReturnType<typeof kitchenAreas>>,
+) {
+  const sent = lines.flatMap((l) => l.sent ?? []);
+  if (lines.some((l) => !l.sent && areaOf(l.product.categoryId))) return "UNSENT" as const;
+  if (sent.some((i) => !i.readyAt)) return "COOKING" as const;
+  return sent.length ? ("READY" as const) : null;
+}
+
 /** Mesas de la sucursal activa, y las cuentas para llevar y a domicilio. */
 export async function billBoard({ companyId, branchId }: Ctx) {
   const [tables, bills, areaOf] = await Promise.all([
@@ -320,10 +341,11 @@ export async function billBoard({ companyId, branchId }: Ctx) {
       where: { companyId, sale: { ...open, warehouse: { branchId } } },
       include: {
         table: true,
+        driver: true,
         sale: {
           include: {
             attendedBy: { include: { user: true } },
-            lines: { include: { sent: true, product: true } },
+            lines: { include: { sent: true, product: true }, orderBy: { position: "asc" } },
           },
         },
       },
@@ -332,7 +354,6 @@ export async function billBoard({ companyId, branchId }: Ctx) {
     kitchenAreas(companyId),
   ]);
   const show = ({ sale, ...b }: (typeof bills)[number]) => {
-    const sent = sale.lines.flatMap((l) => l.sent ?? []);
     return {
       id: sale.id,
       tableId: b.tableId,
@@ -341,13 +362,24 @@ export async function billBoard({ companyId, branchId }: Ctx) {
       guests: b.guests,
       total: formatMoney(sale.total),
       minutes: minutesSince(sale.createdAt),
-      state: sale.lines.some((l) => !l.sent && areaOf(l.product.categoryId) !== "NONE")
-        ? ("UNSENT" as const)
-        : sent.some((i) => !i.readyAt)
-          ? ("COOKING" as const)
-          : sent.length
-            ? ("READY" as const)
-            : null,
+      state: b.leftAt ? ("ON_ROUTE" as const) : kitchenState(sale.lines, areaOf),
+      isSent: sale.lines.some((l) => l.sentId),
+      items: sale.lines.map((l) => ({
+        ...receiptLine(l),
+        quantity: l.quantity.toFixed(),
+        state: kitchenState([l], areaOf),
+      })),
+      /** Solo a domicilio. */
+      delivery: b.type === "DELIVERY" && {
+        folio: sale.folio,
+        name: b.name,
+        phone: b.phone && formatPhone(b.phone),
+        address: b.address,
+        amount: sale.total.toFixed(2),
+        driver: b.driver && { id: b.driver.id, name: b.driver.name },
+        /** Desde que salió. */
+        minutesOut: b.leftAt && minutesSince(b.leftAt),
+      },
     };
   };
   const shown = bills.map(show);

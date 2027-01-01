@@ -1,6 +1,7 @@
-import { KeyRound } from "lucide-react";
+import { KeyRound, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { pageContext } from "@/core/context";
+import { can } from "@/core/permissions";
 import { hasRestaurant } from "@/core/restaurant";
 import { BranchSwitcher, CompanySwitcher } from "@/modules/admin";
 import { Dropdown } from "@/ui/dropdown";
@@ -63,6 +64,12 @@ export default async function ErpLayout({ children }: LayoutProps<"/">) {
                 <KeyRound size={16} aria-hidden="true" />
                 Cambiar contraseña
               </Link>
+              {can(permissions, "pos.supervise") && (
+                <Link href="/cuenta/clave" className="btn btn-ghost btn-sm">
+                  <ShieldCheck size={16} aria-hidden="true" />
+                  Clave de supervisor
+                </Link>
+              )}
               <SignOut />
             </div>
           </Dropdown>

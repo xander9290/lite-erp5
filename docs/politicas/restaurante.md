@@ -33,8 +33,26 @@ Es la misma [caja](punto-de-venta.md), con otra pantalla: turnos, corte, cobro, 
 - Lo enviado conserva su comanda: la cocina no la ve duplicada, y sigue en la cuenta original.
 - **En partes iguales:** es una sola venta con varios pagos, hasta 30, y una sola factura. Se divide al cobrar; el último pago lleva los centavos que sobran.
 
+## Clientes a domicilio
+- Se busca al cliente por teléfono o nombre. Al elegirlo se llenan su nombre, teléfono y domicilio; entre varios domicilios, se elige.
+- Si no existe se registra ahí mismo, con teléfono, nombre, calle, colonia y referencias. Si existe pero no tiene domicilio, se le pide. Lo hace quien toma pedidos, sin permiso de Contactos.
+- El registrado así toma la lista de precios de Público en general. Un teléfono repetido avisa y deja continuar.
+- La cuenta guarda el domicilio como estaba. También se puede escribir a mano, sin registrar a nadie.
+
+## Repartidores
+- Tablero Domicilios, en Punto de venta y con acceso desde Pedidos de Distribución: tarjetas de la sucursal, primero la más antigua, con el tiempo desde que se levantó el pedido. Se ve ámbar a los 30 minutos y rojo a los 45.
+- Etapas: en preparación, listo y en camino. Un repartidor lleva varios pedidos. Son los choferes de Flota, sin viaje, vehículo ni kilometraje.
+- Quien toma pedidos marca lo que sale. Con algo sin enviar a la cocina no sale; si la cocina no lo marca listo, avisa.
+- En camino, la cuenta no se edita. Si no se entregó, se marca y vuelve a las que esperan.
+- El cliente paga en efectivo al recibir. La tarjeta se queda hasta que el repartidor regresa y se liquida: todo lo que lleva se cobra en efectivo en el turno abierto de quien lo recibe, y desaparece. Abre el cajón una vez y no imprime tickets; se repiten desde cada venta.
+- Lo que se cobra antes de salir desaparece del tablero.
+- El envío es un cargo opcional, como un producto. El cambio que se le da al salir queda fuera por ahora.
+
 ## Comandas
-- Cada categoría va a un área: cocina, barra o ninguna. Sin elegir usa la de su categoría superior; en el primer nivel, ninguna. Solo se envía lo nuevo.
+- Las áreas de preparación las define cada empresa: empieza con Cocina y Barra, y se agregan las que haga falta, como Postres. Cada una tiene su pantalla y, si se elige, sus impresoras.
+- Cada categoría va a un área. Sin elegir usa la de su categoría superior y, si no hay, la primera área: nada deja de prepararse por un olvido. Lo que no se prepara, como un refresco, se apaga en su categoría. Solo se envía lo nuevo.
+- Un área en uso por una categoría o con comandas pendientes no se archiva, ni la última.
+- En Cuentas y Domicilios, un pedido ya enviado se consulta en una ventana con lo que lleva y en qué va cada platillo; desde ahí se abre para cambiarlo.
 - Cobrar envía lo que faltaba, también en una venta directa de la caja.
 - Lo enviado no se edita. Cancelarlo, todo o en parte, pide supervisor y motivo, y la cocina lo ve tachado. Si no queda nada, la cuenta se cancela.
 - La pantalla de cocina muestra lo pendiente de su sucursal y el tiempo de espera. Se marca listo por platillo o la comanda completa, y una terminada se puede regresar. Permiso propio: "Pantalla de cocina".
@@ -65,3 +83,5 @@ Es la misma [caja](punto-de-venta.md), con otra pantalla: turnos, corte, cobro, 
 3. Puente de dispositivos: impresoras, cajón y báscula. Programado. Ver [Punto de venta](punto-de-venta.md).
 4. Dividir cuentas y propinas. Programado.
 5. Recetas y mermas. Programado.
+6. Clientes a domicilio. Programado.
+7. Tablero de repartidores y su liquidación. Programado.

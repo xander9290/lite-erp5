@@ -3,10 +3,6 @@ import { Decimal } from "./money";
 /** El modo de una caja decide su pantalla de venta. */
 export const REGISTER_MODES = { STORE: "Miscelánea", RESTAURANT: "Restaurante" } as const;
 
-/** A dónde van las comandas de una categoría. */
-export const KITCHEN_AREAS = { KITCHEN: "Cocina", BAR: "Barra", NONE: "Ninguna" } as const;
-export type KitchenArea = keyof typeof KITCHEN_AREAS;
-
 export const BILL_TYPES = {
   TABLE: "Mesa",
   TAKEOUT: "Para llevar",

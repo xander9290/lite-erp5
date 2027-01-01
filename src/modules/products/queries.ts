@@ -10,7 +10,7 @@ import type { CustomValues } from "@/ui/custom-fields";
 import { categoryTree, MAX_LEVELS } from "./category-tree";
 import { priceWithTaxes } from "./pricing";
 import { SHIPPING_TYPES } from "@/core/shipping";
-import { groupRule, type ButtonColor, type KitchenArea, type ModifierGroup } from "@/core/menu";
+import { groupRule, type ButtonColor, type ModifierGroup } from "@/core/menu";
 import type { CatalogKind, CatalogValues, ProductValues } from "./schemas";
 
 export async function listProducts({ companyId }: Ctx, params: ListParams) {
@@ -308,6 +308,18 @@ export async function listCatalog({ companyId }: Ctx, kind: CatalogKind, params:
         `${groupRule(g)} · ${g.modifiers.map((m) => m.name).join(", ")}`;
       return { rows: rows.map((g) => ({ id: g.id, name: g.name, detail: detail(g) })), total };
     }
+    case "areas": {
+      const [rows, total] = await Promise.all([
+        db.prepArea.findMany({
+          ...args,
+          orderBy: [{ position: "asc" }, { name: "asc" }],
+          include: { categories: true },
+        }),
+        db.prepArea.count({ where }),
+      ]);
+      const detail = (a: (typeof rows)[number]) => a.categories.map((c) => c.name).join(", ");
+      return { rows: rows.map((a) => ({ id: a.id, name: a.name, detail: detail(a) })), total };
+    }
     case "impuestos": {
       const [rows, total] = await Promise.all([db.tax.findMany(args), db.tax.count({ where })]);
       const detail = (t: (typeof rows)[number]) =>
@@ -363,7 +375,8 @@ export async function getCatalog(
             color: (c.color ?? "") as ButtonColor | "",
             position: String(c.position),
             hasButton: c.hasButton,
-            area: c.area ?? ("" as const),
+            prepared: c.prepared,
+            areaId: c.areaId ?? "",
             active: c.active,
           },
         }
@@ -397,6 +410,12 @@ export async function getCatalog(
             active: g.active,
           },
         }
+      );
+    }
+    case "areas": {
+      const a = await db.prepArea.findFirst({ where });
+      return (
+        a && { kind, values: { name: a.name, position: String(a.position), active: a.active } }
       );
     }
     case "impuestos": {
@@ -443,13 +462,28 @@ export async function modifierGroups(companyId: string, productIds: string[], cl
       }));
 }
 
-/** Área a la que se envía lo de cada categoría: la suya o la de su superior. */
+/** Áreas activas; la primera recibe lo que no tiene una. */
+export const prepAreas = (companyId: string, client: Tx = db) =>
+  client.prepArea.findMany({
+    where: { companyId, active: true },
+    orderBy: [{ position: "asc" }, { name: "asc" }],
+  });
+
+export const areaOptions = async ({ companyId }: Ctx) =>
+  (await prepAreas(companyId)).map((a) => ({ value: a.id, label: a.name }));
+
+/**
+ * Área a la que se envía lo de cada categoría: la suya, la de su superior o, sin ninguna, la
+ * primera; así nada se queda sin preparar por un olvido. Nulo es lo que no se prepara.
+ */
 export async function kitchenAreas(companyId: string, client: Tx = db) {
   const categories = await client.category.findMany({ where: { companyId } });
+  const first = (await prepAreas(companyId, client)).at(0)?.id ?? null;
   const byId = new Map(categories.map((c) => [c.id, c]));
-  const areaOf = (id: string | null): KitchenArea => {
+  const areaOf = (id: string | null): string | null => {
     const c = id ? byId.get(id) : undefined;
-    return c ? (c.area ?? areaOf(c.parentId)) : "NONE";
+    if (!c) return first;
+    return c.prepared ? (c.areaId ?? areaOf(c.parentId)) : null;
   };
   return areaOf;
 }
