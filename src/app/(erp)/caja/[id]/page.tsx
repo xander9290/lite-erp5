@@ -9,11 +9,14 @@ import {
   saleInvoices,
   ticketInvoice,
 } from "@/modules/invoicing";
+import { countWaiting, weigh } from "@/modules/devices";
 import { myShift } from "@/modules/pos";
+import { setSoldOut } from "@/modules/products";
 import { AfterSale, Counter, getPending, getTicket, saleCustomer } from "@/modules/sales";
 import { Amounts, Facts, Rows } from "@/ui/document-view";
 import { Related } from "@/ui/related";
 import { Sheet, SheetActions } from "@/ui/sheet";
+import { restaurantMenu } from "../menu";
 
 const trail = [{ href: "/caja", label: "Vender" }];
 
@@ -25,6 +28,10 @@ export default async function TicketPage({ params }: PageProps<"/caja/[id]">) {
     const shift = await myShift(ctx);
     if (!shift) redirect("/turnos/nuevo");
     const { folio, values, products } = pending;
+    const menu =
+      shift.register.mode === "RESTAURANT"
+        ? await restaurantMenu(ctx, shift.warehouse.branchId)
+        : undefined;
     return (
       <Sheet fill trail={trail} title={folio}>
         <Counter
@@ -32,7 +39,10 @@ export default async function TicketPage({ params }: PageProps<"/caja/[id]">) {
           id={id}
           values={{ ...values, warehouseId: shift.warehouseId }}
           customer={await saleCustomer(ctx, values.customerId)}
-          products={products}
+          products={[...products, ...(menu?.products ?? [])]}
+          menu={menu?.buttons}
+          onSoldOut={setSoldOut}
+          weigh={shift.register.scaleId ? weigh : undefined}
           canPrice={can(ctx.permissions, "sale.price")}
         />
       </Sheet>
@@ -42,6 +52,7 @@ export default async function TicketPage({ params }: PageProps<"/caja/[id]">) {
   if (!sale) notFound();
   const invoice = await ticketInvoice(ctx, id);
   const billing = await saleInvoices(ctx, id);
+  const waiting = await countWaiting(ctx);
   const canStampNotes = can(ctx.permissions, "sale.stamp");
   /** Devoluciones de una venta ya facturada a las que les falta su nota de crédito. */
   const lacksNote = (returnId: string) => {
@@ -94,12 +105,15 @@ export default async function TicketPage({ params }: PageProps<"/caja/[id]">) {
           )}
         </>
       }
-      trail={trail}
+      trail={sale.bill ? [{ href: "/cuentas", label: "Cuentas" }] : trail}
       title={sale.folio}
       tools={
-        can(ctx.permissions, "sale.read") && (
-          <Related items={[{ href: `/ventas/${id}`, label: "Venta" }]} />
-        )
+        <Related
+          items={[
+            waiting > 0 && { href: "/impresiones", label: "Sin imprimir", count: waiting },
+            can(ctx.permissions, "sale.read") && { href: `/ventas/${id}`, label: "Venta" },
+          ]}
+        />
       }
     >
       <SheetActions>
@@ -107,6 +121,8 @@ export default async function TicketPage({ params }: PageProps<"/caja/[id]">) {
           id={id}
           folio={sale.folio}
           invoice={invoice?.stamped && !invoice.isGlobal && invoice}
+          isBill={!!sale.bill}
+          printed={!!(await myShift(ctx))?.register.printerId}
         />
         {invoice?.hasXml && !invoice.isGlobal && (
           <a
@@ -162,6 +178,8 @@ export default async function TicketPage({ params }: PageProps<"/caja/[id]">) {
         items={[
           ["Cliente", sale.customer],
           ["Caja", sale.register],
+          ["Cuenta", sale.bill],
+          ["Mesero", sale.waiter],
           ["Cajero", sale.cashier],
           ["Hora", sale.at],
           [
@@ -174,13 +192,19 @@ export default async function TicketPage({ params }: PageProps<"/caja/[id]">) {
       <Rows
         rows={sale.lines}
         columns={[
-          { label: "Producto", render: (l) => l.name },
+          { label: "Producto", render: (l) => [l.name, ...l.detail].join(" · ") },
           { label: "Cantidad", render: (l) => l.quantity, numeric: true },
           { label: "Precio", render: (l) => l.price, numeric: true },
           { label: "Importe", render: (l) => l.total, numeric: true },
         ]}
       />
-      <Amounts items={[...sale.payments, { name: "Total", amount: sale.total }]} />
+      <Amounts
+        items={[
+          ...sale.payments,
+          ...(sale.tip ? [{ name: "Incluye propina", amount: sale.tip }] : []),
+          { name: "Total", amount: sale.total },
+        ]}
+      />
     </Sheet>
   );
 }

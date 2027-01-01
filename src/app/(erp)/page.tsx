@@ -1,15 +1,17 @@
 import Link from "next/link";
 import { pageContext } from "@/core/context";
+import { hasRestaurant } from "@/core/restaurant";
 import { allowedApps } from "./apps";
 
 export default async function HomePage() {
-  const { permissions } = await pageContext();
+  const { permissions, companyId } = await pageContext();
+  const restaurant = await hasRestaurant(companyId);
   return (
     <>
       <title>Lite ERP</title>
       <h1 className="sr-only">Aplicaciones</h1>
       <ul className="mx-auto grid w-full max-w-5xl grid-cols-[repeat(auto-fit,8rem)] justify-center gap-6 p-4">
-        {allowedApps(permissions).map(({ name, icon: Icon, items }) => (
+        {allowedApps(permissions, restaurant).map(({ name, icon: Icon, items }) => (
           <li key={name} className="app-tile">
             <Link
               href={items[0].href}

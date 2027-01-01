@@ -1,24 +1,25 @@
 // Tablas que exige Better Auth.
 model User {
-  id            String       @id @default(uuid())
+  id            String         @id @default(uuid())
   name          String
-  email         String       @unique
-  emailVerified Boolean      @default(false)
+  email         String         @unique
+  emailVerified Boolean        @default(false)
   image         String?
   /// Administrador del sistema: puede crear empresas.
-  isAdmin       Boolean      @default(false)
-  createdAt     DateTime     @default(now())
-  updatedAt     DateTime     @updatedAt
+  isAdmin       Boolean        @default(false)
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
   sessions      Session[]
   accounts      Account[]
   memberships   Membership[]
   auditLogs     AuditLog[]
-  picked        Sale[]       @relation("pickedBy")
-  checked       Sale[]       @relation("checkedBy")
-  delivered     Sale[]       @relation("deliveredBy")
-  shifts        Shift[]      @relation("cashier")
-  closedShifts  Shift[]      @relation("shiftCloser")
-  cashMoves     CashMove[]   @relation("cashMoves")
+  picked        Sale[]         @relation("pickedBy")
+  checked       Sale[]         @relation("checkedBy")
+  delivered     Sale[]         @relation("deliveredBy")
+  shifts        Shift[]        @relation("cashier")
+  closedShifts  Shift[]        @relation("shiftCloser")
+  cashMoves     CashMove[]     @relation("cashMoves")
+  kitchenOrders KitchenOrder[]
 }
 
 model Session {

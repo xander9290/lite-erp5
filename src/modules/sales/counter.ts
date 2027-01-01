@@ -11,8 +11,14 @@ import { PAYMENT_METHODS } from "@/core/payment-methods";
 import { can } from "@/core/permissions";
 import { audit } from "@/core/audit";
 import type { Prisma } from "@/generated/prisma/client";
+import { readLabel } from "@/core/devices";
+import { openDrawer } from "@/modules/devices";
 import { lockOpen, shiftCash } from "@/modules/pos";
-import { getSaleValues, saleProducts } from "./queries";
+import { modifierGroups } from "@/modules/products";
+import { billLabel, modifierProblem } from "@/core/menu";
+import { sendNew } from "./kitchen";
+import { getSaleValues, lineDetail, saleProducts } from "./queries";
+import { queueTicket } from "./receipts";
 import type { ChargeInput, TicketInput, TicketReturnInput } from "./schemas";
 import {
   confirmIn,
@@ -26,23 +32,71 @@ import {
   writeSale,
 } from "./service";
 
-/** Guarda la venta de una caja como borrador, en el almacén de la caja. */
-async function writeTicket(tx: Tx, ctx: Ctx, { id, customerId, lines }: TicketInput) {
+/** Mesa bloqueada, con su cuenta abierta si tiene: nadie más la ocupa mientras tanto. */
+export async function lockTable(tx: Tx, { companyId }: Ctx, branchId: string, id: string | null) {
+  await tx.$queryRaw`SELECT 1 FROM "DiningTable" WHERE "id" = ${id} FOR UPDATE`;
+  const table = await tx.diningTable.findFirst({
+    where: { id: id ?? "", companyId, branchId, active: true },
+    include: { bills: { where: { sale: { status: "DRAFT" } }, orderBy: { part: "asc" } } },
+  });
+  if (!table) throw new UserError("La mesa no existe o está archivada.");
+  return table;
+}
+
+/** Una cuenta nueva sale del almacén de la caja de restaurante de la sucursal. */
+export async function billWarehouse(tx: Tx, { companyId, branchId }: Ctx) {
+  const register = await tx.register.findFirst({
+    where: { companyId, active: true, mode: "RESTAURANT", warehouse: { branchId, active: true } },
+    include: { warehouse: true },
+    orderBy: { name: "asc" },
+  });
+  if (!register) throw new UserError("Esta sucursal no tiene una caja de restaurante.");
+  return register.warehouse;
+}
+
+/**
+ * Guarda como borrador la venta de una caja o una cuenta. La caja siempre pide turno;
+ * una cuenta, solo al cobrarla.
+ */
+export async function writeTicket(
+  tx: Tx,
+  ctx: Ctx,
+  { id, customerId, lines, bill }: TicketInput,
+  charging = false,
+) {
   const { companyId, userId } = ctx;
   const date = today();
   // El turno no se cierra hasta que termine la transacción.
-  const shiftId = await cashShift(tx, ctx, date);
-  if (!shiftId) throw new UserError("Abre tu turno para vender.");
-  const { warehouse } = await tx.shift.findUniqueOrThrow({
-    where: { id: shiftId },
-    include: { warehouse: true },
+  const shiftId = bill && !charging ? null : await cashShift(tx, ctx, date);
+  if (!shiftId && (!bill || charging))
+    throw new UserError(`Abre tu turno para ${bill ? "cobrar" : "vender"}.`);
+  const shift =
+    shiftId &&
+    (await tx.shift.findUniqueOrThrow({
+      where: { id: shiftId },
+      include: { warehouse: true, register: true },
+    }));
+  await tx.$queryRaw`SELECT 1 FROM "Sale" WHERE "id" = ${id} FOR UPDATE`;
+  const current = await tx.sale.findFirst({
+    where: { id, companyId },
+    include: { lines: true, bill: true, warehouse: true },
   });
-  const current = await tx.sale.findFirst({ where: { id, companyId }, include: { lines: true } });
   if (current && current.status !== "DRAFT")
     throw new UserError(
       `Esta venta ya está ${current.status === "CONFIRMED" ? "cobrada" : "cancelada"}: ${current.folio}.`,
     );
-  if (current && !current.shiftId) throw new UserError("Esta venta se termina en Ventas.");
+  if (current && !current.shiftId && !current.bill)
+    throw new UserError("Esta venta se termina en Ventas.");
+  if (current && !current.bill !== !bill) throw new UserError("Ábrela de nuevo para seguirla.");
+  if (bill && bill.version !== (current?.bill?.version ?? 0))
+    throw new UserError("Otro equipo cambió esta cuenta. Ábrela de nuevo para ver lo que tiene.");
+  const warehouse =
+    (shift && shift.warehouse) || current?.warehouse || (await billWarehouse(tx, ctx));
+  if (bill?.type === "TABLE" && !current) {
+    const table = await lockTable(tx, ctx, warehouse.branchId, bill.tableId);
+    if (table.bills.length) throw new UserError(`${table.name} ya tiene una cuenta abierta.`);
+  }
+  const isRestaurant = !!bill || (!!shift && shift.register.mode === "RESTAURANT");
 
   const customer = await tx.contact.findFirst({
     where: { id: customerId, companyId, active: true, isCustomer: true },
@@ -58,6 +112,15 @@ async function writeTicket(tx: Tx, ctx: Ctx, { id, customerId, lines }: TicketIn
   if (!can(ctx.permissions, "sale.price") && !lines.every(isOwn))
     throw new UserError("No tienes permiso para cambiar el precio.");
 
+  if (isRestaurant) {
+    const ids = lines.map((l) => l.productId);
+    const groupsOf = await modifierGroups(companyId, ids, tx);
+    for (const l of lines) {
+      const problem = !l.sent && modifierProblem(groupsOf(l.productId), l.modifiers);
+      if (problem) throw new UserError(`${l.productLabel}: ${problem}`);
+    }
+  }
+
   const counter = await tx.shippingMethod.findFirst({
     where: { companyId, type: "IN_STORE", active: true },
     orderBy: { name: "asc" },
@@ -69,41 +132,68 @@ async function writeTicket(tx: Tx, ctx: Ctx, { id, customerId, lines }: TicketIn
   const me = await tx.membership.findUniqueOrThrow({
     where: { userId_companyId: { userId, companyId } },
   });
-  return {
-    shiftId,
-    sale: await writeSale(
-      tx,
-      // La sucursal es la de la caja, aunque arriba haya otra activa.
-      { ...ctx, branchId: warehouse.branchId },
-      current && id,
-      {
-        customerId,
-        customerLabel: "",
-        warehouseId: warehouse.id,
-        salespersonId: customer.salesperson?.active ? customer.salesperson.id : me.id,
-        attendedById: me.id,
-        date,
-        cfdiUse: current?.cfdiUse ?? customer.cfdiUse,
-        shippingMethodId: counter.id,
-        deliveryAddressId: null,
-        notes: current?.notes ?? "",
-        lines,
+  // Una cuenta es de quien la abrió, aunque otro la cambie o la cobre.
+  const attendedById = (bill && current?.attendedById) || me.id;
+  const sale = await writeSale(
+    tx,
+    // La sucursal es la de la caja, aunque arriba haya otra activa.
+    { ...ctx, branchId: warehouse.branchId },
+    current && id,
+    {
+      customerId,
+      customerLabel: "",
+      warehouseId: warehouse.id,
+      salespersonId: customer.salesperson?.active ? customer.salesperson.id : attendedById,
+      attendedById,
+      date,
+      cfdiUse: current?.cfdiUse ?? customer.cfdiUse,
+      shippingMethodId: counter.id,
+      deliveryAddressId: null,
+      notes: current?.notes ?? "",
+      lines,
+    },
+    { id, shiftId: shiftId || null },
+  );
+  if (bill) {
+    const { type, tableId, version, ...details } = bill;
+    await tx.bill.upsert({
+      where: { saleId: id },
+      // De mesa solo se cambia con su propia acción.
+      update: { ...details, version: { increment: 1 } },
+      create: {
+        ...details,
+        companyId,
+        saleId: id,
+        type,
+        tableId: type === "TABLE" ? tableId : null,
+        version: version + 1,
       },
-      { id, shiftId },
-    ),
-  };
+    });
+  }
+  return { sale, shiftId, isRestaurant, registerId: shift ? shift.registerId : null };
 }
 
 /** Deja la venta pendiente para retomarla después, en cualquier caja de la sucursal. */
 export const parkSale = (ctx: Ctx, input: TicketInput) =>
   db.$transaction(async (tx) => (await writeTicket(tx, ctx, input)).sale, LONG);
 
-/** Lo que entra de cada forma de pago: el efectivo cubre lo que falta y el resto es cambio. */
-function settle(total: Decimal, payments: ChargeInput["payments"]) {
-  const sum = (rows: ChargeInput["payments"]) =>
-    rows.reduce((all, p) => all.plus(p.amount), new Decimal(0));
-  const received = sum(payments.filter((p) => p.method === "CASH"));
-  const others = payments.filter((p) => p.method !== "CASH");
+/**
+ * Lo que entra de cada forma de pago: el efectivo cubre lo que falta y el resto es cambio.
+ * Cada importe incluye su propina, que va aparte de lo cobrado.
+ */
+function settle(total: Decimal, input: ChargeInput["payments"]) {
+  const rows = input.map((p) => ({
+    ...p,
+    amount: new Decimal(p.amount).minus(p.tip),
+    tip: new Decimal(p.tip),
+  }));
+  const sum = (list: typeof rows, key: "amount" | "tip" = "amount") =>
+    list.reduce((all, p) => all.plus(p[key]), new Decimal(0));
+  const inCash = rows.filter((p) => p.method === "CASH");
+  const others = rows.filter((p) => p.method !== "CASH");
+  if (others.some((p) => p.amount.isNegative()))
+    throw new UserError("La propina no puede pasar del importe de su pago.");
+  const received = sum(inCash);
   const cash = total.minus(sum(others));
   if (cash.isNegative())
     throw new UserError(
@@ -111,27 +201,59 @@ function settle(total: Decimal, payments: ChargeInput["payments"]) {
     );
   if (received.lessThan(cash))
     throw new UserError(`Faltan ${formatMoney(cash.minus(received))} por cobrar.`);
-  return [
-    ...others.map((p) => ({ ...p, amount: new Decimal(p.amount), received: null })),
-    ...(cash.isZero() ? [] : [{ method: "CASH" as const, reference: "", amount: cash, received }]),
-  ];
+  const cashTip = sum(inCash, "tip");
+  return {
+    payments: [
+      ...others.map(({ method, reference, amount }) => ({
+        ...{ method, reference, amount },
+        received: null,
+      })),
+      { method: "CASH" as const, reference: "", amount: cash, received },
+    ].filter((p) => !p.amount.isZero()),
+    tips: [
+      ...others.map(({ method, tip }) => ({ method, amount: tip, received: null })),
+      {
+        method: "CASH" as const,
+        amount: cashTip,
+        // Si además pagó en efectivo, el cambio ya cuenta ahí.
+        received: cash.isZero() ? cashTip.plus(received) : null,
+      },
+    ].filter((t) => !t.amount.isZero()),
+  };
 }
 
 /** Venta, salida de mercancía y cobro se guardan juntos, o nada. */
 export function chargeSale(ctx: Ctx, input: ChargeInput, confirmed = false) {
   return db.$transaction(async (tx) => {
-    const { sale, shiftId } = await writeTicket(tx, ctx, input);
+    const { sale, shiftId, isRestaurant, registerId } = await writeTicket(tx, ctx, input, true);
     if (!sale.total.equals(input.total))
       throw new UserError(
         `Los precios cambiaron: el total ahora es ${formatMoney(sale.total)}. Revisa y vuelve a cobrar.`,
       );
-    const payments = settle(sale.total, input.payments);
+    const { payments, tips } = settle(sale.total, input.payments);
     await confirmIn(tx, ctx, sale.id, confirmed, true);
     for (const { amount, received, ...payment } of payments)
       await savePayment(tx, ctx, sale, { ...payment, date: today() }, [{ sale, amount }], {
-        shiftId,
+        shiftId: shiftId!,
         received,
       });
+    if (tips.length) {
+      await tx.tip.createMany({
+        data: tips.map((t) => ({
+          ...t,
+          companyId: ctx.companyId,
+          saleId: sale.id,
+          shiftId: shiftId!,
+        })),
+      });
+      await audit(tx, ctx, "update", "sale", sale.id, {
+        tip: tips.map((t) => `${formatMoney(t.amount)} ${PAYMENT_METHODS[t.method]}`).join(", "),
+      });
+    }
+    if (isRestaurant) await sendNew(tx, ctx, sale.id);
+    if ([...payments, ...tips].some((p) => p.method === "CASH"))
+      await openDrawer(tx, ctx.companyId, registerId!, sale.folio);
+    await queueTicket(tx, ctx, sale.id, registerId!);
     return sale;
   }, LONG);
 }
@@ -220,6 +342,8 @@ export function returnTicket(
         [{ sale, amount: refund.negated() }],
         { shiftId, received: null },
       );
+      if (method === "CASH")
+        await openDrawer(tx, ctx.companyId, shift.registerId, `Reembolso ${sale.folio}`);
     }
     if (!confirmed)
       throw new ConfirmError(
@@ -260,7 +384,18 @@ export async function counterProducts(ctx: Ctx, q: string) {
       OR: [{ barcode: text }, { sku: { equals: text, mode: "insensitive" } }],
     },
   });
-  const exact = same.find((p) => p.barcode === text) ?? same[0];
+  let exact = same.find((p) => p.barcode === text) ?? same.at(0);
+  // La etiqueta de una báscula trae la clave del producto y su peso o importe.
+  const { labelFormat } = await db.company.findUniqueOrThrow({ where: { id: ctx.companyId } });
+  const label = exact ? null : readLabel(labelFormat, text);
+  if (label) {
+    const keys = [label.key, String(Number(label.key))];
+    exact =
+      (await db.product.findFirst({
+        where: { ...sellable, OR: [{ sku: { in: keys } }, { barcode: { in: keys } }] },
+        orderBy: { id: "asc" },
+      })) ?? undefined;
+  }
   const found = exact
     ? [exact]
     : await db.product.findMany({
@@ -274,6 +409,8 @@ export async function counterProducts(ctx: Ctx, q: string) {
   );
   return {
     exact: !!exact,
+    /** Peso o importe que trae la etiqueta. */
+    label: exact ? label : null,
     products: found.map((p) => ({
       ...data.find((d) => d.id === p.id)!,
       label: `${p.name} · ${p.sku}`,
@@ -351,15 +488,29 @@ export async function getPending(ctx: Ctx, id: string) {
   );
 }
 
+type ReceiptLine = Prisma.SaleLineGetPayload<object>;
+
+/** Línea como se imprime para el cliente. El precio lleva impuestos. */
+export const receiptLine = (l: ReceiptLine) => ({
+  id: l.id,
+  name: l.lotCode ? `${l.name} · ${l.lotCode}` : l.name,
+  detail: lineDetail(l),
+  quantity: `${l.quantity.toFixed()} ${l.symbol}`,
+  price: formatMoney(l.total.div(l.quantity).toDecimalPlaces(2)),
+  discount: l.discount.isZero() ? "" : `${l.discount.toFixed()} %`,
+  total: formatMoney(l.total),
+});
+
 /** Venta cobrada en caja, con lo que va en el ticket. Los precios llevan impuestos. */
-export async function getTicket(ctx: Ctx, id: string) {
-  const s = await db.sale.findFirst({
+export async function getTicket(ctx: Ctx, id: string, tx: Tx = db) {
+  const s = await tx.sale.findFirst({
     where: { ...visibleTicket(ctx, id), confirmedAt: { not: null } },
     include: {
       warehouse: { include: { branch: true } },
       customer: { select: { isGeneric: true } },
       attendedBy: { include: { user: true } },
-      shift: { include: { register: true } },
+      shift: { include: { register: true, cashier: true } },
+      bill: { include: { table: true } },
       lines: {
         orderBy: { position: "asc" },
         include: {
@@ -369,6 +520,7 @@ export async function getTicket(ctx: Ctx, id: string) {
       },
       returns: { where: { cancelledAt: null }, orderBy: { createdAt: "asc" } },
       payments: { include: { payment: true }, orderBy: { payment: { createdAt: "asc" } } },
+      tips: { where: { cancelledAt: null }, orderBy: { createdAt: "asc" } },
     },
   });
   if (!s) return null;
@@ -379,10 +531,10 @@ export async function getTicket(ctx: Ctx, id: string) {
   // Solo lo que se cobró en la caja: un reembolso posterior no es de este ticket.
   const live = s.payments.map((l) => l.payment).filter((p) => !p.cancelledAt);
   const payments = live.filter((p) => p.shiftId === s.shiftId && p.amount.isPositive());
-  const change = payments.reduce(
-    (sum, p) => (p.received ? sum.plus(p.received).minus(p.amount) : sum),
-    new Decimal(0),
-  );
+  const sumOf = (amounts: Decimal[]) => amounts.reduce((a, b) => a.plus(b), new Decimal(0));
+  const paid = [...payments, ...s.tips];
+  const change = sumOf(paid.map((p) => (p.received ?? p.amount).minus(p.amount)));
+  const tip = sumOf(s.tips.map((t) => t.amount));
   return {
     folio: s.folio,
     cancelled: s.status === "CANCELLED",
@@ -390,18 +542,15 @@ export async function getTicket(ctx: Ctx, id: string) {
     at: formatDateTime(s.confirmedAt!),
     branch: s.warehouse.branch,
     register: s.shift!.register.name,
-    cashier: s.attendedBy.user.name,
+    cashier: s.shift!.cashier.name,
+    bill: s.bill && billLabel(s.bill),
+    waiter: s.bill && s.attendedBy.user.name,
     customer: s.customerName,
     /** El nombre del público en general no le dice nada al cliente. */
     isGeneric: s.customer.isGeneric,
     customerTaxId: s.customerTaxId,
     lines: s.lines.map((l) => ({
-      id: l.id,
-      name: l.lotCode ? `${l.name} · ${l.lotCode}` : l.name,
-      quantity: `${l.quantity.toFixed()} ${l.symbol}`,
-      price: formatMoney(l.total.div(l.quantity).toDecimalPlaces(2)),
-      discount: l.discount.isZero() ? "" : `${l.discount.toFixed()} %`,
-      total: formatMoney(l.total),
+      ...receiptLine(l),
       /** Lo que aún se puede devolver. */
       left: l.returns.reduce((sum, r) => sum.minus(r.quantity), l.quantity).toFixed(),
       decimals: l.product.unit.allowsDecimals,
@@ -426,19 +575,20 @@ export async function getTicket(ctx: Ctx, id: string) {
     method: [...payments].sort((x, y) => y.amount.comparedTo(x.amount))[0]?.method ?? "CASH",
     taxes: [...taxes].map(([name, amount]) => ({ name, amount: formatMoney(amount) })),
     total: formatMoney(s.total),
-    payments: payments.map((p) => ({
-      id: p.id,
-      name: PAYMENT_METHODS[p.method],
-      amount: formatMoney(p.received ?? p.amount),
+    tip: tip.isZero() ? null : formatMoney(tip),
+    /** Lo que entregó en cada forma de pago, con su propina. */
+    payments: [...Map.groupBy(paid, (p) => p.method)].map(([method, rows]) => ({
+      name: PAYMENT_METHODS[method],
+      amount: formatMoney(sumOf(rows.map((p) => p.received ?? p.amount))),
     })),
     change: formatMoney(change),
   };
 }
 
 /** Marca la primera impresión del ticket; `false` si esta ya es una copia. */
-export const takeOriginal = async (ctx: Ctx, id: string) =>
+export const takeOriginal = async (ctx: Ctx, id: string, tx: Tx = db) =>
   (
-    await db.sale.updateMany({
+    await tx.sale.updateMany({
       where: { ...visibleTicket(ctx, id), confirmedAt: { not: null }, ticketAt: null },
       data: { ticketAt: new Date() },
     })

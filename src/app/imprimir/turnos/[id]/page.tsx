@@ -44,6 +44,30 @@ export default async function PrintShiftPage({ params }: PageProps<"/imprimir/tu
           </tbody>
         </table>
       )}
+      {shift.waiters.length > 0 && (
+        <table className="mt-6 table break-inside-avoid table-sm">
+          <thead>
+            <tr>
+              <th>Propinas</th>
+              <th className="text-right">Importe</th>
+              <th className="text-right">Entregado</th>
+              <th className="text-right">Por entregar</th>
+            </tr>
+          </thead>
+          <tbody>
+            {shift.waiters.map((w) => (
+              <tr key={w.id}>
+                <td>{w.name}</td>
+                {[w.total, w.paid, w.left].map((amount, i) => (
+                  <td key={i} className="text-right tabular-nums">
+                    {amount}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
       {moves.length > 0 && (
         <table className="mt-6 table table-sm">
           <thead>

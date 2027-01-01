@@ -4,11 +4,12 @@ import type { Ctx } from "@/core/context";
 import { formatDateTime } from "@/core/dates";
 import { db } from "@/core/db";
 import { contains, inDays, pageArgs, sortBy, type ListParams } from "@/core/list";
-import { formatMoney, type Decimal } from "@/core/money";
+import { Decimal, formatMoney } from "@/core/money";
+import { REGISTER_MODES } from "@/core/menu";
 import { can } from "@/core/permissions";
 import { PAYMENT_METHODS } from "@/core/payment-methods";
 import type { PaymentMethod, Prisma } from "@/generated/prisma/client";
-import type { RegisterValues } from "./schemas";
+import type { RegisterValues, TableValues } from "./schemas";
 import { shiftCash } from "./service";
 
 const differenceLabel = (d: Decimal | null) =>
@@ -45,6 +46,7 @@ export async function listRegisters(ctx: Ctx, params: ListParams) {
       id: r.id,
       name: r.name,
       warehouse: r.warehouse.name,
+      mode: REGISTER_MODES[r.mode],
       branch: r.warehouse.branch.name,
       cashier: r.shifts[0]?.cashier.name,
     })),
@@ -61,9 +63,39 @@ export async function getRegister(ctx: Ctx, id: string) {
   const values: RegisterValues | null = r && {
     name: r.name,
     warehouseId: r.warehouseId,
+    mode: r.mode,
+    printerId: r.printerId ?? "",
+    hasDrawer: r.hasDrawer,
+    scaleId: r.scaleId ?? "",
     active: r.active,
   };
   return r && values && { values, branchId: r.warehouse.branchId };
+}
+
+export async function listTables(ctx: Ctx, params: ListParams) {
+  const { q, filters } = params;
+  const where = {
+    companyId: ctx.companyId,
+    branchId: ctx.branchId,
+    active: filters.estado !== "archivadas",
+    ...(q && { OR: [{ name: contains(q) }, { zone: contains(q) }] }),
+  };
+  const [rows, total] = await Promise.all([
+    db.diningTable.findMany({
+      where,
+      orderBy: [{ zone: "asc" }, { position: "asc" }, { name: "asc" }],
+      ...pageArgs(params),
+    }),
+    db.diningTable.count({ where }),
+  ]);
+  return { rows, total };
+}
+
+export async function getTableValues(ctx: Ctx, id: string): Promise<TableValues | null> {
+  const t = await db.diningTable.findFirst({
+    where: { id, companyId: ctx.companyId, branchId: { in: ctx.branchIds } },
+  });
+  return t && { name: t.name, zone: t.zone, position: String(t.position), active: t.active };
 }
 
 /** Cajas de la sucursal activa donde se puede abrir un turno. */
@@ -88,7 +120,8 @@ export const myShift = ({ companyId, userId }: Ctx) =>
       id: true,
       folio: true,
       warehouseId: true,
-      register: { select: { name: true } },
+      warehouse: { select: { branchId: true } },
+      register: { select: { name: true, mode: true, printerId: true, scaleId: true } },
     },
   });
 
@@ -177,6 +210,10 @@ export async function getShift(ctx: Ctx, id: string) {
         include: { lines: { include: { sale: { select: { folio: true } } } } },
         orderBy: { createdAt: "asc" },
       },
+      tips: {
+        include: { sale: { include: { attendedBy: { include: { user: true } } } } },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      },
     },
   });
   if (!s) return null;
@@ -193,11 +230,25 @@ export async function getShift(ctx: Ctx, id: string) {
         otherPayments: (s.otherPayments ?? {}) as Record<string, string>,
       }
     : await shiftCash(db, s);
-  const expected = s.openingCash.plus(collected).minus(refunded).plus(deposited).minus(withdrawn);
+  // Con el turno cerrado ya no cambian.
+  const tips = s.tips.filter((t) => !t.cancelledAt);
+  const tipsOf = (rows: typeof tips) => rows.reduce((sum, t) => sum.plus(t.amount), new Decimal(0));
+  const cashTips = tipsOf(tips.filter((t) => t.method === "CASH"));
+  const expected = s.openingCash
+    .plus(collected)
+    .minus(refunded)
+    .plus(cashTips)
+    .plus(deposited)
+    .minus(withdrawn);
+  const otherTips = Map.groupBy(
+    tips.filter((t) => t.method !== "CASH"),
+    (t) => t.method,
+  );
   return {
     folio: s.folio,
     branch: s.warehouse.branch.name,
     register: s.register.name,
+    hasDrawer: s.register.hasDrawer && !!s.register.printerId,
     cashier: s.cashier.name,
     openedAt: formatDateTime(s.openedAt),
     closedAt: s.closedAt && formatDateTime(s.closedAt),
@@ -215,6 +266,7 @@ export async function getShift(ctx: Ctx, id: string) {
           { name: "Fondo inicial", amount: formatMoney(s.openingCash) },
           { name: "Cobros en efectivo", amount: formatMoney(collected) },
           { name: "Reembolsos en efectivo", amount: formatMoney(refunded.negated()) },
+          ...(tips.length ? [{ name: "Propinas en efectivo", amount: formatMoney(cashTips) }] : []),
           { name: "Entradas", amount: formatMoney(deposited) },
           { name: "Retiros", amount: formatMoney(withdrawn.negated()) },
           { name: "Debe haber", amount: formatMoney(expected) },
@@ -228,10 +280,40 @@ export async function getShift(ctx: Ctx, id: string) {
     /** Lo cobrado sin efectivo, por forma de pago. */
     others: blind
       ? []
-      : Object.entries(otherPayments).map(([method, amount]) => ({
-          name: PAYMENT_METHODS[method as PaymentMethod],
-          amount: formatMoney(amount),
-        })),
+      : [
+          ...Object.entries(otherPayments).map(([method, amount]) => ({
+            name: PAYMENT_METHODS[method as PaymentMethod],
+            amount: formatMoney(amount),
+          })),
+          ...[...otherTips].map(([method, rows]) => ({
+            name: `Propinas en ${PAYMENT_METHODS[method].toLowerCase()}`,
+            amount: formatMoney(tipsOf(rows)),
+          })),
+        ],
+    tips: s.tips.map((t) => ({
+      id: t.id,
+      at: formatDateTime(t.createdAt),
+      saleId: t.saleId,
+      folio: t.sale.folio,
+      waiter: t.sale.attendedBy.user.name,
+      method: PAYMENT_METHODS[t.method],
+      amount: formatMoney(t.amount),
+      cancelled: !!t.cancelledAt,
+      paid: !!t.moveId,
+    })),
+    /** Propinas por mesero. */
+    waiters: [...Map.groupBy(tips, (t) => t.sale.attendedById)].map(([id, rows]) => {
+      const left = tipsOf(rows.filter((t) => !t.moveId));
+      const total = tipsOf(rows);
+      return {
+        id,
+        name: rows[0].sale.attendedBy.user.name,
+        total: formatMoney(total),
+        paid: formatMoney(total.minus(left)),
+        left: formatMoney(left),
+        isPaid: left.isZero(),
+      };
+    }),
     sales: s.sales.map((v) => ({
       id: v.id,
       folio: v.folio,

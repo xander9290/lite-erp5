@@ -44,6 +44,8 @@ export default async function SalePage({ params }: PageProps<"/ventas/[id]">) {
     ? await countDocuments(ctx, sale.folio, branchId)
     : 0;
   const invoices = await saleInvoices(ctx, id);
+  // La puede consultar, cobrar y facturar cualquiera con el permiso; lo demás, su sucursal.
+  const isMine = ctx.branchIds.includes(branchId);
   const status = (
     <>
       {steps}
@@ -59,6 +61,9 @@ export default async function SalePage({ params }: PageProps<"/ventas/[id]">) {
               href: `/pedidos/${id}`,
               label: "Pedido",
             },
+          sale.openBill &&
+            isMine &&
+            can(ctx.permissions, "pos.order") && { href: `/cuentas/${id}`, label: "Cuenta" },
           moves > 0 && {
             href: `/movimientos?q=${sale.folio}&sucursal=${branchId}`,
             label: "Movimientos",
@@ -70,10 +75,8 @@ export default async function SalePage({ params }: PageProps<"/ventas/[id]">) {
     </>
   );
   const tools = can(ctx.permissions, "audit.read") && <HistoryButton entity="sale" id={id} />;
-  // La puede consultar, cobrar y facturar cualquiera con el permiso; lo demás, su sucursal.
-  const isMine = ctx.branchIds.includes(branchId);
-  const canWrite = isMine && can(ctx.permissions, "sale.write");
-  const canConfirm = isMine && can(ctx.permissions, "sale.confirm");
+  const canWrite = isMine && !sale.openBill && can(ctx.permissions, "sale.write");
+  const canConfirm = isMine && !sale.openBill && can(ctx.permissions, "sale.confirm");
 
   if (sale.status === "DRAFT" && canWrite) {
     const values = (await getSaleValues(ctx, id))!;
@@ -253,7 +256,10 @@ export default async function SalePage({ params }: PageProps<"/ventas/[id]">) {
       <Rows
         rows={sale.lines}
         columns={[
-          { label: "Producto", render: (l) => `${l.name} · ${l.sku}` },
+          {
+            label: "Producto",
+            render: (l) => [`${l.name} · ${l.sku}`, l.detail].filter(Boolean).join(" · "),
+          },
           hasLots && { label: "Lote o serie", render: (l) => l.lotCode },
           { label: "Cantidad", render: (l) => l.quantity, numeric: true },
           hasReturns && { label: "Devuelto", render: (l) => l.returned, numeric: true },

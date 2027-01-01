@@ -95,12 +95,14 @@ export function SaleForm(props: Props) {
     const product = await getSaleProduct(id).catch(() => undefined);
     if (!product || form.getValues(`lines.${row}.productId`) !== id) return;
     setProducts((all) => new Map(all).set(id, product));
+    form.setValue(`lines.${row}.modifiers`, []);
+    form.setValue(`lines.${row}.note`, "");
     const first = product.stock.find((s) => s.warehouseId === form.getValues("warehouseId"));
     form.setValue(`lines.${row}.lotCode`, (product.tracked && first?.lotCode) || "");
   }
 
   return (
-    <Form
+    <Form<SaleValues>
       schema={saleSchema}
       defaultValues={
         sale?.values ?? {

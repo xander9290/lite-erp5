@@ -301,6 +301,32 @@ export async function getProductLocations(ctx: Ctx, productId: string) {
 export const usesLots = async ({ companyId }: Ctx) =>
   !!(await db.product.findFirst({ where: { companyId, tracking: { not: "NONE" } } }));
 
+/** Bienes activos con receta, y lo que lleva una tanda. */
+export const preparable = async ({ companyId }: Ctx) =>
+  (
+    await db.product.findMany({
+      where: { companyId, active: true, type: "GOOD", ingredients: { some: {} } },
+      include: {
+        unit: true,
+        ingredients: {
+          orderBy: { position: "asc" },
+          include: { ingredient: { include: { unit: true } } },
+        },
+      },
+      orderBy: { name: "asc" },
+    })
+  ).map((p) => ({
+    value: p.id,
+    label: `${p.name} · ${p.sku}`,
+    symbol: p.unit.symbol,
+    yields: p.recipeYield.toFixed(),
+    ingredients: p.ingredients.map((r) => ({
+      name: r.ingredient.name,
+      symbol: r.ingredient.unit.symbol,
+      quantity: r.quantity.toFixed(),
+    })),
+  }));
+
 export const searchGoods = async ({ companyId }: Ctx, q: string) =>
   (
     await db.product.findMany({
@@ -779,7 +805,8 @@ export async function getDocument(ctx: Ctx, id: string) {
     lines: d.lines.map((l) => ({
       productId: l.productId,
       productLabel: `${l.product.name} · ${l.product.sku}`,
-      quantity: l.quantity.toFixed(),
+      // En una preparación unas líneas salen y otra entra.
+      quantity: `${d.type !== "PREPARE" ? "" : l.produced ? "+" : "-"}${l.quantity.toFixed()}`,
       lotCode: l.lotCode ?? "",
       expiresAt: dateText(l.expiresAt),
       unitCost: canCost(ctx) && l.unitCost ? decimalText(l.unitCost) : "",

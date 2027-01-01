@@ -1,13 +1,16 @@
 import "server-only";
 import type { Ctx } from "@/core/context";
-import { db } from "@/core/db";
+import { db, type Tx } from "@/core/db";
 import type { Prisma } from "@/generated/prisma/client";
 import { contains, pageArgs, sortBy, type ListParams } from "@/core/list";
-import { decimalText, formatMoney } from "@/core/money";
+import { hasRestaurant } from "@/core/restaurant";
+import { Decimal, decimalText, formatMoney } from "@/core/money";
+import { can } from "@/core/permissions";
 import type { CustomValues } from "@/ui/custom-fields";
 import { categoryTree, MAX_LEVELS } from "./category-tree";
 import { priceWithTaxes } from "./pricing";
 import { SHIPPING_TYPES } from "@/core/shipping";
+import { groupRule, type ButtonColor, type KitchenArea, type ModifierGroup } from "@/core/menu";
 import type { CatalogKind, CatalogValues, ProductValues } from "./schemas";
 
 export async function listProducts({ companyId }: Ctx, params: ListParams) {
@@ -79,11 +82,84 @@ export const searchProducts = async (
     label: `${p.name} · ${p.sku}${use ? "" : ` · ${formatMoney(p.price)}`}`,
   }));
 
+/** Lleva la unidad, que es en la que se escribe la cantidad. */
+const ingredientLabel = (p: { name: string; sku: string; unit: { symbol: string } }) =>
+  `${p.name} · ${p.sku} · ${p.unit.symbol}`;
+
+export const searchIngredients = async ({ companyId }: Ctx, q: string) =>
+  (
+    await db.product.findMany({
+      where: {
+        ...{ companyId, active: true, type: "GOOD", tracking: "NONE" },
+        OR: [{ name: contains(q) }, { sku: contains(q) }, { barcode: contains(q) }],
+      },
+      include: { unit: true },
+      orderBy: [{ name: "asc" }, { id: "asc" }],
+      take: 20,
+    })
+  ).map((p) => ({ value: p.id, label: ingredientLabel(p) }));
+
+/**
+ * Lo que gasta preparar unas líneas: las recetas de sus platillos y los extras que llevan ingrediente. `costs` es
+ * el costo de una unidad de cada línea, y `goods`, todo lo que sale de las existencias.
+ */
+export async function recipesOf(
+  companyId: string,
+  lines: { productId: string; quantity: Decimal; modifierIds: string[] }[],
+  client: Tx = db,
+) {
+  const include = { ingredient: true };
+  const [recipes, extras] = await Promise.all([
+    client.recipeLine.findMany({
+      // Un bien con receta ya gastó lo suyo al prepararse.
+      where: {
+        companyId,
+        productId: { in: lines.map((l) => l.productId) },
+        product: { type: "SERVICE" },
+      },
+      include,
+    }),
+    client.modifier.findMany({
+      where: {
+        ...{ companyId, ingredientId: { not: null } },
+        id: { in: lines.flatMap((l) => l.modifierIds) },
+      },
+      include,
+    }),
+  ]);
+  const goods = new Map<string, Decimal>();
+  const costs = lines.map(({ productId, quantity, modifierIds }) => {
+    const used = [
+      ...recipes.filter((r) => r.productId === productId),
+      ...extras.filter((m) => modifierIds.includes(m.id)),
+    ];
+    return used.reduce((cost, { ingredient, quantity: each }) => {
+      const { id } = ingredient!;
+      goods.set(id, quantity.times(each!).plus(goods.get(id) ?? 0));
+      return cost.plus(ingredient!.cost.times(each!));
+    }, new Decimal(0));
+  });
+  return {
+    costs,
+    goods: [...goods]
+      .map(([productId, q]) => ({ productId, quantity: q.toDecimalPlaces(4), lotCode: null }))
+      .filter((g) => !g.quantity.isZero()),
+  };
+}
+
 /** Producto con la forma que espera el formulario. */
 export async function getProduct({ companyId }: Ctx, id: string): Promise<ProductValues | null> {
   const p = await db.product.findFirst({
     where: { id, companyId },
-    include: { taxes: true, units: { orderBy: { factor: "asc" } } },
+    include: {
+      taxes: true,
+      units: { orderBy: { factor: "asc" } },
+      ingredients: {
+        orderBy: { position: "asc" },
+        include: { ingredient: { include: { unit: true } } },
+      },
+      modifierGroups: { orderBy: { position: "asc" } },
+    },
   });
   return (
     p && {
@@ -103,6 +179,15 @@ export async function getProduct({ companyId }: Ctx, id: string): Promise<Produc
       price: decimalText(p.price),
       units: p.units.map((u) => ({ name: u.name, factor: u.factor.toFixed() })),
       taxIds: p.taxes.map((t) => t.taxId),
+      ingredients: p.ingredients.map((r) => ({
+        ingredientId: r.ingredientId,
+        ingredientLabel: ingredientLabel(r.ingredient),
+        quantity: r.quantity.toFixed(),
+      })),
+      recipeYield: p.recipeYield.toFixed(),
+      position: String(p.position),
+      hasButton: p.hasButton,
+      modifierGroupIds: p.modifierGroups.map((g) => g.groupId),
       active: p.active,
       custom: p.custom as CustomValues,
     }
@@ -110,15 +195,27 @@ export async function getProduct({ companyId }: Ctx, id: string): Promise<Produc
 }
 
 /** Opciones activas para el formulario, más las que `product` ya usa aunque estén archivadas. */
-export async function productOptions({ companyId }: Ctx, product?: ProductValues) {
+export async function productOptions(
+  { companyId, permissions }: Ctx,
+  product?: ProductValues,
+  id?: string,
+) {
   const query = (ids: string[] = []) => ({
     where: { companyId, OR: [{ active: true }, { id: { in: ids } }] },
     orderBy: { name: "asc" as const },
   });
-  const [units, categories, taxes] = await Promise.all([
+  const [units, categories, taxes, groups, restaurant, recipe] = await Promise.all([
     db.unit.findMany(query(product && [product.unitId])),
     db.category.findMany({ where: { companyId } }),
     db.tax.findMany(query(product?.taxIds)),
+    db.modifierGroup.findMany(query(product?.modifierGroupIds)),
+    hasRestaurant(companyId),
+    id && product?.ingredients?.length && can(permissions, "stock.cost")
+      ? db.recipeLine.findMany({
+          where: { companyId, productId: id },
+          include: { ingredient: true, product: true },
+        })
+      : null,
   ]);
   return {
     units: units.map((u) => ({ value: u.id, label: `${u.name} (${u.symbol})` })),
@@ -132,6 +229,18 @@ export async function productOptions({ companyId }: Ctx, product?: ProductValues
       kind: t.kind,
       isDefault: t.isDefault,
     })),
+    modifierGroups: groups.map((g) => ({ value: g.id, label: g.name })),
+    /** Muestra lo que solo usan las cajas de restaurante. */
+    restaurant,
+    /** De una unidad con la receta guardada y los costos de hoy. */
+    recipeCost:
+      recipe &&
+      formatMoney(
+        recipe
+          .reduce((sum, r) => sum.plus(r.ingredient.cost.times(r.quantity)), new Decimal(0))
+          .div(product!.type === "GOOD" ? recipe[0].product.recipeYield : 1)
+          .toDecimalPlaces(2),
+      ),
   };
 }
 
@@ -187,6 +296,18 @@ export async function listCatalog({ companyId }: Ctx, kind: CatalogKind, params:
         total: found.length,
       };
     }
+    case "modificadores": {
+      const [rows, total] = await Promise.all([
+        db.modifierGroup.findMany({
+          ...args,
+          include: { modifiers: { orderBy: { position: "asc" } } },
+        }),
+        db.modifierGroup.count({ where }),
+      ]);
+      const detail = (g: (typeof rows)[number]) =>
+        `${groupRule(g)} · ${g.modifiers.map((m) => m.name).join(", ")}`;
+      return { rows: rows.map((g) => ({ id: g.id, name: g.name, detail: detail(g) })), total };
+    }
     case "impuestos": {
       const [rows, total] = await Promise.all([db.tax.findMany(args), db.tax.count({ where })]);
       const detail = (t: (typeof rows)[number]) =>
@@ -233,7 +354,50 @@ export async function getCatalog(
     }
     case "categorias": {
       const c = await db.category.findFirst({ where });
-      return c && { kind, values: { name: c.name, parentId: c.parentId ?? "", active: c.active } };
+      return (
+        c && {
+          kind,
+          values: {
+            name: c.name,
+            parentId: c.parentId ?? "",
+            color: (c.color ?? "") as ButtonColor | "",
+            position: String(c.position),
+            hasButton: c.hasButton,
+            area: c.area ?? ("" as const),
+            active: c.active,
+          },
+        }
+      );
+    }
+    case "modificadores": {
+      const g = await db.modifierGroup.findFirst({
+        where,
+        include: {
+          modifiers: {
+            orderBy: { position: "asc" },
+            include: { ingredient: { include: { unit: true } } },
+          },
+        },
+      });
+      return (
+        g && {
+          kind,
+          values: {
+            name: g.name,
+            minimum: String(g.minimum),
+            maximum: g.maximum === null ? "" : String(g.maximum),
+            modifiers: g.modifiers.map((m) => ({
+              id: m.id,
+              name: m.name,
+              price: m.price.toFixed(2),
+              ingredientId: m.ingredientId ?? "",
+              ingredientLabel: m.ingredient ? ingredientLabel(m.ingredient) : "",
+              quantity: m.quantity?.toFixed() ?? "",
+            })),
+            active: g.active,
+          },
+        }
+      );
     }
     case "impuestos": {
       const t = await db.tax.findFirst({
@@ -259,3 +423,79 @@ export async function getCatalog(
     }
   }
 }
+
+/** Grupos activos de cada producto, en el orden en que se preguntan. */
+export async function modifierGroups(companyId: string, productIds: string[], client: Tx = db) {
+  const rows = await client.productModifierGroup.findMany({
+    where: { companyId, productId: { in: productIds }, group: { active: true } },
+    include: { group: { include: { modifiers: { orderBy: { position: "asc" } } } } },
+    orderBy: { position: "asc" },
+  });
+  return (productId: string): ModifierGroup[] =>
+    rows
+      .filter((r) => r.productId === productId)
+      .map(({ group: g }) => ({
+        id: g.id,
+        name: g.name,
+        minimum: g.minimum,
+        maximum: g.maximum,
+        options: g.modifiers.map((m) => ({ id: m.id, name: m.name, price: m.price.toFixed(2) })),
+      }));
+}
+
+/** Área a la que se envía lo de cada categoría: la suya o la de su superior. */
+export async function kitchenAreas(companyId: string, client: Tx = db) {
+  const categories = await client.category.findMany({ where: { companyId } });
+  const byId = new Map(categories.map((c) => [c.id, c]));
+  const areaOf = (id: string | null): KitchenArea => {
+    const c = id ? byId.get(id) : undefined;
+    return c ? (c.area ?? areaOf(c.parentId)) : "NONE";
+  };
+  return areaOf;
+}
+
+/** Botones de una caja de restaurante: categorías y productos a la venta. */
+export async function menuButtons({ companyId }: Ctx, branchId: string) {
+  const order = [{ position: "asc" as const }, { name: "asc" as const }];
+  const [all, products] = await Promise.all([
+    db.category.findMany({ where: { companyId }, orderBy: order }),
+    db.product.findMany({
+      where: { companyId, active: true, isSold: true, hasButton: true },
+      orderBy: order,
+      include: {
+        soldOut: { where: { branchId } },
+      },
+    }),
+  ]);
+  const byId = new Map(all.map((c) => [c.id, c]));
+  const colorOf = (id: string | null): ButtonColor => {
+    const c = id ? byId.get(id) : undefined;
+    return c ? ((c.color as ButtonColor | null) ?? colorOf(c.parentId)) : "neutral";
+  };
+  /** Ocultar una categoría oculta todo lo que tiene dentro. */
+  const shown = (id: string | null): boolean => {
+    const c = id ? byId.get(id) : undefined;
+    return !c || (c.hasButton && shown(c.parentId));
+  };
+  const visible = products.filter((p) => shown(p.categoryId));
+  const used = new Set<string>();
+  for (const p of visible)
+    for (let c = p.categoryId && byId.get(p.categoryId); c; c = c.parentId && byId.get(c.parentId))
+      used.add(c.id);
+  return {
+    branchId,
+    categories: all
+      .filter((c) => used.has(c.id))
+      .map((c) => ({ id: c.id, name: c.name, parentId: c.parentId, color: colorOf(c.id) })),
+    products: visible.map((p) => ({
+      id: p.id,
+      name: p.name,
+      label: `${p.name} · ${p.sku}`,
+      categoryId: p.categoryId,
+      color: colorOf(p.categoryId),
+      soldOut: p.soldOut.length > 0,
+    })),
+  };
+}
+
+export type Menu = Awaited<ReturnType<typeof menuButtons>>;

@@ -1,6 +1,7 @@
 "use client";
 import { useWatch, type UseFormReturn } from "react-hook-form";
 import { showDate } from "@/core/dates";
+import { chosenModifiers } from "@/core/menu";
 import { Decimal, decimalText, formatMoney } from "@/core/money";
 import { NumberField } from "@/ui/number-field";
 import { priceLines } from "../pricing";
@@ -16,6 +17,18 @@ export function usePricedLines(form: SaleForm, products: Products) {
   const lines = useWatch({ control: form.control, name: "lines" });
   return { lines, amounts: priceLines(lines, products) };
 }
+
+/** Modificadores y nota de una línea, como "Término medio, sin sal". */
+export const lineDetail = (
+  { modifiers = [], note, sent }: Pick<SaleValues["lines"][number], "modifiers" | "note" | "sent">,
+  product?: SaleProduct,
+) =>
+  [
+    ...(sent?.modifiers ?? chosenModifiers(product?.groups ?? [], modifiers)).map((m) => m.name),
+    note,
+  ]
+    .filter(Boolean)
+    .join(", ");
 
 export function PriceSourceCell({
   form,
@@ -38,7 +51,7 @@ export function PriceSourceCell({
       onChange={(e) => {
         const source = e.target.value;
         // El precio libre parte del que ya tenía la línea.
-        const current = amounts[row]?.unitPrice;
+        const current = amounts[row]?.unitPrice.minus(amounts[row].extraPrice);
         form.setValue(
           `lines.${row}.unitPrice`,
           source === "manual" && current ? decimalText(current) : "",

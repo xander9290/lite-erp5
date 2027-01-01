@@ -1,0 +1,97 @@
+/// Programa instalado en un local, que pregunta al ERP qué hay por hacer y habla con sus equipos.
+model Bridge {
+  id        String    @id @default(uuid())
+  companyId String
+  company   Company   @relation(fields: [companyId], references: [id])
+  branchId  String
+  branch    Branch    @relation(fields: [branchId, companyId], references: [id, companyId])
+  name      String
+  /// SHA-256 de su clave, que solo se muestra al crearla. Sin ella no se conecta.
+  keyHash   String?   @unique
+  /// Última vez que preguntó.
+  seenAt    DateTime?
+  active    Boolean   @default(true)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  devices   Device[]
+
+  @@unique([companyId, name])
+  @@unique([id, companyId])
+}
+
+enum DeviceType {
+  PRINTER
+  SCALE
+}
+
+/// Lo que imprime sin que se lo pida una caja.
+enum PrintUse {
+  KITCHEN
+  BAR
+  BILL
+}
+
+model Device {
+  id        String      @id @default(uuid())
+  companyId String
+  company   Company     @relation(fields: [companyId], references: [id])
+  bridgeId  String
+  bridge    Bridge      @relation(fields: [bridgeId, companyId], references: [id, companyId])
+  type      DeviceType
+  name      String
+  /// "192.168.1.50:9100" o, en una báscula, también su puerto serie: "COM3" o "/dev/cu.usbserial-10".
+  address   String
+  /// Letras por renglón: 48 en papel de 80 mm y 32 en el de 58.
+  columns   Int         @default(48)
+  uses      PrintUse[]
+  /// Lo que se le manda a la báscula para pedirle el peso. Vacío si lo manda sola.
+  command   String      @default("P")
+  baud      Int         @default(9600)
+  active    Boolean     @default(true)
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+  jobs      DeviceJob[]
+  prints    Register[]  @relation("printer")
+  weighs    Register[]  @relation("scale")
+
+  @@unique([companyId, name])
+  @@unique([id, companyId])
+}
+
+enum JobType {
+  PRINT
+  DRAWER
+  WEIGH
+}
+
+enum JobStatus {
+  PENDING
+  /// El puente lo tiene.
+  TAKEN
+  DONE
+  CANCELLED
+}
+
+/// Algo por hacer en un equipo.
+model DeviceJob {
+  id        String    @id @default(uuid())
+  companyId String
+  company   Company   @relation(fields: [companyId], references: [id])
+  deviceId  String
+  device    Device    @relation(fields: [deviceId, companyId], references: [id, companyId])
+  type      JobType
+  title     String
+  /// Lo que se manda a la impresora; se borra al terminar.
+  data      Bytes?
+  status    JobStatus @default(PENDING)
+  /// El peso leído.
+  result    String?
+  error     String?
+  /// Tras un error se espera para reintentar.
+  nextAt    DateTime  @default(now())
+  takenAt   DateTime?
+  doneAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([deviceId, status])
+}

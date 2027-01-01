@@ -9,9 +9,11 @@ export const typedNumber = (text: string) =>
 /** Importes de una línea de venta o compra; las retenciones son negativas. */
 export function lineAmounts(price: Decimal, discount: string, quantity: string, rates: TaxRate[]) {
   const netPrice = price.times(new Decimal(100).minus(typedNumber(discount))).div(100);
-  const subtotal = netPrice.times(typedNumber(quantity)).toDecimalPlaces(2);
+  const exact = netPrice.times(typedNumber(quantity));
+  const subtotal = exact.toDecimalPlaces(2);
   const taxes = rates.map((t) => {
-    const amount = subtotal.times(t.rate).div(100).toDecimalPlaces(2);
+    // Sobre el importe sin redondear: si no, algo de $75 con impuestos se cobraría en $75.01.
+    const amount = exact.times(t.rate).div(100).toDecimalPlaces(2);
     return { name: t.name, amount: t.kind === "TRANSFER" ? amount : amount.negated() };
   });
   const total = taxes.reduce((sum, t) => sum.plus(t.amount), subtotal);

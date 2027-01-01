@@ -1,3 +1,5 @@
+import { ChefHat } from "lucide-react";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { pageContext } from "@/core/context";
 import { getCustomFields } from "@/core/custom-fields";
@@ -26,6 +28,18 @@ export default async function ProductPage({ params }: PageProps<"/productos/[id]
       title={product.name}
       tools={
         <>
+          {product.type === "GOOD" &&
+            product.active &&
+            !!product.ingredients?.length &&
+            can(ctx.permissions, "stock.confirm") && (
+              <Link
+                href={`/movimientos/preparar?producto=${id}`}
+                className="btn btn-secondary btn-sm"
+              >
+                <ChefHat size={15} aria-hidden="true" />
+                Preparar
+              </Link>
+            )}
           {can(ctx.permissions, "audit.read") && <HistoryButton entity="product" id={id} />}
           {can(ctx.permissions, "priceList.read") && (
             <ProductPricesButton
@@ -67,7 +81,7 @@ export default async function ProductPage({ params }: PageProps<"/productos/[id]
       <ProductForm
         id={id}
         product={product}
-        options={await productOptions(ctx, product)}
+        options={await productOptions(ctx, product, id)}
         customFields={await getCustomFields(ctx, "PRODUCT")}
         canPrice={canPrice}
         readOnly={!can(ctx.permissions, "product.write")}

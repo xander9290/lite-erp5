@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { LABEL_FORMAT } from "@/core/devices";
 import { TAX_REGIMES } from "@/core/sat";
 import { optionalState, optionalText, requiredText, satKey } from "@/core/fields";
 import { permissionKeys, withImplied } from "@/core/permissions";
@@ -19,6 +20,10 @@ export const companySchema = z.object({
     "Elige un régimen de la lista",
   ),
   fiscalZip: satKey(/^\d{5}$/, "Son 5 dígitos"),
+  labelFormat: satKey(
+    LABEL_FORMAT,
+    "Son 13 caracteres: prefijo que empieza con 2, P de la clave, K del peso o I del importe, y C",
+  ),
 });
 
 export const branchSchema = z.object({

@@ -1,4 +1,4 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { pageContext } from "@/core/context";
 import { can } from "@/core/permissions";
 import {
@@ -18,6 +18,7 @@ export default async function NewStockDocumentPage({
   const { tipo } = await searchParams;
   const info = Object.entries(DOCUMENT_TYPES).find(([slug]) => slug === tipo)?.[1];
   if (!info) notFound();
+  if (info.type === "PREPARE") redirect("/movimientos/preparar");
   return (
     <Sheet
       status={<Steps steps={["Borrador", "Confirmado"]} current={0} />}

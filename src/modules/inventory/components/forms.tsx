@@ -394,6 +394,7 @@ const LOCATION_HELP = {
   OUT: "Sin ubicación, se toma en el orden del almacén.",
   TRANSFER: "Para cambiar de ubicación, elige el mismo almacén en los dos campos.",
   ADJUST: "Cuenta cada ubicación en su propia línea.",
+  PREPARE: "",
 };
 
 type ReceiveFormProps = {

@@ -115,7 +115,12 @@ beforeEach(async () => {
   const role = await db.role.findFirstOrThrow({ where: { companyId } });
   await db.membership.create({ data: { companyId, userId: user.id, roleId: role.id } });
   ana = { ...a, userId: user.id, permissions: ["pos.use"] };
-  const register = await pos.saveRegister(a, null, { name: "Caja 1", warehouseId, active: true });
+  const register = await pos.saveRegister(a, null, {
+    name: "Caja 1",
+    warehouseId,
+    mode: "STORE",
+    active: true,
+  });
   shift = (await pos.openShift(ana, { registerId: register.id, openingCash: "0" })).id;
 });
 

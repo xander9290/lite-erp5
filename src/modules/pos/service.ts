@@ -2,12 +2,14 @@ import "server-only";
 import { audit } from "@/core/audit";
 import { assertBranch, assertWarehouse } from "@/core/branch";
 import type { Ctx } from "@/core/context";
+import { formatDateTime } from "@/core/dates";
 import { db, type Tx } from "@/core/db";
 import { ConfirmError, UserError } from "@/core/errors";
 import { Decimal, formatMoney } from "@/core/money";
 import { can } from "@/core/permissions";
 import { documentFolio } from "@/core/sequence";
-import type { CashMoveInput, OpenInput, RegisterInput } from "./schemas";
+import { openDrawer } from "@/modules/devices";
+import type { CashMoveInput, OpenInput, RegisterInput, TableInput } from "./schemas";
 
 /** Un turno no se abre en la caja mientras dure la transacción. */
 async function lockRegister(tx: Tx, companyId: string, id: string) {
@@ -27,13 +29,47 @@ export function saveRegister(ctx: Ctx, id: string | null, input: RegisterInput) 
     if (current) await assertBranch(tx, ctx, current.warehouseId);
     const moved = input.warehouseId !== current?.warehouseId;
     if (moved) await assertWarehouse(tx, ctx, input.warehouseId, current?.warehouseId);
-    if (current?.shifts.length && (moved || !input.active))
+    const changed = moved || input.mode !== current?.mode;
+    if (current?.shifts.length && (changed || !input.active))
       throw new UserError(`Cierra primero su turno ${current.shifts[0].folio}.`);
+    for (const [type, deviceId] of [
+      ["PRINTER", input.printerId],
+      ["SCALE", input.scaleId],
+    ] as const) {
+      const bridge = { branch: { warehouses: { some: { id: input.warehouseId } } } };
+      if (
+        deviceId &&
+        !(await tx.device.count({ where: { id: deviceId, companyId, type, bridge } }))
+      )
+        throw new UserError("El equipo no existe o es de otra sucursal.");
+    }
     const register = id
       ? await tx.register.update({ where: { id, companyId }, data: input })
       : await tx.register.create({ data: { ...input, companyId } });
     await audit(tx, ctx, id ? "update" : "create", "register", register.id, input);
     return register;
+  });
+}
+
+/** Mesa de la sucursal activa; ya creada, se queda en la suya. */
+export function saveTable(ctx: Ctx, id: string | null, input: TableInput) {
+  const { companyId, branchId } = ctx;
+  return db.$transaction(async (tx) => {
+    if (id) {
+      await tx.$queryRaw`SELECT 1 FROM "DiningTable" WHERE "id" = ${id} FOR UPDATE`;
+      const current = await tx.diningTable.findFirst({
+        where: { id, companyId, branchId: { in: ctx.branchIds } },
+        include: { bills: { where: { sale: { status: "DRAFT" } } } },
+      });
+      if (!current) throw new UserError("La mesa no existe.");
+      if (!input.active && current.bills.length)
+        throw new UserError("Tiene una cuenta abierta. Cóbrala o cámbiala de mesa primero.");
+    }
+    const table = id
+      ? await tx.diningTable.update({ where: { id, companyId }, data: input })
+      : await tx.diningTable.create({ data: { ...input, companyId, branchId } });
+    await audit(tx, ctx, id ? "update" : "create", "diningTable", table.id, input);
+    return table;
   });
 }
 
@@ -114,6 +150,7 @@ export async function shiftCash(tx: Tx, shift: { id: string; openingCash: Decima
   const others = new Map<string, Decimal>();
   for (const { method, amount } of all)
     if (method !== "CASH") others.set(method, amount.plus(others.get(method) ?? 0));
+  const tips = sum(await tx.tip.findMany({ where: { ...live, method: "CASH" } }), false);
   const collected = sum(payments, false);
   const refunded = sum(payments, true);
   const deposited = sum(moves, false);
@@ -121,33 +158,100 @@ export async function shiftCash(tx: Tx, shift: { id: string; openingCash: Decima
   const expected = shift.openingCash
     .plus(collected)
     .minus(refunded)
+    .plus(tips)
     .plus(deposited)
     .minus(withdrawn);
   const otherPayments = Object.fromEntries([...others].map(([m, sum]) => [m, sum.toFixed(2)]));
-  return { collected, refunded, deposited, withdrawn, otherPayments, expected };
+  return { collected, refunded, deposited, withdrawn, otherPayments, tips, expected };
+}
+
+/** Efectivo que entra o, si es negativo, sale del turno. No sale más de lo que hay. */
+async function moveCash(
+  tx: Tx,
+  ctx: Ctx,
+  shift: Awaited<ReturnType<typeof lockOpen>>,
+  amount: Decimal,
+  reason: string,
+) {
+  const out = amount.isNegative();
+  if (out && (await shiftCash(tx, shift)).expected.lessThan(amount.abs()))
+    throw new UserError("En la caja no hay tanto efectivo.");
+  const move = await tx.cashMove.create({
+    data: {
+      companyId: ctx.companyId,
+      shiftId: shift.id,
+      amount,
+      reason,
+      createdById: ctx.userId,
+    },
+  });
+  await audit(tx, ctx, "create", "cashMove", move.id, {
+    folio: shift.folio,
+    amount: amount.toFixed(2),
+    reason,
+  });
+  await openDrawer(tx, ctx.companyId, shift.registerId, out ? "Retiro" : "Entrada");
+  return move;
 }
 
 export function addCashMove(ctx: Ctx, shiftId: string, { type, amount, reason }: CashMoveInput) {
   const out = type === "OUT";
   return db.$transaction(async (tx) => {
     const shift = await lockOpen(tx, ctx, shiftId, { supervisor: out });
-    if (out && (await shiftCash(tx, shift)).expected.lessThan(amount))
-      throw new UserError("En la caja no hay tanto efectivo.");
-    const move = await tx.cashMove.create({
-      data: {
-        companyId: ctx.companyId,
-        shiftId,
-        amount: out ? new Decimal(amount).negated() : amount,
-        reason,
-        createdById: ctx.userId,
-      },
+    return moveCash(tx, ctx, shift, new Decimal(amount).times(out ? -1 : 1), reason);
+  });
+}
+
+const liveTips = { cancelledAt: null, moveId: null };
+
+/** Entrega en efectivo las propinas del turno a su mesero: todas, también las de tarjeta. */
+export function payTips(ctx: Ctx, shiftId: string, waiterId: string, confirmed = false) {
+  return db.$transaction(async (tx) => {
+    const shift = await lockOpen(tx, ctx, shiftId, { supervisor: true });
+    const tips = await tx.tip.findMany({
+      where: { ...liveTips, shiftId, sale: { attendedById: waiterId } },
+      include: { sale: { include: { attendedBy: { include: { user: true } } } } },
     });
-    await audit(tx, ctx, "create", "cashMove", move.id, {
-      folio: shift.folio,
-      amount: move.amount.toFixed(2),
-      reason,
+    if (!tips.length) throw new UserError("Ya no tiene propinas por entregar.");
+    const total = tips.reduce((sum, t) => sum.plus(t.amount), new Decimal(0));
+    const { name } = tips[0].sale.attendedBy.user;
+    const move = await moveCash(tx, ctx, shift, total.negated(), `Propinas de ${name}`);
+    if (!confirmed) throw new ConfirmError(`Entrega ${formatMoney(total)} en efectivo a ${name}.`);
+    await tx.tip.updateMany({
+      where: { id: { in: tips.map((t) => t.id) } },
+      data: { moveId: move.id },
     });
-    return move;
+  });
+}
+
+export function cancelTip(ctx: Ctx, id: string, confirmed = false) {
+  return db.$transaction(async (tx) => {
+    const found = await tx.tip.findFirst({ where: { id, companyId: ctx.companyId } });
+    if (!found) throw new UserError("La propina no existe.");
+    const shift = await lockOpen(tx, ctx, found.shiftId, { supervisor: true });
+    const tip = await tx.tip.findUniqueOrThrow({ where: { id } });
+    if (tip.cancelledAt) throw new UserError("Ya está anulada.");
+    if (tip.moveId) throw new UserError("Ya se entregó. Anula primero su retiro.");
+    if (tip.method === "CASH" && (await shiftCash(tx, shift)).expected.lessThan(tip.amount))
+      throw new UserError("Ese efectivo ya salió de la caja.");
+    const amount = formatMoney(tip.amount);
+    if (!confirmed) throw new ConfirmError(`Se anulará la propina de ${amount}.`);
+    await tx.tip.update({ where: { id }, data: { cancelledAt: new Date() } });
+    await audit(tx, ctx, "update", "sale", tip.saleId, { tipCancelled: amount });
+  });
+}
+
+/** Abre el cajón sin una venta. Queda en el historial del turno, con su motivo. */
+export function openShiftDrawer(ctx: Ctx, id: string, reason: string) {
+  return db.$transaction(async (tx) => {
+    const shift = await lockOpen(tx, ctx, id, { supervisor: true });
+    if (!(await openDrawer(tx, ctx.companyId, shift.registerId, "Cajón")))
+      throw new UserError("La caja no tiene un cajón conectado a su impresora.");
+    await audit(tx, ctx, "update", "shift", id, {
+      // Con la hora, dos iguales no se confunden con una.
+      drawerOpened: `${reason} · ${formatDateTime(new Date())}`,
+    });
+    return { id };
   });
 }
 
@@ -166,6 +270,7 @@ export function cancelCashMove(ctx: Ctx, id: string, confirmed = false) {
         `Se anulará ${amount.isNegative() ? "el retiro" : "la entrada"} de ${formatMoney(amount.abs())}.`,
       );
     await tx.cashMove.update({ where: { id }, data: { cancelledAt: new Date() } });
+    await tx.tip.updateMany({ where: { moveId: id }, data: { moveId: null } });
     await audit(tx, ctx, "update", "cashMove", id, { status: "CANCELLED" });
   });
 }
@@ -174,15 +279,33 @@ export function cancelCashMove(ctx: Ctx, id: string, confirmed = false) {
 export function closeShift(ctx: Ctx, id: string, countedCash: string, confirmed = false) {
   return db.$transaction(async (tx) => {
     const shift = await lockOpen(tx, ctx, id);
-    if (!confirmed)
+    if (!confirmed) {
+      const { branchId } = await tx.warehouse.findUniqueOrThrow({
+        where: { id: shift.warehouseId },
+      });
+      const bills = await tx.bill.count({
+        where: { companyId: ctx.companyId, sale: { status: "DRAFT", warehouse: { branchId } } },
+      });
+      const unpaid = await tx.tip.count({ where: { ...liveTips, shiftId: id } });
+      const pending =
+        bills === 0
+          ? ""
+          : bills === 1
+            ? " Queda 1 cuenta abierta, que cobrará el siguiente turno."
+            : ` Quedan ${bills} cuentas abiertas, que cobrará el siguiente turno.`;
       throw new ConfirmError(
-        `Contaste ${formatMoney(countedCash)}. Al cerrar el turno ya no se puede cambiar.`,
+        `Contaste ${formatMoney(countedCash)}. Al cerrar el turno ya no se puede cambiar.${pending}${unpaid ? " Hay propinas sin entregar." : ""}`,
       );
-    const { expected, ...cash } = await shiftCash(tx, shift);
+    }
+    const cash = await shiftCash(tx, shift);
+    const { collected, refunded, deposited, withdrawn, otherPayments, expected } = cash;
     const difference = new Decimal(countedCash).minus(expected);
     await tx.shift.update({
       where: { id },
-      data: { ...cash, countedCash, difference, closedAt: new Date(), closedById: ctx.userId },
+      data: {
+        ...{ collected, refunded, deposited, withdrawn, otherPayments },
+        ...{ countedCash, difference, closedAt: new Date(), closedById: ctx.userId },
+      },
     });
     await audit(tx, ctx, "update", "shift", id, {
       closed: true,

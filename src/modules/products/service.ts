@@ -41,6 +41,68 @@ async function checkCategory(
     throw new UserError("Archiva primero sus subcategorías.");
 }
 
+/** Solo bienes activos sin lote ni serie, en cantidades que su unidad admita. */
+async function checkIngredients(
+  tx: Tx,
+  companyId: string,
+  rows: { ingredientId: string; quantity: string }[],
+) {
+  const found = await tx.product.findMany({
+    where: { companyId, id: { in: rows.map((r) => r.ingredientId) } },
+    include: { unit: true },
+  });
+  for (const { ingredientId, quantity } of rows) {
+    const p = found.find((f) => f.id === ingredientId);
+    if (!p) throw new UserError("Un ingrediente no existe.");
+    if (!p.active) throw new UserError(`${p.name} está archivado.`);
+    if (p.type !== "GOOD") throw new UserError(`${p.name} es un servicio y no lleva existencias.`);
+    if (p.tracking !== "NONE")
+      throw new UserError(`${p.name} lleva lote o serie: no puede ser un ingrediente.`);
+    if (!p.unit.allowsDecimals && !new Decimal(quantity).isInteger())
+      throw new UserError(`${p.name}: ${p.unit.name} solo permite cantidades enteras.`);
+  }
+}
+
+/** Las opciones conservan su id: los borradores de venta lo guardan. */
+async function saveModifiers(
+  tx: Tx,
+  ctx: Ctx,
+  id: string | null,
+  { modifiers, ...group }: Extract<CatalogInput, { kind: "modificadores" }>["values"],
+) {
+  const { companyId } = ctx;
+  if (id) {
+    await tx.$queryRaw`SELECT 1 FROM "ModifierGroup" WHERE "id" = ${id} FOR UPDATE`;
+    await tx.modifierGroup.update({ where: { id, companyId }, data: group });
+  }
+  const { id: groupId } = id
+    ? { id }
+    : await tx.modifierGroup.create({ data: { ...group, companyId } });
+  const current = await tx.modifier.findMany({ where: { groupId, companyId } });
+  await checkIngredients(
+    tx,
+    companyId,
+    modifiers.flatMap(({ ingredientId, quantity }) =>
+      ingredientId ? { ingredientId, quantity: quantity! } : [],
+    ),
+  );
+  const rows = modifiers.map((m, position) => {
+    const before = current.find((c) => c.id === m.id);
+    if (!can(ctx.permissions, "product.price") && !new Decimal(m.price).equals(before?.price ?? 0))
+      throw new UserError("No tienes permiso para cambiar precios.");
+    const { name, price, ingredientId } = m;
+    const quantity = ingredientId && m.quantity;
+    return { id: before?.id, name, price, position, ingredientId, quantity };
+  });
+  const kept = rows.flatMap((r) => r.id ?? []);
+  await tx.modifier.deleteMany({ where: { groupId, companyId, id: { notIn: kept } } });
+  for (const { id, ...data } of rows)
+    await (id
+      ? tx.modifier.update({ where: { id }, data })
+      : tx.modifier.create({ data: { ...data, groupId, companyId } }));
+  return { id: groupId };
+}
+
 export function saveCatalog({ companyId, ...ctx }: Ctx, id: string | null, input: CatalogInput) {
   const where = { id: id ?? "", companyId };
   return db.$transaction(async (tx) => {
@@ -56,6 +118,8 @@ export function saveCatalog({ companyId, ...ctx }: Ctx, id: string | null, input
           return id
             ? tx.category.update({ where, data: input.values })
             : tx.category.create({ data: { ...input.values, companyId } });
+        case "modificadores":
+          return saveModifiers(tx, { ...ctx, companyId }, id, input.values);
         case "impuestos":
           return id
             ? tx.tax.update({ where, data: input.values })
@@ -87,12 +151,16 @@ async function nextSku(tx: Tx, companyId: string) {
 
 export function saveProduct(ctx: Ctx, id: string | null, input: ProductInput, confirmed = false) {
   const { companyId } = ctx;
-  const { taxIds, price, units, ...fields } = input;
+  const { taxIds, modifierGroupIds, price, units, ingredients, ...fields } = input;
   return db.$transaction(async (tx) => {
     // Inventario bloquea la misma fila al registrar movimientos.
     if (id) await tx.$queryRaw`SELECT 1 FROM "Product" WHERE "id" = ${id} FOR UPDATE`;
     const current =
-      id && (await tx.product.findFirst({ where: { id, companyId }, include: { taxes: true } }));
+      id &&
+      (await tx.product.findFirst({
+        where: { id, companyId },
+        include: { taxes: true, modifierGroups: true },
+      }));
     if (id && !current) throw new UserError("El producto no existe.");
     const before = current || null;
 
@@ -112,6 +180,21 @@ export function saveProduct(ctx: Ctx, id: string | null, input: ProductInput, co
       throw new UserError(
         "El producto ya tiene movimientos, compras o ventas por surtir: su tipo, unidad y seguimiento no pueden cambiar.",
       );
+    if (
+      before &&
+      (before.type !== input.type ||
+        before.unitId !== input.unitId ||
+        before.tracking !== input.tracking ||
+        (before.active && !input.active))
+    ) {
+      const uses = { companyId, ingredientId: before.id };
+      const dish = await tx.recipeLine.findFirst({ where: uses, include: { product: true } });
+      const extra = await tx.modifier.findFirst({ where: uses });
+      if (dish || extra)
+        throw new UserError(
+          `Es ingrediente de ${dish?.product.name ?? extra!.name}. Quítalo de ahí para archivarlo o cambiar su tipo, unidad o seguimiento.`,
+        );
+    }
 
     // Solo se pueden elegir catálogos activos de la empresa, o conservar los que ya tenía.
     const usable = (value: string) => ({ id: value, companyId, active: true });
@@ -137,6 +220,27 @@ export function saveProduct(ctx: Ctx, id: string | null, input: ProductInput, co
     );
     const found = await tx.tax.count({ where: { companyId, active: true, id: { in: newTaxes } } });
     if (found !== newTaxes.length) throw new UserError("Un impuesto no existe o está archivado.");
+
+    const groupIds = [...new Set(modifierGroupIds)];
+    const newGroups = groupIds.filter(
+      (groupId) => !before?.modifierGroups.some((g) => g.groupId === groupId),
+    );
+    if (
+      (await tx.modifierGroup.count({
+        where: { companyId, active: true, id: { in: newGroups } },
+      })) !== newGroups.length
+    )
+      throw new UserError("Un grupo de modificadores no existe o está archivado.");
+
+    await checkIngredients(tx, companyId, ingredients);
+    if (ingredients.some((i) => i.ingredientId === id))
+      throw new UserError(`${input.name} no puede ser su propio ingrediente.`);
+    if (
+      input.type === "GOOD" &&
+      !unit.allowsDecimals &&
+      !new Decimal(input.recipeYield).isInteger()
+    )
+      throw new UserError(`La receta debe rendir un número entero: ${unit.name} no usa decimales.`);
 
     for (const [field, label] of [
       ["sku", "SKU"],
@@ -195,13 +299,45 @@ export function saveProduct(ctx: Ctx, id: string | null, input: ProductInput, co
       data: units.map((u) => ({ ...u, companyId, productId: product.id })),
     });
     await tx.productTax.createMany({ data: taxes.map((t) => ({ ...t, productId: product.id })) });
+    await tx.recipeLine.deleteMany({ where: { productId: product.id, companyId } });
+    await tx.recipeLine.createMany({
+      data: ingredients.map(({ ingredientId, quantity }, position) => ({
+        ...{ companyId, productId: product.id, ingredientId, quantity, position },
+      })),
+    });
+    await tx.productModifierGroup.deleteMany({ where: { productId: product.id, companyId } });
+    await tx.productModifierGroup.createMany({
+      data: groupIds.map((groupId, position) => ({
+        companyId,
+        productId: product.id,
+        groupId,
+        position,
+      })),
+    });
     await audit(tx, ctx, id ? "update" : "create", "product", product.id, {
       ...data,
       price: newPrice.toFixed(),
       ...(priceChanged && { previousPrice: before.price.toFixed() }),
       taxIds,
+      modifierGroupIds: groupIds,
+      ingredients,
       units,
     });
     return product;
+  });
+}
+
+/** Marca un producto como agotado en la sucursal de su caja, o lo reactiva. */
+export function setSoldOut(ctx: Ctx, productId: string, branchId: string, soldOut: boolean) {
+  const { companyId } = ctx;
+  if (!ctx.branchIds.includes(branchId)) throw new UserError("No trabajas en esa sucursal.");
+  return db.$transaction(async (tx) => {
+    const product = await tx.product.findFirst({ where: { id: productId, companyId } });
+    if (!product) throw new UserError("El producto no existe.");
+    const key = { branchId, productId };
+    await tx.soldOut.deleteMany({ where: { ...key, companyId } });
+    if (soldOut) await tx.soldOut.create({ data: { ...key, companyId } });
+    await audit(tx, ctx, "update", "product", productId, { soldOut });
+    return { id: productId };
   });
 }

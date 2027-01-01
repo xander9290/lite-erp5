@@ -30,7 +30,12 @@ const newCashier = async (name: string): Promise<Ctx> => {
   return { ...a, userId: user.id, permissions: ["pos.use"] };
 };
 async function openRegister(ctx: Ctx, name: string) {
-  const { id } = await pos.saveRegister(a, null, { name, warehouseId, active: true });
+  const { id } = await pos.saveRegister(a, null, {
+    name,
+    warehouseId,
+    mode: "STORE",
+    active: true,
+  });
   return (await pos.openShift(ctx, { registerId: id, openingCash: "500" })).id;
 }
 
@@ -302,4 +307,24 @@ test("el ticket y las pendientes no salen de la empresa", async () => {
   expect(await counter.getPending(other, parked.id)).toBeNull();
   expect(await counter.countPending(other)).toBe(0);
   expect(await getSaleValues(other, parked.id)).toBeNull();
+});
+
+test("la etiqueta de una báscula encuentra el producto por su clave, con su peso", async () => {
+  const { companyId } = ana;
+  await db.company.update({ where: { id: companyId }, data: { labelFormat: "20PPPPPKKKKKC" } });
+  const product = await db.product.findFirstOrThrow({ where: { companyId, isSold: true } });
+  await db.product.update({ where: { id: product.id }, data: { sku: "123" } });
+  const found = await Promise.all(
+    [..."0123456789"].map((d) => counter.counterProducts(ana, `200012301250${d}`)),
+  );
+  const read = found.filter((f) => f.label);
+  expect(read).toMatchObject([
+    { exact: true, label: { quantity: "1.250" }, products: [{ id: product.id }] },
+  ]);
+  // Sin el formato es un código cualquiera.
+  await db.company.update({ where: { id: companyId }, data: { labelFormat: null } });
+  const plain = await Promise.all(
+    [..."0123456789"].map((d) => counter.counterProducts(ana, `200012301250${d}`)),
+  );
+  expect(plain.some((f) => f.exact)).toBe(false);
 });

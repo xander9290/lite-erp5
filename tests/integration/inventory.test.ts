@@ -142,6 +142,15 @@ test("costo promedio ponderado", async () => {
   expect(await cost(p)).toBe(10);
 });
 
+test("al agotarse conserva su costo y la siguiente entrada pone el nuevo", async () => {
+  const p = await newProduct(a);
+  await post("IN", [{ productId: p, quantity: "4", unitCost: "25" }]);
+  await post("OUT", [{ productId: p, quantity: "4" }]);
+  expect([await stock(p), await cost(p)]).toEqual([0, 25]);
+  await post("IN", [{ productId: p, quantity: "2", unitCost: "30" }]);
+  expect(await cost(p)).toBe(30);
+});
+
 test("avisa de entradas con costo cero", async () => {
   const p = await newProduct(a);
   const { id } = await draft("IN", [{ productId: p }]);

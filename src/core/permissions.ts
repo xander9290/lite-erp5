@@ -71,14 +71,22 @@ export const SPECIAL = {
     label: "Timbrar, sustituir y cancelar Cartas Porte",
     needs: ["delivery.read"],
   },
+  "pos.order": {
+    label: "Tomar pedidos: abrir cuentas de restaurante, cambiarlas de mesa y enviar a la cocina",
+    needs: [],
+  },
+  "kitchen.use": {
+    label: "Pantalla de cocina: ver las comandas de su sucursal y marcarlas listas",
+    needs: [],
+  },
   "pos.use": {
     label: "Usar la caja: vender, cobrar, facturar sus ventas y cerrar su propio turno",
-    needs: [],
+    needs: ["pos.order"],
   },
   "pos.supervise": {
     label:
       "Supervisar cajas: crearlas, ver y cerrar turnos ajenos, registrar retiros, devoluciones y anulaciones",
-    needs: ["pos.use"],
+    needs: ["pos.use", "pos.order"],
   },
   "sale.margin": { label: "Ver costos y márgenes en ventas", needs: ["sale.read"] },
 } as const;

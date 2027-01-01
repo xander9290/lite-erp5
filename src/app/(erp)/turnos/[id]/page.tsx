@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { pageContext } from "@/core/context";
 import { can } from "@/core/permissions";
 import { HistoryButton } from "@/modules/admin";
-import { AnnulCashMove, getShift } from "@/modules/pos";
+import { AnnulCashMove, AnnulTip, getShift, PayTips } from "@/modules/pos";
 import { Amounts, Facts, Rows } from "@/ui/document-view";
 import { PrintLink } from "@/ui/print-link";
 import { Sheet, SheetActions } from "@/ui/sheet";
@@ -40,6 +40,56 @@ export default async function ShiftPage({ params }: PageProps<"/turnos/[id]">) {
                 action={
                   isOpen && shift.canSupervise
                     ? (m) => !m.cancelled && <AnnulCashMove id={m.id} />
+                    : undefined
+                }
+              />
+            </Sheet>
+          )}
+          {shift.waiters.length > 0 && (
+            <Sheet title="Propinas por mesero">
+              <Rows
+                rows={shift.waiters}
+                columns={[
+                  { label: "Mesero", render: (w) => w.name },
+                  { label: "Propinas", render: (w) => w.total, numeric: true },
+                  { label: "Entregado", render: (w) => w.paid, numeric: true },
+                  { label: "Por entregar", render: (w) => w.left, numeric: true },
+                ]}
+                action={
+                  isOpen && shift.canSupervise
+                    ? (w) => !w.isPaid && <PayTips shiftId={id} waiterId={w.id} />
+                    : undefined
+                }
+              />
+            </Sheet>
+          )}
+          {shift.tips.length > 0 && (
+            <Sheet title="Propinas">
+              <Rows
+                rows={shift.tips}
+                dimmed={(t) => t.cancelled}
+                columns={[
+                  {
+                    label: "Venta",
+                    render: (t) => (
+                      <Link href={`/caja/${t.saleId}`} className="link">
+                        {t.folio}
+                      </Link>
+                    ),
+                  },
+                  { label: "Hora", render: (t) => t.at },
+                  { label: "Mesero", render: (t) => t.waiter },
+                  { label: "Forma de pago", render: (t) => t.method },
+                  {
+                    label: "Estado",
+                    render: (t) =>
+                      t.cancelled ? "Anulada" : t.paid ? "Entregada" : "Por entregar",
+                  },
+                  { label: "Importe", render: (t) => t.amount, numeric: true },
+                ]}
+                action={
+                  isOpen && shift.canSupervise
+                    ? (t) => !t.cancelled && !t.paid && <AnnulTip id={t.id} />
                     : undefined
                 }
               />
@@ -113,6 +163,11 @@ export default async function ShiftPage({ params }: PageProps<"/turnos/[id]">) {
             <Link href={`/turnos/${id}/efectivo`} className="btn btn-secondary btn-sm">
               {shift.canSupervise ? "Entrada o retiro" : "Entrada de efectivo"}
             </Link>
+            {shift.hasDrawer && shift.canSupervise && (
+              <Link href={`/turnos/${id}/cajon`} className="btn btn-secondary btn-sm">
+                Abrir cajón
+              </Link>
+            )}
             <Link href={`/turnos/${id}/cerrar`} className="btn btn-secondary btn-sm">
               Cerrar turno
             </Link>

@@ -89,6 +89,9 @@ model Sale {
   invoices          SaleInvoice[]
   globals           GlobalInvoiceSale[]
   stops             TripStop[]
+  bill              Bill?
+  tips              Tip[]
+  kitchenOrders     KitchenOrder[]
 
   @@unique([companyId, folio])
   @@unique([id, companyId])
@@ -117,7 +120,17 @@ model SaleLine {
   priceListId String?
   priceList   PriceList?       @relation(fields: [priceListId, companyId], references: [id, companyId], onDelete: Restrict)
   sourceName  String
+  /// Ya con sus extras.
   unitPrice   Decimal          @db.Decimal(18, 4)
+  /// La parte del precio que es de los modificadores, sin impuestos.
+  extraPrice  Decimal          @default(0) @db.Decimal(18, 4)
+  /// Copia: [{ id, name, price }]; el precio, con impuestos.
+  modifiers   Json             @default("[]")
+  /// Para quien lo prepara.
+  note        String           @default("")
+  /// Ya se envió a la cocina: no se edita.
+  sentId      String?
+  sent        KitchenItem?     @relation(fields: [sentId, companyId], references: [id, companyId], onDelete: Restrict)
   /// Porcentaje.
   discount    Decimal          @db.Decimal(5, 2)
   lotCode     String?
@@ -130,6 +143,7 @@ model SaleLine {
   returns     SaleReturnLine[]
 
   @@unique([id, companyId])
+  @@unique([sentId, companyId])
   @@index([saleId])
 }
 
@@ -181,7 +195,7 @@ model Payment {
   reference    String        @default("")
   /// Suma de sus líneas. Negativo es reembolso.
   amount       Decimal       @db.Decimal(18, 2)
-  /// Efectivo que entregó el cliente en caja; lo que pasa del importe se dio de cambio.
+  /// Efectivo que entregó el cliente en caja; sin su propina; lo que pasa del importe se dio de cambio.
   received     Decimal?      @db.Decimal(18, 2)
   /// Turno al que entró: todo lo cobrado en caja y el efectivo cobrado desde Ventas.
   shiftId      String?

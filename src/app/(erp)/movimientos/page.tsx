@@ -55,15 +55,17 @@ export default async function StockDocumentsPage({ searchParams }: PageProps<"/m
               </>
             }
           >
-            {types.map(([slug, { label }]) => (
-              <Link
-                key={slug}
-                href={`/movimientos/nuevo?tipo=${slug}`}
-                className="block rounded-field px-3 py-2 text-sm font-medium hover:bg-primary hover:text-primary-content"
-              >
-                {label}
-              </Link>
-            ))}
+            {types
+              .filter(([, t]) => t.type !== "PREPARE" || can(ctx.permissions, "stock.confirm"))
+              .map(([slug, { label }]) => (
+                <Link
+                  key={slug}
+                  href={`/movimientos/nuevo?tipo=${slug}`}
+                  className="block rounded-field px-3 py-2 text-sm font-medium hover:bg-primary hover:text-primary-content"
+                >
+                  {label}
+                </Link>
+              ))}
           </Dropdown>
         )
       }

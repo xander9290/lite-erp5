@@ -7,27 +7,33 @@ import type { Ctx } from "@/core/context";
 import { db, type Tx } from "@/core/db";
 import { ConfirmError, UserError } from "@/core/errors";
 import { Decimal, formatMoney } from "@/core/money";
+import { chosenModifiers, modifierProblem } from "@/core/menu";
 import { can } from "@/core/permissions";
 import { documentFolio } from "@/core/sequence";
 import type { Prisma } from "@/generated/prisma/client";
 import { addressText, SHIPPING_TYPES, type Address } from "@/core/shipping";
 import { GENERIC_TAX_IDS } from "@/modules/contacts";
 import { cancelStock, postStock, reserveStock } from "@/modules/inventory";
+import { modifierGroups, recipesOf } from "@/modules/products";
 import { priceOptions } from "@/modules/price-lists";
 import { priceLines } from "./pricing";
 import type { CollectInput, PaymentInput, ReturnValues, SaleInput } from "./schemas";
 
 export const LONG = { timeout: 30_000 };
 
-async function lockSale(tx: Tx, companyId: string, id: string) {
+export async function lockSale(tx: Tx, companyId: string, id: string) {
   await tx.$queryRaw`SELECT 1 FROM "Sale" WHERE "id" = ${id} FOR UPDATE`;
   const sale = await tx.sale.findFirst({
     where: { id, companyId },
-    include: { lines: { orderBy: { position: "asc" } } },
+    include: { lines: { orderBy: { position: "asc" } }, bill: true },
   });
   if (!sale) throw new UserError("La venta no existe.");
   return sale;
 }
+
+/** Mientras no se cobre, una cuenta de restaurante solo se mueve desde su pantalla. */
+const isBill = (folio: string) =>
+  new UserError(`${folio} es una cuenta de restaurante: ábrela en Cuentas.`);
 
 type InputLine = SaleInput["lines"][number];
 
@@ -38,6 +44,11 @@ async function buildLines(tx: Tx, companyId: string, lines: InputLine[]) {
     include: { unit: true, taxes: { include: { tax: true } } },
   });
   const prices = await priceOptions(companyId, products, tx);
+  const groupsOf = await modifierGroups(
+    companyId,
+    products.map((p) => p.id),
+    tx,
+  );
   const priced = priceLines(
     lines,
     new Map(
@@ -47,6 +58,7 @@ async function buildLines(tx: Tx, companyId: string, lines: InputLine[]) {
           id: p.id,
           prices: prices.get(p.id)!,
           taxes: p.taxes.map(({ tax }) => ({ ...tax, rate: tax.rate.toFixed() })),
+          groups: groupsOf(p.id),
         },
       ]),
     ),
@@ -54,12 +66,18 @@ async function buildLines(tx: Tx, companyId: string, lines: InputLine[]) {
   const rows = lines.map((line, position) => {
     const p = products.find((x) => x.id === line.productId);
     if (!p) throw new UserError("Un producto no existe.");
-    if (!p.active) throw new UserError(`${p.name} está archivado.`);
-    if (!p.isSold) throw new UserError(`${p.name} no está marcado para venderse.`);
+    if (!p.active && !line.sent) throw new UserError(`${p.name} está archivado.`);
+    if (!p.isSold && !line.sent) throw new UserError(`${p.name} no está marcado para venderse.`);
     if (!p.unit.allowsDecimals && !new Decimal(line.quantity).isInteger())
       throw new UserError(`${p.name}: ${p.unit.name} solo permite cantidades enteras.`);
     const amounts = priced[position];
     if (!amounts) throw new UserError(`${p.name}: esa lista de precios ya no está activa.`);
+    const groups = groupsOf(p.id);
+    const modifiers = line.sent?.modifiers ?? chosenModifiers(groups, line.modifiers);
+    if (modifiers.length !== new Set(line.modifiers).size)
+      throw new UserError(`${p.name}: un modificador ya no está disponible. Elígelos de nuevo.`);
+    const problem = !line.sent && modifierProblem(groups, line.modifiers, false);
+    if (problem) throw new UserError(`${p.name}: ${problem}`);
     const manual = line.source === "manual";
     const source = manual ? "MANUAL" : line.source === "base" ? "BASE" : "LIST";
     return {
@@ -74,6 +92,10 @@ async function buildLines(tx: Tx, companyId: string, lines: InputLine[]) {
       priceListId: source === "LIST" ? line.source : null,
       sourceName: amounts.sourceName,
       unitPrice: amounts.unitPrice,
+      extraPrice: amounts.extraPrice,
+      modifiers,
+      note: line.note,
+      sentId: line.sent?.id ?? null,
       discount: new Decimal(line.discount),
       lotCode: line.lotCode || null,
       subtotal: amounts.subtotal,
@@ -90,13 +112,13 @@ async function buildLines(tx: Tx, companyId: string, lines: InputLine[]) {
 
 type Row = Awaited<ReturnType<typeof buildLines>>["rows"][number];
 
-/** Reemplaza las líneas; `costs` guarda el costo al confirmar, que se actualiza al surtir. */
+/** Reemplaza las líneas; `costs`, en su orden, guarda el costo al confirmar, que se actualiza al surtir. */
 async function writeLines(
   tx: Tx,
   companyId: string,
   saleId: string,
   rows: Row[],
-  costs?: Map<string, Decimal>,
+  costs?: Decimal[],
 ) {
   await tx.saleLine.deleteMany({ where: { saleId, companyId } });
   await tx.saleLine.createMany({
@@ -104,10 +126,66 @@ async function writeLines(
       ...row,
       companyId,
       saleId,
-      unitCost: costs?.get(row.productId) ?? 0,
+      unitCost: costs?.[row.position] ?? 0,
       taxes: taxes.map((t) => ({ ...t, amount: t.amount.toFixed(2) })),
     })),
   });
+}
+
+/** El precio sin los extras de sus modificadores. */
+export const basePrice = (l: { unitPrice: Decimal; extraPrice: Decimal }) =>
+  l.unitPrice.minus(l.extraPrice);
+
+/** Ids de los modificadores de una línea guardada. */
+export const modifierIds = (l: { modifiers: unknown }) =>
+  (l.modifiers as { id: string }[]).map((m) => m.id);
+
+type SavedLine = Awaited<ReturnType<typeof lockSale>>["lines"][number];
+
+/** Lo que ya se envió a la cocina, como se envió. */
+const sentCopy = (l: SavedLine) =>
+  l.sentId
+    ? {
+        id: l.sentId,
+        modifiers: l.modifiers as { id: string; name: string; price: string }[],
+        ready: false,
+      }
+    : undefined;
+
+/** Líneas guardadas con la forma en que se capturan, para volver a calcularlas. */
+export const inputLines = (lines: SavedLine[]): InputLine[] =>
+  lines.map((l) => ({
+    productId: l.productId,
+    productLabel: l.name,
+    quantity: l.quantity.toFixed(),
+    source: l.source === "MANUAL" ? "manual" : (l.priceListId ?? "base"),
+    unitPrice: basePrice(l).toFixed(),
+    discount: l.discount.toFixed(),
+    lotCode: l.lotCode ?? "",
+    modifiers: modifierIds(l),
+    note: l.note,
+    sent: sentCopy(l),
+  }));
+
+/** Lo enviado a la cocina no se edita: solo pueden cambiar su precio y descuento. */
+function keepSent(current: SavedLine[], lines: InputLine[]) {
+  const pending = new Map(current.filter((l) => l.sentId).map((l) => [l.sentId!, l]));
+  const kept = lines.map((line) => {
+    if (!line.sent) return line;
+    const saved = pending.get(line.sent.id);
+    if (!saved || saved.productId !== line.productId || !saved.quantity.equals(line.quantity))
+      throw new UserError(`${line.productLabel}: lo enviado a la cocina no se edita.`);
+    pending.delete(line.sent.id);
+    return {
+      ...line,
+      modifiers: modifierIds(saved),
+      note: saved.note,
+      sent: sentCopy(saved),
+    };
+  });
+  for (const { name } of pending.values())
+    throw new UserError(`${name}: ya se envió a la cocina. Quien supervisa puede cancelarlo.`);
+  return kept;
 }
 
 /** Un precio libre o descuento ya autorizado se conserva si no cambió nada de su línea. */
@@ -118,6 +196,7 @@ function checkFreePrices(
     productId: string;
     quantity: Decimal;
     unitPrice: Decimal;
+    extraPrice: Decimal;
     discount: Decimal;
   }[],
 ) {
@@ -131,7 +210,7 @@ function checkFreePrices(
         k.quantity.equals(line.quantity) &&
         k.discount.equals(line.discount) &&
         (manual
-          ? k.source === "MANUAL" && k.unitPrice.equals(line.unitPrice)
+          ? k.source === "MANUAL" && basePrice(k).equals(line.unitPrice)
           : k.source !== "MANUAL"),
     );
     if (i < 0) throw new UserError("No tienes permiso para escribir precios ni descuentos.");
@@ -200,13 +279,15 @@ export async function writeSale(
   ctx: Ctx,
   id: string | null,
   input: SaleInput,
-  counter?: { id: string; shiftId: string },
+  counter?: { id: string; shiftId: string | null },
 ) {
   const { companyId } = ctx;
   const { customerId, warehouseId, salespersonId, attendedById, notes } = input;
   const current = id ? await lockSale(tx, companyId, id) : null;
   if (current && current.status !== "DRAFT")
     throw new UserError("Solo se puede editar un borrador.");
+  if (current?.bill && !counter) throw isBill(current.folio);
+  const lines = keepSent(current?.lines ?? [], input.lines);
 
   const customer = await tx.contact.findFirst({
     where: { id: customerId, companyId, active: true, isCustomer: true },
@@ -229,9 +310,9 @@ export async function writeSale(
       throw new UserError(`El ${label} no existe o ya no tiene acceso.`);
   }
   if (!can(ctx.permissions, "sale.price"))
-    checkFreePrices(input.lines, current?.customerId === customerId ? current.lines : []);
+    checkFreePrices(lines, current?.customerId === customerId ? current.lines : []);
 
-  const { rows, subtotal, total } = await buildLines(tx, companyId, input.lines);
+  const { rows, subtotal, total } = await buildLines(tx, companyId, lines);
   const data = {
     customerId,
     customerName: customer.name,
@@ -275,6 +356,8 @@ export async function writeSale(
       source: r.sourceName,
       discount: r.discount.toFixed(),
       lotCode: r.lotCode,
+      ...(r.modifiers.length && { modifiers: r.modifiers.map((m) => m.name) }),
+      ...(r.note && { note: r.note }),
     })),
   });
   return sale;
@@ -303,6 +386,7 @@ export async function confirmIn(
   const { companyId } = ctx;
   const sale = await lockSale(tx, companyId, id);
   if (sale.status !== "DRAFT") throw new UserError("Esta venta ya no es un borrador.");
+  if (sale.bill && !atCounter) throw isBill(sale.folio);
   await assertBranch(tx, ctx, sale.warehouseId);
   // Bloquea al cliente: dos ventas simultáneas no deben pasar juntas el límite de crédito.
   if (!atCounter)
@@ -323,15 +407,7 @@ export async function confirmIn(
   const { rows, netPrices, subtotal, total } = await buildLines(
     tx,
     companyId,
-    sale.lines.map((l) => ({
-      productId: l.productId,
-      productLabel: l.name,
-      quantity: l.quantity.toFixed(),
-      source: l.source === "MANUAL" ? "manual" : (l.priceListId ?? "base"),
-      unitPrice: l.unitPrice.toFixed(),
-      discount: l.discount.toFixed(),
-      lotCode: l.lotCode ?? "",
-    })),
+    inputLines(sale.lines),
   );
   const goods = rows.filter((r) => r.movesStock);
   const warehouse = await tx.warehouse.findUniqueOrThrow({ where: { id: sale.warehouseId } });
@@ -346,8 +422,18 @@ export async function confirmIn(
     quantity,
     lotCode,
   }));
+  // Los ingredientes no se apartan: solo salen con lo que se entrega de una vez.
+  const recipe =
+    stage === "DELIVERED"
+      ? await recipesOf(
+          companyId,
+          rows.map((r) => ({ ...r, modifierIds: modifierIds(r) })),
+          tx,
+        )
+      : null;
+  if (recipe) leaving.push(...recipe.goods);
   const stock =
-    stage === "DELIVERED" && goods.length
+    stage === "DELIVERED" && leaving.length
       ? await postStock(tx, ctx, {
           type: "OUT",
           warehouseId: sale.warehouseId,
@@ -355,10 +441,14 @@ export async function confirmIn(
           lines: leaving,
         })
       : null;
-  const costs =
+  const averages =
     stage === "TO_PICK"
       ? await reserveStock(tx, ctx, sale.warehouseId, leaving)
       : (stock?.costs ?? new Map<string, Decimal>());
+  // Un bien entra de regreso a su propio costo: el de sus extras no se le suma.
+  const costs = rows.map((r) =>
+    r.movesStock ? averages.get(r.productId)! : (recipe?.costs[r.position] ?? new Decimal(0)),
+  );
 
   const warnings: string[] = [];
   /** Con el permiso es un aviso; sin él, la venta espera a quien lo tenga. */
@@ -370,7 +460,7 @@ export async function confirmIn(
     warnings.push(
       `Los precios o impuestos cambiaron: el total pasa de ${formatMoney(sale.total)} a ${formatMoney(total)}.`,
     );
-  const cheap = goods.filter((r) => netPrices[r.position].lessThan(costs.get(r.productId)!));
+  const cheap = rows.filter((r) => netPrices[r.position].lessThan(costs[r.position]));
   if (cheap.length)
     authorize(
       "sale.belowCost",
@@ -426,6 +516,7 @@ export function cancelSale(ctx: Ctx, id: string, confirmed = false) {
     const sale = await lockSale(tx, companyId, id);
     if (sale.status === "CANCELLED") throw new UserError("Esta venta ya está cancelada.");
     const isDraft = sale.status === "DRAFT";
+    if (isDraft && sale.bill) throw isBill(sale.folio);
     const allowed =
       can(ctx.permissions, isDraft ? "sale.write" : "sale.confirm") ||
       (isDraft && sale.shiftId && can(ctx.permissions, "pos.use"));

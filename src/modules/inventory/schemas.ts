@@ -44,6 +44,7 @@ export const DOCUMENT_TYPES = {
   salida: { type: "OUT", label: "Salida", folio: "SAL/" },
   traspaso: { type: "TRANSFER", label: "Traspaso", folio: "TRA/" },
   ajuste: { type: "ADJUST", label: "Ajuste", folio: "AJU/" },
+  preparacion: { type: "PREPARE", label: "Preparación", folio: "PRE/" },
 } as const;
 
 export const STATUSES = {
@@ -78,7 +79,7 @@ const lineSchema = z.object({
 
 export const documentSchema = z
   .object({
-    type: z.enum(["IN", "OUT", "TRANSFER", "ADJUST"]),
+    type: z.enum(["IN", "OUT", "TRANSFER", "ADJUST", "PREPARE"]),
     warehouseId: z.string().min(1, "Elige un almacén"),
     toWarehouseId: z.string(),
     reason: z.string().trim().max(300),
@@ -87,6 +88,8 @@ export const documentSchema = z
   .superRefine((d, ctx) => {
     const issue = (path: (string | number)[], message: string) =>
       ctx.addIssue({ code: "custom", path, message });
+    // Tiene su propia pantalla, que sigue la receta.
+    if (d.type === "PREPARE") issue(["type"], "Usa Preparar");
     if (d.type === "TRANSFER") {
       if (!d.toWarehouseId) issue(["toWarehouseId"], "Elige el almacén que recibe");
       else if (d.toWarehouseId === d.warehouseId) {
@@ -115,6 +118,18 @@ export const documentSchema = z
       counted.add(key);
     });
   });
+
+const more = quantity.refine((v) => Number(v) > 0, "Escribe una cantidad mayor que cero");
+
+/** Hacer un bien con su receta. */
+export const prepareSchema = z.object({
+  productId: z.string().min(1, "Elige qué se preparó"),
+  warehouseId: z.string().min(1, "Elige un almacén"),
+  batches: more,
+  /** Lo que de verdad salió; vacío es lo que rinde la receta. */
+  quantity: z.union([z.literal(""), more], "Escribe una cantidad mayor que cero"),
+  notes: z.string().trim().max(300),
+});
 
 export const minimumsSchema = z.object({
   /** Por id de almacén; vacío quita el mínimo. */
@@ -148,6 +163,7 @@ export const receiveSchema = z.object({
     .max(1000),
 });
 
+export type PrepareInput = z.output<typeof prepareSchema>;
 export type WarehouseValues = z.input<typeof warehouseSchema>;
 export type WarehouseInput = z.output<typeof warehouseSchema>;
 export type LocationValues = z.input<typeof singleLocationSchema>;

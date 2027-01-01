@@ -60,6 +60,12 @@ export function CompanyForm({ company }: { company?: CompanyValues }) {
                 options: regimeOptions,
               },
               { name: "fiscalZip" as const, label: "Código postal fiscal" },
+              {
+                name: "labelFormat" as const,
+                label: "Código de etiquetas",
+                section: "Báscula que imprime etiquetas",
+                help: "Como 20PPPPPKKKKKC: P es la clave del producto (su SKU), K su peso en gramos o I su importe en centavos, y C el dígito de control. Vacío si no usas.",
+              },
             ]
           : []),
       ]}

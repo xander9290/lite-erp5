@@ -26,7 +26,7 @@ const newCashier = async (name: string): Promise<Ctx> => {
   return { ...a, userId: user.id, permissions: ["pos.use", "sale.collect"] };
 };
 const newRegister = async (name: string) =>
-  (await service.saveRegister(a, null, { name, warehouseId, active: true })).id;
+  (await service.saveRegister(a, null, { name, warehouseId, mode: "STORE", active: true })).id;
 const open = (ctx: Ctx, registerId = register, openingCash = "500") =>
   service.openShift(ctx, { registerId, openingCash });
 const move = (ctx: Ctx, shiftId: string, type: "IN" | "OUT", amount: string) =>
@@ -79,10 +79,13 @@ test("dos cajeros no abren la misma caja a la vez", async () => {
   expect(results.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
 });
 
-test("una caja con turno abierto no se archiva ni cambia de almacén", async () => {
+test("una caja con turno abierto no se archiva ni cambia de almacén o modo", async () => {
   const { id } = await open(ana);
-  const input = { name: "Caja 1", warehouseId, active: false };
+  const input = { name: "Caja 1", warehouseId, mode: "STORE" as const, active: false };
   await expect(service.saveRegister(a, register, input)).rejects.toThrow("Cierra primero su turno");
+  await expect(
+    service.saveRegister(a, register, { ...input, mode: "RESTAURANT", active: true }),
+  ).rejects.toThrow("Cierra primero su turno");
   await service.saveRegister(a, register, { ...input, name: "Mostrador", active: true });
   await service.closeShift(ana, id, "500", true);
   await service.saveRegister(a, register, input);

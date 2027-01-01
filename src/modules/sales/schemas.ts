@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { paymentMethods } from "@/core/payment-methods";
-import { decimal } from "@/core/fields";
+import { decimal, optionalPhone } from "@/core/fields";
 import { CFDI_USES } from "@/core/sat";
 
 export const STATUSES = {
@@ -28,6 +28,17 @@ const lineSchema = z
       .refine((d) => Number(d) <= 100, "No puede pasar de 100")
       .transform((d) => d || "0"),
     lotCode: z.string().trim().toUpperCase().max(60),
+    /** Ids de los modificadores elegidos. */
+    modifiers: z.array(z.string()).max(50).default([]),
+    note: z.string().trim().max(120).default(""),
+    /** Si ya se envió a la cocina. El servidor usa su propia copia. */
+    sent: z
+      .object({
+        id: z.string(),
+        modifiers: z.array(z.object({ id: z.string(), name: z.string(), price: z.string() })),
+        ready: z.boolean(),
+      })
+      .optional(),
   })
   .refine((l) => l.source !== "manual" || l.unitPrice, {
     message: "Escribe el precio",
@@ -64,16 +75,51 @@ export const paymentSchema = z.object({
 
 const money = decimal(2, "Escribe un importe válido, como 1500.50");
 
+/** Cuenta de restaurante. `version` es la que se abrió; cero si es nueva. */
+const billSchema = z
+  .object({
+    type: z.enum(["TABLE", "TAKEOUT", "DELIVERY"]),
+    tableId: z.string().nullable(),
+    guests: z
+      .string()
+      .trim()
+      .regex(/^([1-9]\d{0,2})?$/, "Escribe cuántas personas son")
+      .transform((v) => Number(v) || null),
+    name: z.string().trim().max(80),
+    phone: optionalPhone,
+    address: z.string().trim().max(300),
+    version: z.number().int().min(0),
+  })
+  .refine((b) => b.type !== "TABLE" || b.guests, "Escribe cuántas personas son")
+  .refine((b) => b.type === "TABLE" || b.name, "Escribe a nombre de quién")
+  .refine((b) => b.type !== "DELIVERY" || b.address, "Escribe la dirección de entrega");
+
 /** Venta capturada en una caja. El id nace con la pantalla: repetir el envío no la duplica. */
 export const ticketSchema = saleSchema
   .pick({ customerId: true, lines: true })
-  .extend({ id: z.uuid() });
+  .extend({ id: z.uuid(), bill: billSchema.optional() });
+
+export const billTicketSchema = ticketSchema.required({ bill: true });
+
+export const moveSchema = z.object({ tableId: z.string().min(1, "Elige una mesa") });
+
+/** Pagos de una venta; también en cuántas partes iguales se divide. */
+export const MAX_PAYMENTS = 30;
 
 export const chargeSchema = ticketSchema.extend({
   /** El que vio quien cobra. */
   total: money,
-  /** El efectivo puede pasar de lo que falta: se da cambio. */
-  payments: z.array(paymentSchema.pick({ method: true, amount: true, reference: true })).max(10),
+  /** Con su propina incluida. El efectivo puede pasar de lo que falta: se da cambio. */
+  payments: z
+    .array(
+      paymentSchema.pick({ method: true, amount: true, reference: true }).extend({
+        tip: z
+          .union([z.literal(""), money], "Escribe una propina válida")
+          .default("")
+          .transform((t) => t || "0"),
+      }),
+    )
+    .max(MAX_PAYMENTS),
 });
 
 /** Un cobro repartido entre varias ventas del mismo cliente. */
@@ -97,6 +143,15 @@ export const returnSchema = z.object({
   ),
 });
 
+/** Cancelar lo enviado a la cocina; las cantidades, por id de comanda. */
+export const cancelItemsSchema = returnSchema.pick({ reason: true, quantities: true }).extend({
+  /** Se preparó aunque la cocina no lo marcara listo. */
+  prepared: z.boolean().default(false),
+});
+
+/** Lo que pasa a otra cuenta; las cantidades, por id de línea. */
+export const splitSchema = returnSchema.pick({ quantities: true });
+
 /** Devolución en una caja: lo pagado se reembolsa de un turno abierto. */
 export const ticketReturnSchema = returnSchema
   .pick({ reason: true, quantities: true })
@@ -111,6 +166,10 @@ export const ticketSearchSchema = z.object({
 
 export type SaleValues = z.input<typeof saleSchema>;
 export type SaleInput = z.output<typeof saleSchema>;
+export type BillValues = z.input<typeof billSchema>;
+export type BillTicketInput = z.output<typeof billTicketSchema>;
+export type CancelItemsInput = z.output<typeof cancelItemsSchema>;
+export type SplitInput = z.output<typeof splitSchema>;
 export type TicketInput = z.output<typeof ticketSchema>;
 export type ChargeValues = z.input<typeof chargeSchema>;
 export type TicketReturnValues = z.input<typeof ticketReturnSchema>;

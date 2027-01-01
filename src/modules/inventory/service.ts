@@ -14,6 +14,7 @@ import {
   type DocumentInput,
   type LocationInput,
   type MinimumsInput,
+  type PrepareInput,
   type ReceiveInput,
   type RelocateInput,
   type WarehouseInput,
@@ -431,6 +432,8 @@ async function register(
   const internal = toWarehouseId === warehouseId;
   const loose = new Set<string>();
   let free = false;
+  /** Lo que costó lo usado en una preparación. */
+  let spent = new Decimal(0);
   for (const line of lines) {
     const { productId, quantity, lotCode } = line;
     const product = stock.products.get(productId)!;
@@ -467,6 +470,15 @@ async function register(
           quantity: quantity.negated(),
           unitCost: line.unitCost,
         });
+        break;
+      case "PREPARE":
+        // Lo producido va al final y vale lo que se usó en él.
+        if (line.produced)
+          stock.move({ ...base, warehouseId, quantity, unitCost: spent.div(quantity) });
+        else {
+          spent = spent.plus(product.cost.times(quantity));
+          stock.move({ ...base, warehouseId, quantity: quantity.negated() });
+        }
         break;
       case "TRANSFER":
         stock.move(
@@ -684,6 +696,46 @@ export async function postStock(
   });
   await audit(tx, ctx, "create", "stockDocument", id, { folio, reason: data.reason });
   return { id, costs };
+}
+
+/** Hace un bien con su receta: saca los ingredientes y lo mete ya hecho, al costo de lo usado. */
+export function prepare(ctx: Ctx, input: PrepareInput) {
+  const { companyId } = ctx;
+  const { productId, warehouseId } = input;
+  return db.$transaction(async (tx) => {
+    await assertWarehouse(tx, ctx, warehouseId);
+    const product = await tx.product.findFirst({
+      where: { id: productId, companyId, type: "GOOD" },
+      include: { ingredients: { orderBy: { position: "asc" } } },
+    });
+    if (!product?.ingredients.length) throw new UserError("El producto no tiene receta.");
+    const made = input.quantity || product.recipeYield.times(input.batches).toFixed(4);
+    const { id, folio } = await tx.stockDocument.create({
+      data: {
+        ...{ companyId, type: "PREPARE", warehouseId },
+        reason: [product.name, input.notes].filter(Boolean).join(": "),
+        folio: await documentFolio(
+          tx,
+          companyId,
+          "stock.PREPARE",
+          typeInfo("PREPARE").folio,
+          warehouseId,
+        ),
+      },
+    });
+    const used = product.ingredients.map(({ ingredientId, quantity }) => ({
+      productId: ingredientId,
+      quantity: quantity.times(input.batches).toDecimalPlaces(4),
+    }));
+    await tx.stockDocumentLine.createMany({
+      data: [...used, { productId, quantity: new Decimal(made), produced: true }].map(
+        (l, position) => ({ ...l, companyId, documentId: id, position }),
+      ),
+    });
+    await register(tx, await lockDocument(tx, companyId, id));
+    await audit(tx, ctx, "create", "stockDocument", id, { folio, warehouseId });
+    return { id };
+  }, LONG);
 }
 
 /** Para otros módulos: cancela un documento creado con `postStock`. */

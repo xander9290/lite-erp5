@@ -87,7 +87,9 @@ export default async function StockDocumentPage({ params }: PageProps<"/movimien
         </>
       }
       create={
-        !automatic && can(ctx.permissions, "stock.write") && `/movimientos/nuevo?tipo=${slug}`
+        !automatic &&
+        can(ctx.permissions, values.type === "PREPARE" ? "stock.confirm" : "stock.write") &&
+        `/movimientos/nuevo?tipo=${slug}`
       }
       trail={[{ href: "/movimientos", label: "Movimientos" }]}
       tools={can(ctx.permissions, "audit.read") && <HistoryButton entity="stockDocument" id={id} />}

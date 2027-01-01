@@ -52,6 +52,8 @@ enum StockDocumentType {
   OUT
   TRANSFER
   ADJUST
+  /// Saca los ingredientes de un bien con receta y lo mete ya hecho.
+  PREPARE
 }
 
 enum StockDocumentStatus {
@@ -107,6 +109,8 @@ model StockDocumentLine {
   product      Product       @relation(fields: [productId, companyId], references: [id, companyId])
   /// En un ajuste es lo contado.
   quantity     Decimal       @db.Decimal(18, 4)
+  /// En una preparación, lo que salió; las demás líneas son lo que se usó.
+  produced     Boolean       @default(false)
   /// Lote o número de serie.
   lotCode      String?
   expiresAt    DateTime?     @db.Date

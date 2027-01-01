@@ -2,14 +2,14 @@
 
 Aprobado el 2026-12-31. Programados los tres pasos del final.
 
-Una venta de caja es una [venta](ventas.md) normal capturada en una pantalla rápida: mismos folios, precios, existencias, devoluciones y facturas. Lo propio son las cajas, los turnos y el corte.
+Una venta de caja es una [venta](ventas.md) normal capturada en una pantalla rápida: mismos folios, precios, existencias, devoluciones y facturas. Lo propio son las cajas, los turnos y el corte. Una caja de restaurante usa otra pantalla: [Modo restaurante](restaurante.md).
 
 ## Cajas y turnos
 - **Caja:** nombre y almacén, de donde toma su sucursal. Con un turno abierto no cambia de almacén ni se archiva.
 - **Turno (`MTZ/TUR/00001`):** se abre contando el fondo inicial. Uno abierto por caja y uno por cajero. Sin turno no se cobra en caja.
 - **Entradas y retiros de efectivo:** con motivo; quedan en el turno. La entrada la registra el cajero; el retiro, quien supervisa, y no pasa del efectivo que hay. Se anulan, no se borran, mientras el turno siga abierto.
 - **Corte:** quien cierra cuenta el efectivo sin ver lo esperado, ni los cobros que lo revelan. Tras aceptar el conteo el turno se cierra y se muestra la diferencia. Si no cuadra se pide el motivo; mientras falte, el corte no se imprime y el cajero no abre otro turno.
-- **Un turno cerrado** no se edita ni se reabre, y su corte no cambia aunque después se anule un cobro. Tarjeta, transferencia y demás se muestran por total, también hasta cerrar.
+- **Un turno cerrado** no se edita ni se reabre, y su corte no cambia aunque después se anule un cobro. Tarjeta, transferencia y demás se muestran por total, también hasta cerrar. Las [propinas](restaurante.md) van aparte.
 
 ## Cobros hechos desde Ventas
 - Un cobro o reembolso en efectivo entra al turno abierto de quien lo registra, si no tiene fecha anterior a la apertura. Las otras formas de pago, no; las de una venta de caja sí entran a su turno.
@@ -34,6 +34,17 @@ Una venta de caja es una [venta](ventas.md) normal capturada en una pantalla rá
 - La devolución la registra quien supervisa. La mercancía entra al almacén de la caja y lo pagado se reembolsa de un turno abierto de la sucursal, suyo o de otro cajero, con la forma de pago que se elija. En efectivo, no más de lo que hay en la caja.
 - Si la venta ya se facturó o va en una global, se avisa que falta la nota de crédito. Anular una devolución o su reembolso se hace en Ventas.
 
+## Puente de dispositivos
+Programado el 2027-01-01; probado con equipos simulados, falta con reales. Sirve a los dos modos.
+- **Puente:** programa propio (`public/puente.mjs`, Node sin paquetes) instalado en el local. Pregunta al ERP qué hay por hacer y habla con los equipos. Uno en la red basta para las impresoras de red; lo conectado por puerto serie necesita el suyo en esa computadora.
+- Es de una sucursal y entra con su propia clave, que solo se ve al crearla. Cambiarla deja fuera a la anterior. Solo habla con equipos de la red del local.
+- **Impresoras:** ESC/POS de red, de 80 o 58 mm. Cada caja elige la de sus tickets; las de comandas y cuentas son de la sucursal. Sin impresora se sigue imprimiendo desde el navegador.
+- Si una falla, la venta sigue: lo que falte espera en "Sin imprimir", con el motivo, y se reintenta cada 10 segundos hasta por 12 horas. Se puede descartar.
+- **Comandas:** salen al enviar. Lo cancelado sale aparte como CANCELADO, con su motivo. Un cambio de mesa solo se ve en la pantalla.
+- **Cajón:** lo abre la impresora de la caja con un cobro o reembolso en efectivo, una entrada o un retiro. Abrirlo sin eso es de quien supervisa, pide motivo y queda en el historial del turno. Si pasan 15 segundos sin poder, ya no se abre.
+- **Báscula conectada:** por puerto serie o red. En un producto cuya unidad es el kilogramo del SAT (KGM), la cantidad se toma del peso ya estable. Si no responde, se escribe a mano.
+- **Báscula que imprime etiquetas:** no usa el puente. El formato va en Empresa, como `20PPPPPKKKKKC`: P es el SKU, K el peso en gramos o I el importe en centavos, y C el control.
+
 ## Permisos
 - **Usar la caja:** abrir, cobrar, facturar sus ventas y cerrar su propio turno, sin ver la facturación de toda la empresa.
 - **Supervisar cajas:** crear cajas, ver todos los turnos de sus sucursales, cerrar los ajenos y registrar retiros, devoluciones y anulaciones. Incluye usar la caja.
@@ -44,4 +55,4 @@ Una venta de caja es una [venta](ventas.md) normal capturada en una pantalla rá
 3. Devoluciones en caja, factura desde la caja y cambio de cliente. Programado; sin probar en SW desde la caja.
 
 ## Fuera por ahora
-Vender sin internet, cobro conectado a la terminal bancaria, abrir el cajón solo, básculas, propinas, puntos y promociones.
+Vender sin internet, cobro conectado a la terminal bancaria, puntos y promociones.

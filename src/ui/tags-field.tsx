@@ -25,8 +25,8 @@ export function TagsField<T extends FieldValues>({ form, name, id, options, read
   const available = options.filter((o) => !value.includes(o.value));
   return (
     <div className="input h-auto min-h-8 w-full flex-wrap gap-1.5 px-2 py-1 input-sm">
-      {options
-        .filter((o) => value.includes(o.value))
+      {value
+        .flatMap((v) => options.find((o) => o.value === v) ?? [])
         .map((o) => (
           <span key={o.value} className="badge gap-1 badge-soft badge-sm badge-primary">
             {o.label}

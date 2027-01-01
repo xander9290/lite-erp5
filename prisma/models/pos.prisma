@@ -1,18 +1,125 @@
+/// Decide la pantalla de venta.
+enum RegisterMode {
+  STORE
+  RESTAURANT
+}
+
 /// Caja de cobro.
 model Register {
-  id          String    @id @default(uuid())
+  id          String       @id @default(uuid())
   companyId   String
-  company     Company   @relation(fields: [companyId], references: [id])
+  company     Company      @relation(fields: [companyId], references: [id])
   name        String
   warehouseId String
-  warehouse   Warehouse @relation(fields: [warehouseId, companyId], references: [id, companyId])
-  active      Boolean   @default(true)
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  warehouse   Warehouse    @relation(fields: [warehouseId, companyId], references: [id, companyId])
+  mode        RegisterMode @default(STORE)
+  /// La del ticket. Sin ella se imprime desde el navegador.
+  printerId   String?
+  printer     Device?      @relation("printer", fields: [printerId, companyId], references: [id, companyId], onDelete: Restrict)
+  /// El cajón está conectado a su impresora.
+  hasDrawer   Boolean      @default(false)
+  scaleId     String?
+  scale       Device?      @relation("scale", fields: [scaleId, companyId], references: [id, companyId], onDelete: Restrict)
+  active      Boolean      @default(true)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
   shifts      Shift[]
 
   @@unique([companyId, name])
   @@unique([id, companyId])
+}
+
+enum BillType {
+  TABLE
+  TAKEOUT
+  DELIVERY
+}
+
+/// Mesa de un restaurante.
+model DiningTable {
+  id        String   @id @default(uuid())
+  companyId String
+  branchId  String
+  branch    Branch   @relation(fields: [branchId, companyId], references: [id, companyId])
+  name      String
+  /// Terraza, salón… Agrupa las mesas en pantalla.
+  zone      String   @default("")
+  position  Int      @default(0)
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  bills     Bill[]
+
+  @@unique([branchId, name])
+  @@unique([id, companyId])
+}
+
+/// Cuenta de un restaurante. Está abierta mientras su venta sea un borrador.
+model Bill {
+  saleId    String       @id
+  companyId String
+  sale      Sale         @relation(fields: [saleId, companyId], references: [id, companyId])
+  type      BillType
+  tableId   String?
+  table     DiningTable? @relation(fields: [tableId, companyId], references: [id, companyId], onDelete: Restrict)
+  guests    Int?
+  /// A quién se entrega, si no es de mesa.
+  name      String       @default("")
+  phone     String?
+  address   String       @default("")
+  /// Al dividir una cuenta, qué parte es: "Mesa 2", "Mesa 2 · cuenta 2"…
+  part      Int          @default(1)
+  /// Sube con cada cambio, para no pisar lo que guardó otro equipo.
+  version   Int          @default(1)
+
+  @@unique([saleId, companyId])
+  @@index([tableId])
+}
+
+enum KitchenArea {
+  KITCHEN
+  BAR
+  NONE
+}
+
+/// Comanda: lo que se envió a un área de una vez.
+model KitchenOrder {
+  id        String        @id @default(uuid())
+  companyId String
+  branchId  String
+  branch    Branch        @relation(fields: [branchId, companyId], references: [id, companyId])
+  saleId    String
+  sale      Sale          @relation(fields: [saleId, companyId], references: [id, companyId])
+  area      KitchenArea
+  sentById  String
+  sentBy    User          @relation(fields: [sentById], references: [id])
+  sentAt    DateTime      @default(now())
+  doneAt    DateTime?
+  items     KitchenItem[]
+
+  @@unique([id, companyId])
+  @@index([branchId, area, doneAt])
+  @@index([saleId])
+}
+
+model KitchenItem {
+  id            String       @id @default(uuid())
+  companyId     String
+  orderId       String
+  order         KitchenOrder @relation(fields: [orderId, companyId], references: [id, companyId])
+  position      Int
+  name          String
+  quantity      Decimal      @db.Decimal(18, 4)
+  /// Modificadores y nota.
+  detail        String[]
+  readyAt       DateTime?
+  cancelledAt   DateTime?
+  cancelledById String?
+  cancelReason  String?
+  line          SaleLine?
+
+  @@unique([id, companyId])
+  @@index([orderId])
 }
 
 /// Turno de un cajero en una caja; termina con su corte.
@@ -47,6 +154,7 @@ model Shift {
   differenceReason String?
   moves            CashMove[]
   payments         Payment[]
+  tips             Tip[]
   sales            Sale[]
 
   @@unique([companyId, folio])
@@ -68,6 +176,32 @@ model CashMove {
   createdBy   User      @relation("cashMoves", fields: [createdById], references: [id])
   createdAt   DateTime  @default(now())
   cancelledAt DateTime?
+  /// Las propinas que entregó.
+  tips        Tip[]
+
+  @@unique([id, companyId])
+  @@index([shiftId])
+}
+
+/// Propina cobrada con una venta, fuera de ella y de su factura. Es de quien la atendió.
+model Tip {
+  id          String        @id @default(uuid())
+  companyId   String
+  saleId      String
+  sale        Sale          @relation(fields: [saleId, companyId], references: [id, companyId])
+  shiftId     String
+  shift       Shift         @relation(fields: [shiftId, companyId], references: [id, companyId])
+  method      PaymentMethod
+  amount      Decimal       @db.Decimal(18, 2)
+  /// Efectivo entregado, solo si la venta no se pagó también en efectivo.
+  received    Decimal?      @db.Decimal(18, 2)
+  /// El retiro con que se entregó; vacío mientras siga en la caja.
+  moveId      String?
+  move        CashMove?     @relation(fields: [moveId, companyId], references: [id, companyId], onDelete: Restrict)
+  createdAt   DateTime      @default(now())
+  cancelledAt DateTime?
 
   @@index([shiftId])
+  @@index([saleId])
+  @@index([moveId])
 }

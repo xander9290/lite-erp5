@@ -2,8 +2,8 @@
 import { useWatch, type UseFormReturn } from "react-hook-form";
 import { formatMoney } from "@/core/money";
 import { customDefaults, customFormFields, type CustomFieldDef } from "@/ui/custom-fields";
-import { Form } from "@/ui/form";
-import { saveProduct } from "../actions";
+import { Form, type Field } from "@/ui/form";
+import { findIngredients, saveProduct } from "../actions";
 import { priceWithTaxes } from "../pricing";
 import type { ProductOptions } from "../queries";
 import { productSchema, type ProductValues } from "../schemas";
@@ -53,9 +53,36 @@ export function ProductForm({ id, product, options, customFields, canPrice, read
     price: "0.00",
     units: [],
     taxIds: options.taxes.filter((t) => t.isDefault).map((t) => t.value),
+    position: "",
+    hasButton: true,
+    modifierGroupIds: [],
+    ingredients: [],
+    recipeYield: "1",
     active: true,
   };
   const values = product ?? empty;
+  const cost = options.recipeCost
+    ? ` Cada uno cuesta ${options.recipeCost} con la receta guardada y los costos de hoy.`
+    : "";
+  const recipe: Field<ProductValues> = {
+    name: "ingredients",
+    label: "Receta",
+    type: "lines",
+    emptyRow: { ingredientId: "", ingredientLabel: "", quantity: "" },
+    columns: [
+      {
+        name: "ingredientId",
+        label: "Ingrediente",
+        width: "min-w-64",
+        search: { find: findIngredients, labelName: "ingredientLabel" },
+      },
+      { name: "quantity", label: "Cantidad, en su unidad", type: "quantity", places: 4 },
+    ],
+    help: (form) =>
+      (isGood(form)
+        ? "Opcional, si lo preparas tú: lo que lleva una tanda. Sale de las existencias con el botón Preparar, no al vender."
+        : "Lo que gasta uno: sale de las existencias al cobrar.") + cost,
+  };
   return (
     <Form
       readOnly={readOnly}
@@ -136,6 +163,38 @@ export function ProductForm({ id, product, options, customFields, canPrice, read
           type: "tags",
           options: options.taxes,
         },
+        ...(options.restaurant
+          ? [
+              {
+                name: "modifierGroupIds" as const,
+                label: "Modificadores",
+                section: "Restaurante",
+                type: "tags" as const,
+                options: options.modifierGroups,
+                help: "Se preguntan en la caja, en este orden. Se crean en Configuración.",
+              },
+              {
+                name: "position" as const,
+                label: "Orden",
+                type: "integer" as const,
+                help: "De su botón, dentro de su categoría.",
+              },
+              {
+                name: "hasButton" as const,
+                label: "Mostrar en la caja",
+                type: "checkbox" as const,
+              },
+            ]
+          : []),
+        {
+          name: "recipeYield",
+          label: "Una tanda rinde",
+          section: "Preparación",
+          type: "quantity",
+          places: 4,
+          when: (form) => isGood(form) && !!form.watch("ingredients")?.length,
+          help: "Cuánto sale con lo que dice la receta, en la unidad del producto.",
+        },
         {
           name: "weightKg",
           label: "Peso en kg",
@@ -159,6 +218,7 @@ export function ProductForm({ id, product, options, customFields, canPrice, read
           when: (form) => isGood(form) && !form.watch("specialCargo"),
           help: "Su clave SAT dice “0,1” en material peligroso: la Carta Porte declara que no lo es.",
         },
+        ...(options.restaurant ? [recipe] : []),
         {
           name: "units",
           label: "Unidades de compra",
@@ -174,6 +234,8 @@ export function ProductForm({ id, product, options, customFields, canPrice, read
           ],
           help: "Opcional. Para comprar en cajas o bultos y que entre en la unidad del producto.",
         },
+        // Sin caja de restaurante solo se ofrece en los bienes, para prepararlos.
+        ...(options.restaurant ? [] : [{ ...recipe, when: isGood }]),
         ...customFormFields<ProductValues>(customFields, values.custom),
       ]}
       onSubmit={(values, confirmed) => saveProduct({ id: id ?? null, values, confirmed })}

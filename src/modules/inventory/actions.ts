@@ -7,6 +7,7 @@ import { searchGoods } from "./queries";
 import {
   documentSchema,
   minimumsSchema,
+  prepareSchema,
   receiveSchema,
   relocateSchema,
   singleLocationSchema,
@@ -40,6 +41,8 @@ export const confirmDocument = action(
   z.object({ id, confirmed }),
   (ctx, { id, confirmed }) => service.confirmDocument(ctx, id, confirmed),
 );
+
+export const prepare = action("stock.confirm", prepareSchema, service.prepare);
 
 export const receiveTransfer = action(
   "stock.confirm",

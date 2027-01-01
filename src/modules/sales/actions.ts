@@ -5,14 +5,21 @@ import { getContext } from "@/core/context";
 import { can } from "@/core/permissions";
 import { searchContacts } from "@/modules/contacts";
 import { searchProducts } from "@/modules/products";
+import * as bills from "./bills";
 import * as counter from "./counter";
+import * as kitchen from "./kitchen";
+import * as receipts from "./receipts";
 import * as queries from "./queries";
 import {
+  billTicketSchema,
+  cancelItemsSchema,
   chargeSchema,
   collectSchema,
+  moveSchema,
   paymentSchema,
   returnSchema,
   saleSchema,
+  splitSchema,
   ticketCustomerSchema,
   ticketReturnSchema,
   ticketSchema,
@@ -64,12 +71,56 @@ export const cancelReturn = action("sale.confirm", confirmable, (ctx, { id, conf
   service.cancelReturn(ctx, id, confirmed),
 );
 
-export const parkSale = action("pos.use", ticketSchema, counter.parkSale);
+export const parkSale = action("pos.use", ticketSchema.omit({ bill: true }), counter.parkSale);
 
 export const chargeSale = action(
   "pos.use",
   z.object({ values: chargeSchema, confirmed: z.boolean() }),
   (ctx, { values, confirmed }) => counter.chargeSale(ctx, values, confirmed),
+);
+
+export const saveBill = action(
+  "pos.order",
+  z.object({ values: billTicketSchema, send: z.boolean() }),
+  (ctx, { values, send }) => bills.saveBill(ctx, values, send),
+);
+
+/** Repite el ticket en la impresora de la caja. */
+export const printTicket = action("pos.use", id, receipts.printTicket);
+export const printBill = action("pos.order", id, receipts.printBill);
+
+export const moveBill = action(
+  "pos.order",
+  z.object({ id, values: moveSchema, confirmed: z.boolean() }),
+  (ctx, { id, values, confirmed }) => bills.moveBill(ctx, id, values.tableId, confirmed),
+);
+
+export const splitBill = action(
+  "pos.order",
+  z.object({ id, values: splitSchema }),
+  (ctx, { id, values }) => bills.splitBill(ctx, id, values),
+);
+
+export const cancelBill = action("pos.order", confirmable, (ctx, { id, confirmed }) =>
+  bills.cancelBill(ctx, id, confirmed),
+);
+
+export const cancelItems = action(
+  "pos.supervise",
+  z.object({ id, values: cancelItemsSchema, confirmed: z.boolean() }),
+  (ctx, { id, values, confirmed }) => bills.cancelItems(ctx, id, values, confirmed),
+);
+
+export const setItemReady = action(
+  "kitchen.use",
+  z.object({ id, ready: z.boolean() }),
+  (ctx, { id, ready }) => kitchen.setItemReady(ctx, id, ready),
+);
+
+export const setOrderDone = action(
+  "kitchen.use",
+  z.object({ id, done: z.boolean() }),
+  (ctx, { id, done }) => kitchen.setOrderDone(ctx, id, done),
 );
 
 /** Solo un borrador: lo demás pide permisos de Ventas. */
@@ -93,10 +144,10 @@ export const returnTicket = action(
   (ctx, { id, values, confirmed }) => counter.returnTicket(ctx, id, values, confirmed),
 );
 
-/** Quien captura ventas, en Ventas o en la caja. */
+/** Quien captura ventas, en Ventas, en la caja o en las mesas. */
 async function seller() {
   const ctx = await getContext();
-  return ctx && (can(ctx.permissions, "sale.write") || can(ctx.permissions, "pos.use"))
+  return ctx && (can(ctx.permissions, "sale.write") || can(ctx.permissions, "pos.order"))
     ? ctx
     : null;
 }
@@ -105,7 +156,7 @@ export async function findCounterProducts(q: string) {
   const ctx = await seller();
   return ctx
     ? counter.counterProducts(ctx, String(q).slice(0, 100))
-    : { exact: false, products: [] };
+    : { exact: false, label: null, products: [] };
 }
 
 export async function getSaleProducts(ids: string[]) {

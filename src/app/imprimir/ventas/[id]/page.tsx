@@ -26,7 +26,7 @@ export default async function PrintSalePage({ params }: PageProps<"/imprimir/ven
       ]}
       columns={["Producto", "Cantidad", "Precio", "Desc.", "Importe"]}
       rows={sale.lines.map((l) => [
-        l.lotCode ? `${l.name} · ${l.lotCode}` : l.name,
+        [l.name, l.detail, l.lotCode].filter(Boolean).join(" · "),
         l.quantity,
         l.unitPrice,
         l.discount,

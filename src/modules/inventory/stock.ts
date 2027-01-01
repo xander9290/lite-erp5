@@ -218,8 +218,9 @@ export async function openStock(
 
       if (revalue) {
         const after = before.plus(m.quantity);
-        if (m.quantity.isPositive() && !before.isPositive()) costs.set(m.productId, unitCost);
-        else if (after.isPositive()) {
+        // `isPositive` también acepta el cero; agotado, conserva su último costo.
+        if (m.quantity.isPositive() && !before.greaterThan(0)) costs.set(m.productId, unitCost);
+        else if (after.greaterThan(0)) {
           const average = before.times(cost).plus(m.quantity.times(unitCost)).dividedBy(after);
           // Cancelar una entrada cara puede dar un valor sin sentido; se queda el actual.
           if (!average.isNegative()) costs.set(m.productId, average);

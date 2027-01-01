@@ -1,6 +1,7 @@
 import { KeyRound } from "lucide-react";
 import Link from "next/link";
 import { pageContext } from "@/core/context";
+import { hasRestaurant } from "@/core/restaurant";
 import { BranchSwitcher, CompanySwitcher } from "@/modules/admin";
 import { Dropdown } from "@/ui/dropdown";
 import { SignOut } from "@/ui/sign-out";
@@ -10,6 +11,7 @@ import { allowedApps } from "./apps";
 
 export default async function ErpLayout({ children }: LayoutProps<"/">) {
   const { user, companies, companyId, branches, branchId, permissions } = await pageContext();
+  const restaurant = await hasRestaurant(companyId);
   const words = user.name.trim().split(/\s+/);
   const initials = [words[0], ...(words.length > 1 ? [words.at(-1)!] : [])].map((w) => w[0]);
   return (
@@ -18,13 +20,15 @@ export default async function ErpLayout({ children }: LayoutProps<"/">) {
         <Link href="/" className="btn btn-ghost btn-sm font-semibold">
           Lite ERP
         </Link>
-        <AppNav apps={allowedApps(permissions).map(({ name, items }) => ({ name, items }))} />
+        <AppNav
+          apps={allowedApps(permissions, restaurant).map(({ name, items }) => ({ name, items }))}
+        />
         <div className="ml-auto flex items-center gap-2">
           <CompanySwitcher
             items={companies.map(({ id, name, permissions }) => ({
               id,
               name,
-              sections: allowedApps(permissions).flatMap((a) => a.items.map((i) => i.href)),
+              sections: allowedApps(permissions, true).flatMap((a) => a.items.map((i) => i.href)),
             }))}
             current={companyId}
           />

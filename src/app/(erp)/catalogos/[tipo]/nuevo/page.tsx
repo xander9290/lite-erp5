@@ -1,5 +1,7 @@
 import { notFound } from "next/navigation";
 import { pageContext } from "@/core/context";
+import { can } from "@/core/permissions";
+import { hasRestaurant } from "@/core/restaurant";
 import { CatalogForm, CATALOGS, isCatalog, parentCategories } from "@/modules/products";
 import { Sheet } from "@/ui/sheet";
 
@@ -14,6 +16,8 @@ export default async function NewCatalogPage({ params }: PageProps<"/catalogos/[
     >
       <CatalogForm
         kind={tipo}
+        restaurant={await hasRestaurant(ctx.companyId)}
+        canPrice={can(ctx.permissions, "product.price")}
         parents={tipo === "categorias" ? await parentCategories(ctx) : undefined}
       />
     </Sheet>

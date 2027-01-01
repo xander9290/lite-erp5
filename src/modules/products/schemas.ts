@@ -1,6 +1,19 @@
 import { z } from "zod";
+import { BUTTON_COLORS, type ButtonColor } from "@/core/menu";
 import { SHIPPING_TYPES, type ShippingType } from "@/core/shipping";
 import { customValues, decimal, optionalText, requiredText, satKey } from "@/core/fields";
+
+const position = z
+  .string()
+  .trim()
+  .regex(/^\d{0,3}$/, "Escribe un número de 0 a 999")
+  .transform(Number)
+  .default(0);
+
+const ingredientQuantity = decimal(4, "Escribe una cantidad válida, como 0.150").refine(
+  (v) => Number(v) > 0,
+  "Debe ser mayor que cero",
+);
 
 export const unitSchema = z.object({
   name: requiredText("Escribe un nombre", 60),
@@ -19,8 +32,70 @@ export const categorySchema = z.object({
     .string()
     .transform((v) => v || null)
     .default(null),
+  color: z
+    .enum(["", ...Object.keys(BUTTON_COLORS)] as ["", ButtonColor], "Elige un color")
+    .transform((v) => v || null)
+    .default(null),
+  position,
+  hasButton: z.boolean().default(true),
+  area: z
+    .enum(["", "KITCHEN", "BAR", "NONE"], "Elige un área")
+    .transform((v) => v || null)
+    .default(null),
   active: z.boolean(),
 });
+
+export const modifierGroupSchema = z
+  .object({
+    name: requiredText("Escribe un nombre", 60),
+    minimum: z
+      .string()
+      .trim()
+      .regex(/^\d{0,2}$/, "Escribe un número de 0 a 99")
+      .transform(Number),
+    maximum: z
+      .string()
+      .trim()
+      .regex(/^\d{0,2}$/, "Escribe un número de 1 a 99")
+      .refine((v) => v === "" || Number(v) > 0, "Debe ser mayor que cero")
+      .transform((v) => (v ? Number(v) : null)),
+    modifiers: z
+      .array(
+        z
+          .object({
+            id: z.string(),
+            name: requiredText("Escribe un nombre", 60),
+            price: z
+              .union([z.literal(""), decimal(2, "Escribe un costo válido, como 15")])
+              .transform((v) => v || "0"),
+            /** Vacío no gasta nada. */
+            ingredientId: z
+              .string()
+              .transform((v) => v || null)
+              .default(null),
+            ingredientLabel: z.string().default(""),
+            quantity: z
+              .union([z.literal(""), ingredientQuantity], "Escribe una cantidad válida, como 0.030")
+              .transform((v) => v || null)
+              .default(null),
+          })
+          .refine((m) => !m.ingredientId || m.quantity, {
+            message: "Escribe cuánto gasta",
+            path: ["quantity"],
+          }),
+      )
+      .min(1, "Agrega al menos uno")
+      .max(50),
+    active: z.boolean(),
+  })
+  .refine((g) => g.maximum === null || g.maximum >= g.minimum, {
+    message: "No puede ser menor que el mínimo",
+    path: ["maximum"],
+  })
+  .refine((g) => g.modifiers.length >= g.minimum, {
+    message: "El mínimo pasa de los que hay",
+    path: ["minimum"],
+  });
 
 export const taxSchema = z
   .object({
@@ -62,6 +137,7 @@ export const shippingMethodSchema = z.object({
 export const CATALOGS = {
   unidades: { title: "Unidades", create: "Nueva unidad", entity: "unit" },
   categorias: { title: "Categorías", create: "Nueva categoría", entity: "category" },
+  modificadores: { title: "Modificadores", create: "Nuevo grupo", entity: "modifierGroup" },
   impuestos: { title: "Impuestos", create: "Nuevo impuesto", entity: "tax" },
   plazos: { title: "Plazos de pago", create: "Nuevo plazo", entity: "paymentTerm" },
   envios: { title: "Formas de envío", create: "Nueva forma de envío", entity: "shippingMethod" },
@@ -74,6 +150,7 @@ export const isCatalog = (kind: string): kind is CatalogKind => Object.hasOwn(CA
 export const catalogSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("unidades"), values: unitSchema }),
   z.object({ kind: z.literal("categorias"), values: categorySchema }),
+  z.object({ kind: z.literal("modificadores"), values: modifierGroupSchema }),
   z.object({ kind: z.literal("impuestos"), values: taxSchema }),
   z.object({ kind: z.literal("plazos"), values: paymentTermSchema }),
   z.object({ kind: z.literal("envios"), values: shippingMethodSchema }),
@@ -117,12 +194,45 @@ export const productSchema = z
       )
       .default([]),
     taxIds: z.array(z.string()).max(20),
+    /** Cuánto sale de una tanda, si es un bien con receta. */
+    recipeYield: ingredientQuantity.default("1"),
+    /** Lo que gasta una unidad de un platillo, o una tanda de un bien que se prepara. */
+    ingredients: z
+      .array(
+        z.object({
+          ingredientId: z.string().min(1, "Elige un ingrediente"),
+          /** Solo para mostrar el elegido. */
+          ingredientLabel: z.string().default(""),
+          quantity: ingredientQuantity,
+        }),
+      )
+      .max(100)
+      .superRefine((rows, ctx) =>
+        rows.forEach(({ ingredientId }, i) => {
+          if (rows.findIndex((r) => r.ingredientId === ingredientId) < i)
+            ctx.addIssue({
+              code: "custom",
+              path: [i, "ingredientId"],
+              message: "Ya está en otra línea",
+            });
+        }),
+      )
+      .default([]),
+    position,
+    hasButton: z.boolean().default(true),
+    /** En el orden en que se preguntan. */
+    modifierGroupIds: z.array(z.string()).max(20).default([]),
     custom: customValues,
     active: z.boolean(),
   })
-  .refine((p) => p.isSold || p.isPurchased, {
+  // Un preparado puede no venderse ni comprarse.
+  .refine((p) => p.isSold || p.isPurchased || p.ingredients.length, {
     message: "Marca se vende, se compra o ambos",
     path: ["isSold"],
+  })
+  .refine((p) => !p.ingredients.length || p.tracking === "NONE", {
+    message: "Con receta no lleva lotes ni series",
+    path: ["tracking"],
   })
   .refine((p) => p.type === "GOOD" || p.tracking === "NONE", {
     message: "Un servicio no lleva lotes ni series",

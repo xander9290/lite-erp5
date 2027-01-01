@@ -1,10 +1,14 @@
 "use client";
+import type { z } from "zod";
+import { BUTTON_COLORS, KITCHEN_AREAS } from "@/core/menu";
+import { formatMoney } from "@/core/money";
 import { SAT_TAXES } from "@/core/sat";
 import { SHIPPING_TYPES, type ShippingType } from "@/core/shipping";
 import { Form, type Option } from "@/ui/form";
-import { saveCatalog } from "../actions";
+import { findIngredients, saveCatalog } from "../actions";
 import {
   categorySchema,
+  modifierGroupSchema,
   paymentTermSchema,
   shippingMethodSchema,
   taxSchema,
@@ -13,15 +17,31 @@ import {
   type CatalogValues,
 } from "../schemas";
 
+const emptyModifier = {
+  ...{ id: "", name: "", price: "" },
+  ...{ ingredientId: "", ingredientLabel: "", quantity: "" },
+};
+
 type Props = {
   /** Categorías que pueden contenerla. */ parents?: Option[];
   kind: CatalogKind;
   id?: string;
   row?: CatalogValues;
   readOnly?: boolean;
+  /** Muestra lo que solo usan las cajas de restaurante. */
+  restaurant?: boolean;
+  canPrice?: boolean;
 };
 
-export function CatalogForm({ kind, id = "", row, parents = [], readOnly }: Props) {
+export function CatalogForm({
+  kind,
+  id = "",
+  row,
+  parents = [],
+  readOnly,
+  restaurant,
+  canPrice,
+}: Props) {
   const save = (input: CatalogValues) => saveCatalog({ id: id || null, input });
   const common = {
     readOnly,
@@ -66,10 +86,22 @@ export function CatalogForm({ kind, id = "", row, parents = [], readOnly }: Prop
       );
     case "categorias":
       return (
-        <Form
+        <Form<z.input<typeof categorySchema>>
           {...common}
           schema={categorySchema}
-          defaultValues={row?.kind === kind ? row.values : { name: "", parentId: "", active: true }}
+          defaultValues={
+            row?.kind === kind
+              ? row.values
+              : {
+                  name: "",
+                  parentId: "",
+                  color: "" as const,
+                  position: "",
+                  hasButton: true,
+                  area: "" as const,
+                  active: true,
+                }
+          }
           fields={[
             name,
             {
@@ -80,6 +112,105 @@ export function CatalogForm({ kind, id = "", row, parents = [], readOnly }: Prop
               help: "Vacío la deja en el primer nivel. Admite hasta cuatro.",
             },
             active,
+            ...(restaurant
+              ? [
+                  {
+                    name: "color" as const,
+                    label: "Color",
+                    section: "Botón en la caja",
+                    type: "select" as const,
+                    options: Object.entries(BUTTON_COLORS).map(([value, label]) => ({
+                      value,
+                      label,
+                    })),
+                    help: "Vacío usa el de la categoría superior.",
+                  },
+                  {
+                    name: "position" as const,
+                    label: "Orden",
+                    type: "integer" as const,
+                    help: "Los números menores van primero.",
+                  },
+                  {
+                    name: "hasButton" as const,
+                    label: "Mostrar en la caja",
+                    type: "checkbox" as const,
+                    help: "Apagado la oculta con todo lo que tiene dentro.",
+                  },
+                  {
+                    name: "area" as const,
+                    label: "Se prepara en",
+                    section: "Comandas",
+                    type: "select" as const,
+                    options: Object.entries(KITCHEN_AREAS).map(([value, label]) => ({
+                      value,
+                      label,
+                    })),
+                    help: "Vacío usa el de la categoría superior. Lo que no se prepara no se envía.",
+                  },
+                ]
+              : []),
+          ]}
+          onSubmit={(values) => save({ kind, values })}
+        />
+      );
+    case "modificadores":
+      return (
+        <Form<z.input<typeof modifierGroupSchema>>
+          {...common}
+          schema={modifierGroupSchema}
+          defaultValues={
+            row?.kind === kind
+              ? row.values
+              : {
+                  name: "",
+                  minimum: "",
+                  maximum: "",
+                  modifiers: [emptyModifier],
+                  active: true,
+                }
+          }
+          fields={[
+            { ...name, help: "Como Término, Extras o Sin…" },
+            {
+              name: "minimum",
+              label: "Mínimo",
+              type: "integer",
+              help: "Cuántos hay que elegir. Vacío o 0 es opcional.",
+            },
+            { name: "maximum", label: "Máximo", type: "integer", help: "Vacío no tiene límite." },
+            active,
+            {
+              name: "modifiers",
+              label: "Opciones",
+              type: "lines",
+              ordered: true,
+              emptyRow: emptyModifier,
+              columns: [
+                { name: "name", label: "Nombre, como Más aderezo", width: "min-w-56" },
+                {
+                  name: "price",
+                  label: "Costo extra, con impuestos",
+                  type: "money",
+                  ...(!canPrice && {
+                    numeric: true,
+                    render: (i, form) => (
+                      <span className="block px-2 text-right tabular-nums">
+                        {formatMoney(form.getValues(`modifiers.${i}.price`) || "0")}
+                      </span>
+                    ),
+                  }),
+                },
+                {
+                  name: "ingredientId",
+                  label: "Gasta",
+                  width: "min-w-56",
+                  search: { find: findIngredients, labelName: "ingredientLabel" },
+                },
+                { name: "quantity", label: "Cuánto, en su unidad", type: "quantity", places: 4 },
+              ],
+              help: "Gasta es el ingrediente que sale de las existencias con ese extra. Vacío no saca nada.",
+            },
           ]}
           onSubmit={(values) => save({ kind, values })}
         />

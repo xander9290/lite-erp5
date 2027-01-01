@@ -20,6 +20,7 @@ export default async function CompanyPage() {
           legalName: company.legalName ?? "",
           taxRegime: company.taxRegime ?? "",
           fiscalZip: company.fiscalZip ?? "",
+          labelFormat: company.labelFormat ?? "",
         }}
       />
     </Sheet>

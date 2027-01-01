@@ -9,7 +9,8 @@ Aprobado el 2026-12-29. Programado, salvo lo marcado para la fase 2.
 - **Nombre repetido:** se permite, con aviso.
 - **Categoría:** opcional, con hasta cuatro niveles que se muestran como `Bebidas / Refrescos / Cola`. Ninguna queda dentro de sí misma y no se archiva mientras tenga subcategorías activas. Filtrar por una incluye las de abajo.
 - **Peso y material especial:** opcionales; los pide la [Carta Porte](carta-porte.md).
-- **Uso:** "se vende" y "se compra"; al menos uno.
+- **Uso:** "se vende" y "se compra"; al menos uno, salvo en un bien con receta.
+- **Receta:** en un platillo, lo que gasta uno; en un bien, lo que lleva una tanda y cuánto rinde. Un bien con receta no lleva lote ni serie.
 - **Precio base:** en la moneda de la empresa y sin impuestos; la pantalla muestra también el precio con impuestos. En cero se permite, con aviso.
 - **Impuestos:** uno o varios; los productos nuevos toman el predeterminado de la empresa.
 - **Costo:** no se captura; lo calcula Inventario. Solo lo ve quien tenga el permiso de costos.
@@ -20,6 +21,7 @@ Aprobado el 2026-12-29. Programado, salvo lo marcado para la fase 2.
 - **Variantes:** no hay; cada combinación es un producto con su SKU.
 - **Documentos:** guardan su propia copia del nombre, precio e impuestos.
 - **Unidades, categorías e impuestos:** se archivan, no se borran. Archivados se conservan donde ya se usan, pero no se eligen de nuevo. Tienen su propio permiso de ver y editar.
+- **Modificadores, recetas, botones y agotados:** solo para cajas de restaurante. Ver [Modo restaurante](restaurante.md).
 - **Permisos:** ver, editar y, aparte, cambiar precios.
 
 ## Para la fase 2

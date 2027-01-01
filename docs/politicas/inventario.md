@@ -24,7 +24,7 @@ Aprobado y programado el 2026-12-29.
 - Si el almacén deja de usarlas se ocultan, sin borrarse.
 
 ## Movimientos
-- **Tipos:** entrada, salida, traspaso y ajuste, cada uno con su folio, encabezado por el código de la sucursal.
+- **Tipos:** entrada, salida, traspaso, ajuste y preparación, cada uno con su folio, encabezado por el código de la sucursal.
 - Las salidas y entradas que generan las ventas y devoluciones solo se cancelan desde Ventas.
 - **Estados:** borrador, confirmado y cancelado. Solo el confirmado mueve existencias.
 - Un confirmado no se edita; cancelarlo crea los movimientos inversos. Un borrador cancelado no mueve nada.
@@ -38,7 +38,12 @@ Aprobado y programado el 2026-12-29.
   - Un almacén con traspasos en tránsito no se archiva.
   - Los que se confirmaron antes de esta regla quedaron como estaban.
 - **Ajuste:** se captura lo contado y, al confirmar, se registra la diferencia. Solo afecta a los productos anotados.
-- **Motivo:** obligatorio, salvo en traspasos.
+- **Preparación:** hace un bien con su receta, desde el botón Preparar del producto o en Nuevo movimiento. Aprobada el 2027-01-01.
+  - Se anotan las tandas y cuánto salió; vacío toma lo que rinde la receta.
+  - Saca los ingredientes y mete lo hecho en el mismo almacén, al costo de lo que se usó. Si rinde menos, cada uno cuesta más.
+  - No hay borrador: se confirma al guardar y pide ese permiso. Cancelarla lo regresa todo.
+  - Un preparado puede llevar otro; cada uno se prepara por separado.
+- **Motivo:** obligatorio, salvo en traspasos y preparaciones.
 
 ## Existencias
 - Se calculan por producto y almacén sumando movimientos. Los servicios no llevan.

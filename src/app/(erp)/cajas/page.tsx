@@ -27,6 +27,7 @@ export default async function RegistersPage({ searchParams }: PageProps<"/cajas"
         {...await listRegisters(ctx, params)}
         columns={[
           { label: "Nombre", render: (r) => r.name },
+          { label: "Modo", render: (r) => r.mode },
           { label: "Almacén", render: (r) => r.warehouse },
           { label: "Sucursal", render: (r) => r.branch },
           { label: "Turno abierto", render: (r) => r.cashier },

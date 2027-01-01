@@ -12,10 +12,11 @@ import { CFDI_USES } from "@/core/sat";
 import { addressText, SHIPPING_TYPES, STAGES, type Address } from "@/core/shipping";
 import { GENERIC_TAX_IDS } from "@/modules/contacts";
 import { availableStock } from "@/modules/inventory";
+import { modifierGroups } from "@/modules/products";
 import { priceOptions } from "@/modules/price-lists";
 import { PAYMENT_METHODS } from "@/core/payment-methods";
 import { type SaleValues } from "./schemas";
-import { customerBalance, deliverable, getsInvoice, LIVE } from "./service";
+import { basePrice, customerBalance, deliverable, getsInvoice, LIVE, modifierIds } from "./service";
 
 /** El público va en la factura global; los extranjeros todavía no se facturan. */
 const [PUBLIC, FOREIGN] = GENERIC_TAX_IDS;
@@ -334,20 +335,31 @@ export const countSales = (ctx: Ctx, of: { customerId: string } | { productId: s
   });
 
 /** Precios, impuestos y existencias de los productos elegidos en una venta. */
+/** Modificadores y nota de una línea, como "Aderezo +$15.00". */
+export const lineDetail = (l: { modifiers: Prisma.JsonValue; note: string }) => [
+  ...(l.modifiers as { name: string; price: string }[]).map((m) =>
+    Number(m.price) ? `${m.name} +${formatMoney(m.price)}` : m.name,
+  ),
+  ...(l.note ? [l.note] : []),
+];
+
 export async function saleProducts(ctx: Ctx, ids: string[]) {
   const { companyId } = ctx;
   const products = await db.product.findMany({
     where: { companyId, id: { in: ids } },
     include: { unit: true, taxes: { include: { tax: true } } },
   });
-  const [prices, stock] = await Promise.all([
+  const [prices, stock, groupsOf] = await Promise.all([
     priceOptions(companyId, products),
     availableStock(ctx, ids),
+    modifierGroups(companyId, ids),
   ]);
   return products.map((p) => ({
     id: p.id,
     symbol: p.unit.symbol,
     decimals: p.unit.allowsDecimals,
+    /** Se vende por kilo: su cantidad puede salir de la báscula. */
+    weighed: p.unit.satCode === "KGM" && p.unit.allowsDecimals,
     movesStock: p.type === "GOOD",
     tracked: p.tracking !== "NONE",
     prices: prices.get(p.id)!,
@@ -356,6 +368,7 @@ export async function saleProducts(ctx: Ctx, ids: string[]) {
       rate: tax.rate.toFixed(),
       kind: tax.kind,
     })),
+    groups: groupsOf(p.id),
     stock: stock.filter((s) => s.productId === p.id),
   }));
 }
@@ -406,7 +419,10 @@ export type SaleCustomer = NonNullable<Awaited<ReturnType<typeof saleCustomer>>>
 export async function getSaleValues({ companyId }: Ctx, id: string): Promise<SaleValues | null> {
   const s = await db.sale.findFirst({
     where: { id, companyId },
-    include: { lines: { orderBy: { position: "asc" } }, customer: true },
+    include: {
+      lines: { orderBy: { position: "asc" }, include: { sent: true } },
+      customer: true,
+    },
   });
   return (
     s && {
@@ -425,9 +441,18 @@ export async function getSaleValues({ companyId }: Ctx, id: string): Promise<Sal
         productLabel: `${l.name} · ${l.sku}`,
         quantity: l.quantity.toFixed(),
         source: l.source === "MANUAL" ? "manual" : (l.priceListId ?? "base"),
-        unitPrice: l.source === "MANUAL" ? decimalText(l.unitPrice) : "",
+        unitPrice: l.source === "MANUAL" ? decimalText(basePrice(l)) : "",
         discount: l.discount.isZero() ? "" : l.discount.toFixed(),
         lotCode: l.lotCode ?? "",
+        modifiers: modifierIds(l),
+        note: l.note,
+        ...(l.sent && {
+          sent: {
+            id: l.sent.id,
+            modifiers: l.modifiers as { id: string; name: string; price: string }[],
+            ready: !!l.sent.readyAt,
+          },
+        }),
       })),
     }
   );
@@ -460,6 +485,7 @@ export async function getSale(ctx: Ctx, id: string) {
       ...billing,
       shippingMethod: true,
       deliveryAddress: true,
+      bill: true,
     },
   });
   if (!s) return null;
@@ -481,6 +507,8 @@ export async function getSale(ctx: Ctx, id: string) {
   const margin = sold.minus(cost);
   const destination = (s.deliverTo as Address | null) ?? s.deliveryAddress;
   return {
+    /** Cuenta de restaurante sin cobrar. */
+    openBill: !!s.bill && s.status === "DRAFT",
     id: s.id,
     folio: s.folio,
     status: s.status,
@@ -513,6 +541,7 @@ export async function getSale(ctx: Ctx, id: string) {
       return {
         id: l.id,
         name: l.name,
+        detail: lineDetail(l).join(", "),
         sku: l.sku,
         lotCode: l.lotCode,
         quantity: `${l.quantity.toFixed()} ${l.symbol}`,
