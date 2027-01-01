@@ -15,6 +15,7 @@ import {
   warehouseOptions,
 } from "@/modules/inventory";
 import { Facts, Rows } from "@/ui/document-view";
+import { PrintLink } from "@/ui/print-link";
 import { HistoryButton } from "@/modules/admin";
 import { Sheet, SheetActions } from "@/ui/sheet";
 import { Related } from "@/ui/related";
@@ -138,6 +139,12 @@ export default async function StockDocumentPage({ params }: PageProps<"/movimien
                 Recibir
               </Link>
             )}
+            {values.type === "TRANSFER" &&
+              values.toWarehouseId !== values.warehouseId &&
+              status !== "CANCELLED" &&
+              !isDraft && (
+                <PrintLink href={`/imprimir/traspasos/${id}`} name={`Traspaso ${folio}`} />
+              )}
             <DocumentActions
               id={id}
               canConfirm={isDraft && canConfirm}

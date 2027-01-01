@@ -726,15 +726,18 @@ export const usesTransit = async ({ companyId }: Ctx) =>
 export const countIncoming = ({ companyId, branchId }: Ctx) =>
   db.stockDocument.count({ where: { companyId, status: "SENT", toWarehouse: { branchId } } });
 
+const placeOf = ({ name, branch }: { name: string; branch: { name: string; address: string } }) =>
+  [`${name} · ${branch.name}`, branch.address].filter(Boolean).join(", ");
+
 /** Documento con la forma que espera el formulario. */
 export async function getDocument(ctx: Ctx, id: string) {
   const d = await db.stockDocument.findFirst({
     where: { id, companyId: ctx.companyId, ...ofBranch(openedBranch(ctx)) },
     include: {
-      warehouse: true,
-      toWarehouse: true,
+      warehouse: { include: { branch: true } },
+      toWarehouse: { include: { branch: true } },
       lines: {
-        include: { product: true, location: true, toLocation: true },
+        include: { product: { include: { unit: true } }, location: true, toLocation: true },
         orderBy: { position: "asc" },
       },
       moves: {
@@ -808,8 +811,13 @@ export async function getDocument(ctx: Ctx, id: string) {
         .flatMap((l) => [l.location, l.toLocation])
         .flatMap((l) => (l ? [[l.id, l.code]] : [])),
     ) as Record<string, string>,
+    /** Unidad de cada producto, por su id. */
+    units: Object.fromEntries(d.lines.map((l) => [l.productId, l.product.unit.symbol])),
     warehouse: d.warehouse.name,
     toWarehouse: d.toWarehouse?.name,
+    /** Con sucursal y dirección, para la hoja impresa. */
+    from: placeOf(d.warehouse),
+    to: d.toWarehouse && placeOf(d.toWarehouse),
     moves,
     sale,
     purchase,
