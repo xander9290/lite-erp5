@@ -112,7 +112,7 @@ export default async function ProductStockPage(props: PageProps<"/existencias/[i
                     ]
                   : []),
               ]}
-              rowHref={(m) => `/movimientos/${m.documentId}`}
+              rowHref={(m) => m.canOpen && `/movimientos/${m.documentId}`}
             />
           </Sheet>
         </>

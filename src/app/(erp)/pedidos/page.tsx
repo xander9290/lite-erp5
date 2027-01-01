@@ -1,6 +1,7 @@
 import { pageContext } from "@/core/context";
 import { listParams } from "@/core/list";
 import { STAGES } from "@/core/shipping";
+import { branchFilter } from "@/modules/admin";
 import { listOrders, shippingFilter } from "@/modules/distribution";
 import { DataTable } from "@/ui/data-table";
 import { Sheet } from "@/ui/sheet";
@@ -15,7 +16,7 @@ const BADGES = {
 
 export default async function OrdersPage({ searchParams }: PageProps<"/pedidos">) {
   const ctx = await pageContext("delivery.read");
-  const params = await listParams(searchParams, ["etapa", "envio"]);
+  const params = await listParams(searchParams, ["etapa", "envio", "sucursal"]);
   const [orders, methods] = await Promise.all([listOrders(ctx, params), shippingFilter(ctx)]);
   return (
     <Sheet fill title="Pedidos">
@@ -42,6 +43,7 @@ export default async function OrdersPage({ searchParams }: PageProps<"/pedidos">
             label: "Distribución",
             options: [{ value: "", label: "Todas las formas de envío" }, ...methods],
           },
+          ...(await branchFilter(ctx, params.filters.sucursal)),
         ]}
         {...orders}
         columns={[

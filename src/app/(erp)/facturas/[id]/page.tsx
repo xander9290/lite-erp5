@@ -45,7 +45,11 @@ export default async function SaleInvoicePage({ params }: PageProps<"/facturas/[
       `Lo sustituye ${replacement.folio}: falta cancelar este.`);
   return (
     <Sheet
-      trail={[{ href: "/facturas", label: "Facturas de venta" }]}
+      trail={
+        can(ctx.permissions, "saleInvoice.read")
+          ? [{ href: "/facturas", label: "Facturas de venta" }]
+          : [{ href: "/ventas", label: "Ventas" }]
+      }
       title={invoice.folio}
       tools={can(ctx.permissions, "audit.read") && <HistoryButton entity="saleInvoice" id={id} />}
       status={

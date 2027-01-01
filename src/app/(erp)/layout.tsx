@@ -21,7 +21,11 @@ export default async function ErpLayout({ children }: LayoutProps<"/">) {
         <AppNav apps={allowedApps(permissions).map(({ name, items }) => ({ name, items }))} />
         <div className="ml-auto flex items-center gap-2">
           <CompanySwitcher
-            items={companies.map(({ id, name }) => ({ id, name }))}
+            items={companies.map(({ id, name, permissions }) => ({
+              id,
+              name,
+              sections: allowedApps(permissions).flatMap((a) => a.items.map((i) => i.href)),
+            }))}
             current={companyId}
           />
           {branches.length > 1 && (
@@ -60,7 +64,13 @@ export default async function ErpLayout({ children }: LayoutProps<"/">) {
           </Dropdown>
         </div>
       </header>
-      <main className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">{children}</main>
+      {/* Al cambiar de empresa o sucursal, los formularios empiezan de nuevo. */}
+      <main
+        key={`${companyId} ${branchId}`}
+        className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3"
+      >
+        {children}
+      </main>
     </div>
   );
 }

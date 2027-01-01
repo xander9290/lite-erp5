@@ -88,11 +88,14 @@ export default async function TripPage({ params }: PageProps<"/viajes/[id]">) {
             columns={[
               {
                 label: "Pedido",
-                render: (s) => (
-                  <Link href={`/pedidos/${s.saleId}`} className="link link-hover">
-                    {s.folio}
-                  </Link>
-                ),
+                render: (s) =>
+                  s.canOpen ? (
+                    <Link href={`/pedidos/${s.saleId}`} className="link link-hover">
+                      {s.folio}
+                    </Link>
+                  ) : (
+                    s.folio
+                  ),
               },
               { label: "Cliente", render: (s) => s.customer },
               { label: "Entregar en", render: (s) => s.deliverTo },

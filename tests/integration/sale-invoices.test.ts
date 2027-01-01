@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Ctx } from "@/core/context";
+import { withImplied } from "@/core/permissions";
 import { db } from "@/core/db";
 import { Decimal } from "@/core/money";
 import { myMembershipId } from "@/modules/admin/queries";
@@ -14,6 +15,7 @@ import {
 import { paymentOf } from "@/modules/invoicing/payment-cfdi";
 import {
   getSaleInvoice,
+  invoiceFile,
   globalPreview,
   invoicePreview,
   missingComplements,
@@ -556,6 +558,28 @@ test("no arma un comprobante que no cuadra con la venta", () => {
   expect(cfdi(both, "111.60").missing[0]).toContain("sobre el IEPS");
   const values = { name: "x", rate: "16", kind: "TRANSFER", isDefault: false, active: true };
   expect(taxSchema.safeParse({ ...values, satTax: "IVA_EXEMPT" }).success).toBe(false);
+});
+
+test("sin ver Facturación, un vendedor solo abre las facturas de su sucursal", async () => {
+  const saleId = await sell();
+  const { id } = await stamp(saleId);
+  const paid = await collect(saleId, "100");
+  const { id: receipt } = await complement(paid.id);
+  const seller = { ...a, permissions: ["sale.read"] };
+  const away = { ...seller, branchId: "otra", branchIds: ["otra"] };
+  expect(await getSaleInvoice(seller, id)).not.toBeNull();
+  expect(await invoiceFile(seller, id, false)).not.toBeNull();
+  // El complemento puede pagar ventas de otras sucursales.
+  expect(await getSaleInvoice(seller, receipt)).toBeNull();
+  const { invoice } = (await saleInvoices(seller, saleId)).payment(paid.id);
+  expect(invoice).toMatchObject({ href: undefined, label: expect.stringContaining("CPG") });
+  expect(await getSaleInvoice(away, id)).toBeNull();
+  expect(await invoiceFile(away, id, false)).toBeNull();
+
+  const clerk = { ...away, permissions: withImplied(["sale.collect"]) };
+  expect(clerk.permissions).toContain("saleInvoice.read");
+  expect(await getSaleInvoice(clerk, id)).not.toBeNull();
+  expect(await getSaleInvoice(clerk, receipt)).not.toBeNull();
 });
 
 test("cada cobro de una factura a crédito lleva su complemento, en orden", async () => {

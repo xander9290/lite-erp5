@@ -13,6 +13,7 @@ Aprobado el 2026-12-29.
 - Los documentos tienen además "Confirmar", que incluye cancelar confirmados.
 - Ver y capturar costos es un permiso especial.
 - Ventas tiene cinco especiales: precio libre y descuento, vender bajo costo, superar crédito, cobros y márgenes.
+- **Ver facturación de clientes** es un especial: abre Facturas de venta, Por cobrar y Cobros de toda la empresa. Cobrar, timbrar y cancelar facturas lo incluyen. Sin él, un vendedor solo abre, imprime y descarga las facturas y notas de crédito de las ventas de su sucursal.
 - Marcar "Editar" o "Confirmar" activa también "Ver".
 - Un rol se puede duplicar.
 

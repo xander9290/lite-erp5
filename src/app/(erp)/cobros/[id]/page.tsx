@@ -11,7 +11,7 @@ import { Sheet, SheetActions } from "@/ui/sheet";
 import { Steps } from "@/ui/steps";
 
 export default async function CollectionPage({ params }: PageProps<"/cobros/[id]">) {
-  const ctx = await pageContext("sale.read");
+  const ctx = await pageContext("saleInvoice.read");
   const { id } = await params;
   const payment = await getCollection(ctx, id);
   if (!payment) notFound();

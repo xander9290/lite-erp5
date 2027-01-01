@@ -6,7 +6,7 @@ import { DataTable } from "@/ui/data-table";
 import { Sheet } from "@/ui/sheet";
 
 export default async function ReceivablePage({ searchParams }: PageProps<"/por-cobrar">) {
-  const ctx = await pageContext("sale.read");
+  const ctx = await pageContext("saleInvoice.read");
   const params = await listParams(searchParams, ["estado"]);
   const [sales, { owed, overdue, credit }] = await Promise.all([
     listSales(ctx, params, true),

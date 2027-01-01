@@ -14,7 +14,7 @@ const BADGES = {
 };
 
 export default async function SaleInvoicesPage({ searchParams }: PageProps<"/facturas">) {
-  const ctx = await pageContext("sale.read");
+  const ctx = await pageContext("saleInvoice.read");
   const params = await listParams(searchParams, ["estado", "tipo"]);
   return (
     <Sheet

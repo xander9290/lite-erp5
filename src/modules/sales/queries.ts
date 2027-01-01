@@ -1,5 +1,6 @@
 import "server-only";
 import { sumLines } from "@/core/amounts";
+import { listedBranch, openedBranch } from "@/core/branch";
 import type { Ctx } from "@/core/context";
 import { addMonths, dateLabel, dateText, formatDateTime, showDate, today } from "@/core/dates";
 import { db } from "@/core/db";
@@ -64,8 +65,9 @@ export async function fullyReturned(companyId: string) {
 const paymentType = (amount: Decimal) => (amount.isNegative() ? "Reembolso" : "Cobro");
 const person = { include: { user: { select: { name: true } } } };
 
-/** `open` deja solo lo que deben o está a favor, primero lo que vence antes. */
-export async function listSales({ companyId }: Ctx, params: ListParams, open = false) {
+/** `open` deja lo que deben o está a favor en toda la empresa, primero lo que vence antes. */
+export async function listSales(ctx: Ctx, params: ListParams, open = false) {
+  const { companyId } = ctx;
   const { q, filters } = params;
   const returned = await fullyReturned(companyId);
   const pending = { status: "CONFIRMED" as const, balance: { gt: 0 } };
@@ -86,11 +88,12 @@ export async function listSales({ companyId }: Ctx, params: ListParams, open = f
   }[filters.estado];
   const where = {
     companyId,
-    ...(open && { status: "CONFIRMED" as const, balance: { not: 0 } }),
+    ...(open
+      ? { status: "CONFIRMED" as const, balance: { not: 0 } }
+      : { warehouse: listedBranch(ctx, filters.sucursal) }),
     ...status,
     date: inDates(params),
     ...(filters.cliente && { customerId: filters.cliente }),
-    ...(filters.sucursal && { warehouse: { branchId: filters.sucursal } }),
     ...(filters.producto && {
       lines: { some: { productId: filters.producto } },
     }),
@@ -316,14 +319,12 @@ export async function getCollection({ companyId }: Ctx, id: string) {
   );
 }
 
-/** Cuántas ventas tiene un cliente o un producto. */
-export const countSales = (
-  { companyId }: Ctx,
-  of: { customerId: string } | { productId: string },
-) =>
+/** Cuántas ventas tiene un cliente o un producto en la sucursal activa, como su lista. */
+export const countSales = (ctx: Ctx, of: { customerId: string } | { productId: string }) =>
   db.sale.count({
     where: {
-      companyId,
+      companyId: ctx.companyId,
+      warehouse: listedBranch(ctx),
       ...("customerId" in of ? of : { lines: { some: { productId: of.productId } } }),
     },
   });
@@ -432,7 +433,12 @@ export async function getSaleValues({ companyId }: Ctx, id: string): Promise<Sal
 export async function getSale(ctx: Ctx, id: string) {
   const { companyId } = ctx;
   const s = await db.sale.findFirst({
-    where: { id, companyId },
+    where: {
+      id,
+      companyId,
+      // Facturación es de toda la empresa.
+      warehouse: openedBranch(ctx, "saleInvoice.read"),
+    },
     include: {
       company: true,
       warehouse: { include: { branch: true } },

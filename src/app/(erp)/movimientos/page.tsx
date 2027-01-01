@@ -65,7 +65,7 @@ export default async function StockDocumentsPage({ searchParams }: PageProps<"/m
               ...Object.entries(STATUSES).map(([value, label]) => ({ value, label })),
             ],
           },
-          ...(await branchFilter(ctx)),
+          ...(await branchFilter(ctx, params.filters.sucursal)),
         ]}
         {...await listDocuments(ctx, params)}
         columns={[

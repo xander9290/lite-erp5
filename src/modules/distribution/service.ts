@@ -1,5 +1,6 @@
 import "server-only";
 import { audit } from "@/core/audit";
+import { assertBranch } from "@/core/branch";
 import type { Ctx } from "@/core/context";
 import { db, type Tx } from "@/core/db";
 import { ConfirmError, UserError } from "@/core/errors";
@@ -49,8 +50,13 @@ const LONG = { timeout: 30_000 };
 type Data = Prisma.SaleUncheckedUpdateManyInput;
 type Notes = Parameters<typeof moveOrder>[6];
 
-const stepsOf = async (tx: Tx, { companyId }: Ctx, id: string) =>
-  (await tx.sale.findFirst({ where: { id, companyId } }))?.pickSteps ?? null;
+/** Las etapas de un pedido, que solo mueve quien trabaja en su sucursal. En viaje no aplica. */
+async function stepsOf(tx: Tx, ctx: Ctx, id: string) {
+  const sale = await tx.sale.findFirst({ where: { id, companyId: ctx.companyId } });
+  if (!sale) return null;
+  await assertBranch(tx, ctx, sale.warehouseId);
+  return sale.pickSteps;
+}
 
 /** Las líneas de la salida con las ubicaciones elegidas, que deben sumar lo que se surte. */
 function placed(left: (OrderLine & { left: Decimal })[], places: Places) {
@@ -152,7 +158,10 @@ export async function undoPick(ctx: Ctx, id: string, confirmed = false) {
     throw new ConfirmError(
       "La mercancía regresará al almacén, apartada, y el pedido a por surtir.",
     );
-  await db.$transaction((tx) => putBack(tx, ctx, id, "PICKED"), LONG);
+  await db.$transaction(async (tx) => {
+    await stepsOf(tx, ctx, id);
+    await putBack(tx, ctx, id, "PICKED");
+  }, LONG);
 }
 
 /** Revisado o empacado: solo en pedidos de cuatro etapas. */
@@ -167,9 +176,10 @@ export const checkOrder = (ctx: Ctx, id: string) =>
 
 export async function undoCheck(ctx: Ctx, id: string, confirmed = false) {
   if (!confirmed) throw new ConfirmError("El pedido volverá a quedar surtido, sin revisar.");
-  await db.$transaction((tx) =>
-    moveOrder(tx, ctx, id, "CHECKED", "PICKED", { checkedAt: null, checkedById: null }),
-  );
+  await db.$transaction(async (tx) => {
+    await stepsOf(tx, ctx, id);
+    await moveOrder(tx, ctx, id, "CHECKED", "PICKED", { checkedAt: null, checkedById: null });
+  });
 }
 
 export const deliverOrder = (ctx: Ctx, id: string, input: DeliveryInput, places?: Places) =>

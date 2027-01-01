@@ -1,5 +1,6 @@
 import "server-only";
 import { sumLines } from "@/core/amounts";
+import { listedBranch, openedBranch } from "@/core/branch";
 import type { Ctx } from "@/core/context";
 import { dateLabel, dateText, formatDateTime, today } from "@/core/dates";
 import { db } from "@/core/db";
@@ -28,7 +29,7 @@ export async function listPurchases(ctx: Ctx, params: ListParams) {
     ...status,
     date: inDates(params),
     ...(filters.proveedor && { supplierId: filters.proveedor }),
-    ...(filters.sucursal && { warehouse: { branchId: filters.sucursal } }),
+    warehouse: listedBranch(ctx, filters.sucursal),
     ...(filters.producto && {
       lines: { some: { productId: filters.producto } },
     }),
@@ -92,14 +93,12 @@ export async function listPurchases(ctx: Ctx, params: ListParams) {
   };
 }
 
-/** Cuántas compras tiene un proveedor o un producto. */
-export const countPurchases = (
-  { companyId }: Ctx,
-  of: { supplierId: string } | { productId: string },
-) =>
+/** Cuántas compras tiene un proveedor o un producto en la sucursal activa, como su lista. */
+export const countPurchases = (ctx: Ctx, of: { supplierId: string } | { productId: string }) =>
   db.purchase.count({
     where: {
-      companyId,
+      companyId: ctx.companyId,
+      warehouse: listedBranch(ctx),
       ...("supplierId" in of ? of : { lines: { some: { productId: of.productId } } }),
     },
   });
@@ -250,7 +249,11 @@ export async function getPurchaseValues(
 /** Compra para consultar, recibir o imprimir. Sin permiso de costos, los importes van vacíos. */
 export async function getPurchase(ctx: Ctx, id: string) {
   const p = await db.purchase.findFirst({
-    where: { id, companyId: ctx.companyId },
+    where: {
+      id,
+      companyId: ctx.companyId,
+      warehouse: openedBranch(ctx, "supplierInvoice.read"),
+    },
     include: {
       company: true,
       warehouse: true,

@@ -1,4 +1,5 @@
 import "server-only";
+import { listedBranch, openedBranch, seesBranch } from "@/core/branch";
 import type { Ctx } from "@/core/context";
 import { dateLabel, dateText, formatDateTime } from "@/core/dates";
 import { db } from "@/core/db";
@@ -31,7 +32,8 @@ const kept = (lines: OrderLine[]) =>
     quantity: `${l.left.toFixed()} ${l.symbol}`,
   }));
 
-export async function listOrders({ companyId }: Ctx, params: ListParams) {
+export async function listOrders(ctx: Ctx, params: ListParams) {
+  const { companyId } = ctx;
   const { q, filters } = params;
   const returned = await fullyReturned(companyId);
   // Lo devuelto por completo ya no hay que surtirlo ni entregarlo.
@@ -40,6 +42,7 @@ export async function listOrders({ companyId }: Ctx, params: ListParams) {
   const where = {
     companyId,
     status: "CONFIRMED" as const,
+    warehouse: listedBranch(ctx, filters.sucursal),
     ...({
       "por-surtir": { stage: "TO_PICK" as const, ...open },
       surtidos: { stage: "PICKED" as const, ...open },
@@ -105,7 +108,7 @@ export async function getOrder(ctx: Ctx, id: string) {
   const { companyId } = ctx;
   const name = { select: { name: true } };
   const s = await db.sale.findFirst({
-    where: { id, companyId, NOT: { stage: null } },
+    where: { id, companyId, NOT: { stage: null }, warehouse: openedBranch(ctx) },
     include: {
       company: true,
       warehouse: true,
@@ -338,6 +341,7 @@ export async function getTrip(ctx: Ctx, id: string, mine = false) {
         include: {
           sale: {
             include: {
+              warehouse: true,
               customer: { include: { people: { orderBy: { position: "asc" } } } },
               lines: orderGoods,
             },
@@ -376,6 +380,8 @@ export async function getTrip(ctx: Ctx, id: string, mine = false) {
       return {
         saleId: s.saleId,
         folio: sale.folio,
+        /** El viaje es de toda la empresa; el pedido, de su sucursal. */
+        canOpen: seesBranch(ctx, sale.warehouse.branchId),
         customer: sale.customerName,
         deliverTo: sale.deliverTo && addressText(sale.deliverTo as Address),
         phone: phone

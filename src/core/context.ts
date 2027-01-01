@@ -14,6 +14,8 @@ export type Ctx = {
   branchId: string;
   /** Todas en las que trabaja. */
   branchIds: string[];
+  /** Trabaja en toda la empresa: también consulta las archivadas. */
+  allBranches: boolean;
   permissions: string[];
 };
 
@@ -42,11 +44,12 @@ export const getContext = cache(async () => {
     companyId: current.companyId,
     branchId: (branches.find((b) => b.id === session.session.branchId) ?? branches[0]).id,
     branchIds: branches.map((b) => b.id),
+    allBranches: current.allBranches,
     branches,
     permissions: current.role.permissions,
     user: session.user,
     company: current.company,
-    companies: memberships.map((m) => m.company),
+    companies: memberships.map((m) => ({ ...m.company, permissions: m.role.permissions })),
   };
 });
 

@@ -1,5 +1,6 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
+import { listedBranch, openedBranch, seesBranch } from "@/core/branch";
 import type { Ctx } from "@/core/context";
 import { dateText, formatDateTime } from "@/core/dates";
 import { db } from "@/core/db";
@@ -600,7 +601,12 @@ export async function listMoves(ctx: Ctx, productId: string, params: ListParams)
   const [rows, total] = await Promise.all([
     db.stockMove.findMany({
       where,
-      include: { document: true, warehouse: true, lot: true, location: true },
+      include: {
+        document: { include: { warehouse: true, toWarehouse: true } },
+        warehouse: true,
+        lot: true,
+        location: true,
+      },
       orderBy: { id: "desc" },
       ...pageArgs(params),
     }),
@@ -611,12 +617,24 @@ export async function listMoves(ctx: Ctx, productId: string, params: ListParams)
       ...moveRow(ctx, m),
       documentId: m.documentId,
       folio: m.document.folio,
+      /** La existencia es de toda la empresa; el documento, de sus sucursales. */
+      canOpen: seesBranch(
+        ctx,
+        m.document.warehouse.branchId,
+        ...(m.document.toWarehouse ? [m.document.toWarehouse.branchId] : []),
+      ),
     })),
     total,
   };
 }
 
-export async function listDocuments({ companyId }: Ctx, params: ListParams) {
+/** Lo que salió o entró a una sucursal: un traspaso es de las dos. */
+const ofBranch = (warehouse: Prisma.WarehouseWhereInput): Prisma.StockDocumentWhereInput =>
+  // Para Prisma, un OR de condiciones vacías no cumple con nada.
+  warehouse.branchId ? { OR: [{ warehouse }, { toWarehouse: warehouse }] } : {};
+
+export async function listDocuments(ctx: Ctx, params: ListParams) {
+  const { companyId } = ctx;
   const { q, filters } = params;
   const type = Object.entries(DOCUMENT_TYPES).find(([slug]) => slug === filters.tipo)?.[1].type;
   const status = (["DRAFT", "CONFIRMED", "CANCELLED"] as const).find((s) => s === filters.estado);
@@ -625,12 +643,7 @@ export async function listDocuments({ companyId }: Ctx, params: ListParams) {
     companyId,
     type,
     status,
-    ...(filters.sucursal && {
-      OR: [
-        { warehouse: { branchId: filters.sucursal } },
-        { toWarehouse: { branchId: filters.sucursal } },
-      ],
-    }),
+    ...ofBranch(listedBranch(ctx, filters.sucursal)),
     AND: [
       { OR: [{ folio: contains(q) }, { reason: contains(q) }] },
       // La fecha que se muestra: cuando se confirmó o, si es borrador, cuando se creó.
@@ -674,13 +687,17 @@ export async function listDocuments({ companyId }: Ctx, params: ListParams) {
 }
 
 /** Cuántos movimientos generó un documento de otro módulo; su motivo lleva el folio. */
-export const countDocuments = ({ companyId }: Ctx, folio: string) =>
-  db.stockDocument.count({ where: { companyId, reason: contains(folio) } });
+export const countDocuments = (ctx: Ctx, folio: string, branchId: string) =>
+  seesBranch(ctx, branchId)
+    ? db.stockDocument.count({
+        where: { companyId: ctx.companyId, reason: contains(folio), warehouse: { branchId } },
+      })
+    : 0;
 
 /** Documento con la forma que espera el formulario. */
 export async function getDocument(ctx: Ctx, id: string) {
   const d = await db.stockDocument.findFirst({
-    where: { id, companyId: ctx.companyId },
+    where: { id, companyId: ctx.companyId, ...ofBranch(openedBranch(ctx)) },
     include: {
       warehouse: true,
       toWarehouse: true,

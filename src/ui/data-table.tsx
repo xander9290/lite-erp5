@@ -24,8 +24,8 @@ type Props<T> = {
   rows: T[];
   total: number;
   columns: Column<T>[];
-  /** Si se indica, la primera columna y la flecha enlazan al registro. */
-  rowHref?: (row: T) => string;
+  /** La primera columna y la flecha enlazan al registro; en `false`, esa fila no. */
+  rowHref?: (row: T) => string | false;
 };
 
 /** Tabla común, dentro de una `Sheet` con `fill`: búsqueda y paginación viven en la URL. */
@@ -113,43 +113,48 @@ export function DataTable<T extends { id: string }>({
             </tr>
           </thead>
           <tbody>
-            {rows.map((row) => (
-              <tr key={row.id}>
-                {columns.map((c, i) => {
-                  const content = c.render(row);
-                  const text = typeof content === "string" && !c.numeric && !c.wrap;
-                  return (
-                    <td
-                      key={c.label}
-                      // Lo recortado se lee al pasar el ratón, y completo en el registro.
-                      title={text ? content : undefined}
-                      className={`px-4 py-2 ${c.wrap ? "" : "whitespace-nowrap"} ${text ? "max-w-60 truncate" : ""} ${c.numeric ? "text-right tabular-nums" : ""}`}
-                    >
-                      {i === 0 && rowHref ? (
-                        <Link href={rowHref(row)} className="hover:text-primary hover:underline">
-                          {content}
+            {rows.map((row) => {
+              const link = rowHref?.(row);
+              return (
+                <tr key={row.id}>
+                  {columns.map((c, i) => {
+                    const content = c.render(row);
+                    const text = typeof content === "string" && !c.numeric && !c.wrap;
+                    return (
+                      <td
+                        key={c.label}
+                        // Lo recortado se lee al pasar el ratón, y completo en el registro.
+                        title={text ? content : undefined}
+                        className={`px-4 py-2 ${c.wrap ? "" : "whitespace-nowrap"} ${text ? "max-w-60 truncate" : ""} ${c.numeric ? "text-right tabular-nums" : ""}`}
+                      >
+                        {i === 0 && link ? (
+                          <Link href={link} className="hover:text-primary hover:underline">
+                            {content}
+                          </Link>
+                        ) : (
+                          content
+                        )}
+                      </td>
+                    );
+                  })}
+                  {rowHref && (
+                    <td className="py-1">
+                      {/* Repite el enlace de la primera columna, solo para el ratón. */}
+                      {link && (
+                        <Link
+                          href={link}
+                          tabIndex={-1}
+                          aria-hidden="true"
+                          className="btn btn-circle btn-ghost btn-xs"
+                        >
+                          <ChevronRight size={17} />
                         </Link>
-                      ) : (
-                        content
                       )}
                     </td>
-                  );
-                })}
-                {rowHref && (
-                  <td className="py-1">
-                    {/* Repite el enlace de la primera columna, solo para el ratón. */}
-                    <Link
-                      href={rowHref(row)}
-                      tabIndex={-1}
-                      aria-hidden="true"
-                      className="btn btn-circle btn-ghost btn-xs"
-                    >
-                      <ChevronRight size={17} />
-                    </Link>
-                  </td>
-                )}
-              </tr>
-            ))}
+                  )}
+                </tr>
+              );
+            })}
           </tbody>
         </table>
         {!rows.length && (

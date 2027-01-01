@@ -35,7 +35,7 @@ export default async function SalesPage({ searchParams }: PageProps<"/ventas">) 
               { value: "cancelada", label: "Canceladas" },
             ],
           },
-          ...(await branchFilter(ctx)),
+          ...(await branchFilter(ctx, params.filters.sucursal)),
         ]}
         {...await listSales(ctx, params)}
         columns={[

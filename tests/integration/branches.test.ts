@@ -5,9 +5,18 @@ import { db } from "@/core/db";
 import { documentFolio } from "@/core/sequence";
 import { memberSchema } from "@/modules/admin/schemas";
 import * as admin from "@/modules/admin/service";
-import { listDocuments, warehouseOptions } from "@/modules/inventory/queries";
+import { getOrder, listOrders } from "@/modules/distribution/queries";
+import { pickOrder, undoCheck, undoPick } from "@/modules/distribution/service";
+import {
+  getDocument,
+  listDocuments,
+  listMoves,
+  warehouseOptions,
+} from "@/modules/inventory/queries";
 import { documentSchema } from "@/modules/inventory/schemas";
 import * as inventory from "@/modules/inventory/service";
+import { countPurchases, getPurchase, listPurchases } from "@/modules/purchases/queries";
+import { countSales, getSale, listSales } from "@/modules/sales/queries";
 import { newCompany } from "./helpers";
 
 let a: Ctx;
@@ -85,9 +94,6 @@ test("cada sucursal numera sus documentos y lo de la empresa va sin sucursal", a
   expect(await db.$transaction((tx) => documentFolio(tx, a.companyId, "payment", "COB-"))).toMatch(
     /^[^-]+-COB-00001$/,
   );
-  const list = (sucursal: string) =>
-    listDocuments(a, { q: "", page: 1, filters: { sucursal } }).then((r) => r.total);
-  expect([await list(""), await list(north.branchId)]).toEqual([2, 1]);
 });
 
 test("se captura en la sucursal activa y solo la mueve quien trabaja en ella", async () => {
@@ -112,6 +118,122 @@ test("un traspaso sale de la propia y entra a cualquiera", async () => {
   expect((await warehouseOptions(a)).map((w) => w.label)).toEqual([
     "Almacén principal · Matriz",
     "Bodega norte · Norte",
+  ]);
+});
+
+test("cada sucursal ve lo suyo; lo de otra, solo quien cobra, factura o trabaja en todas", async () => {
+  const customer = await db.contact.create({
+    data: { companyId: a.companyId, name: "Cliente", isCustomer: true },
+  });
+  const supplier = await db.contact.create({
+    data: { companyId: a.companyId, name: "Proveedor", isSupplier: true },
+  });
+  const member = await db.membership.findFirstOrThrow({ where: { companyId: a.companyId } });
+  const sell = (warehouseId: string) =>
+    db.sale.create({
+      data: {
+        companyId: a.companyId,
+        folio: randomUUID(),
+        customerId: customer.id,
+        customerName: "Cliente",
+        warehouseId,
+        salespersonId: member.id,
+        attendedById: member.id,
+        date: new Date("2026-12-31"),
+        subtotal: 10,
+        total: 10,
+        status: "CONFIRMED",
+        stage: "TO_PICK",
+        pickSteps: 3,
+        balance: 10,
+      },
+    });
+  const buy = (warehouseId: string) =>
+    db.purchase.create({
+      data: {
+        companyId: a.companyId,
+        folio: randomUUID(),
+        supplierId: supplier.id,
+        supplierName: "Proveedor",
+        warehouseId,
+        buyerId: member.id,
+        date: new Date("2026-12-31"),
+        subtotal: 10,
+        total: 10,
+      },
+    });
+  const [mine, theirs] = [await sell(main), await sell(far)];
+  const [myBuy, theirBuy] = [await buy(main), await buy(far)];
+  const local = { ...a, permissions: ["sale.read", "purchase.read", "stock.read"] };
+  const owner = { ...local, allBranches: true };
+
+  const ids = async (ctx: Ctx, sucursal = "") => {
+    const params = { q: "", page: 1, filters: { sucursal, etapa: "todos" } };
+    const [sales, orders, purchases] = await Promise.all([
+      listSales(ctx, params),
+      listOrders(ctx, params),
+      listPurchases(ctx, params),
+    ]);
+    expect(orders.rows.map((o) => o.id).sort()).toEqual(sales.rows.map((s) => s.id).sort());
+    return [sales.rows, purchases.rows].map((rows) => rows.map((r) => r.id).sort());
+  };
+  const both = [[mine.id, theirs.id].sort(), [myBuy.id, theirBuy.id].sort()];
+  expect(await ids(local)).toEqual([[mine.id], [myBuy.id]]);
+  // Pedir otra por la dirección no la muestra.
+  expect(await ids(local, north.branchId)).toEqual([[mine.id], [myBuy.id]]);
+  expect(await ids(local, "todas")).toEqual([[mine.id], [myBuy.id]]);
+  expect(await ids(north)).toEqual([[theirs.id], [theirBuy.id]]);
+  expect(await ids(owner)).toEqual([[mine.id], [myBuy.id]]);
+  expect(await ids(owner, "todas")).toEqual(both);
+  expect(await countSales(local, { customerId: customer.id })).toBe(1);
+  expect(await countPurchases(local, { supplierId: supplier.id })).toBe(1);
+  // Por cobrar es de toda la empresa.
+  const open = await listSales(local, { q: "", page: 1, filters: {} }, true);
+  expect(open.total).toBe(2);
+
+  expect(await getSale(local, mine.id)).not.toBeNull();
+  expect(await getSale(local, theirs.id)).toBeNull();
+  expect(await getOrder(local, theirs.id)).toBeNull();
+  expect(await getPurchase(local, theirBuy.id)).toBeNull();
+  const clerk = {
+    ...local,
+    permissions: ["sale.read", "saleInvoice.read", "supplierInvoice.read"],
+  };
+  expect(await getSale(clerk, theirs.id)).not.toBeNull();
+  expect(await getPurchase(clerk, theirBuy.id)).not.toBeNull();
+  // El pedido no es de la cobranza.
+  expect(await getOrder(clerk, theirs.id)).toBeNull();
+  expect(await getSale(owner, theirs.id)).not.toBeNull();
+
+  await expect(pickOrder(a, theirs.id)).rejects.toThrow("donde no trabajas");
+  await expect(undoPick(a, theirs.id, true)).rejects.toThrow("donde no trabajas");
+  await expect(undoCheck(a, theirs.id, true)).rejects.toThrow("donde no trabajas");
+});
+
+test("los movimientos se ven por sucursal y un traspaso, en las dos", async () => {
+  const entry = await inventory.saveDocument(a, null, move(main));
+  await inventory.confirmDocument(a, entry.id, true);
+  const theirs = await inventory.saveDocument(north, null, move(far));
+  const transfer = await inventory.saveDocument(a, null, move(main, far));
+  await inventory.confirmDocument(a, transfer.id, true);
+  const local = { ...a, permissions: ["stock.read"] };
+  const other = { ...local, branchId: north.branchId, branchIds: [north.branchId] };
+  const list = async (ctx: Ctx, sucursal = "") =>
+    (await listDocuments(ctx, { q: "", page: 1, filters: { sucursal } })).rows
+      .map((d) => d.id)
+      .sort();
+  expect(await list(local)).toEqual([entry.id, transfer.id].sort());
+  expect(await list(other)).toEqual([theirs.id, transfer.id].sort());
+  expect(await list({ ...local, allBranches: true }, "todas")).toHaveLength(3);
+  expect(await getDocument(local, theirs.id)).toBeNull();
+  expect(await getDocument({ ...local, allBranches: true }, theirs.id)).not.toBeNull();
+  expect(await getDocument(other, transfer.id)).not.toBeNull();
+  // El historial del producto es de toda la empresa, pero no todo se abre.
+  const moves = (await listMoves(other, product, { q: "", page: 1, filters: {} })).rows;
+  expect(moves.map((m) => [m.documentId, m.canOpen])).toEqual([
+    [transfer.id, true],
+    [transfer.id, true],
+    [entry.id, false],
   ]);
 });
 

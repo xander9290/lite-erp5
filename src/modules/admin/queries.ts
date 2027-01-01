@@ -80,15 +80,22 @@ export const branchOptions = async ({ companyId }: Ctx, current: string[] = []) 
     })
   ).map((b) => ({ value: b.id, label: b.name }));
 
-/** Filtro de sucursal para una lista, solo si la empresa tiene varias. */
-export async function branchFilter(ctx: Ctx) {
-  const options = await branchOptions(ctx);
-  if (options.length < 2) return [];
+/** Filtro para ver todas las sucursales, o la que un enlace pidió en `current`. */
+export async function branchFilter(ctx: Ctx, current: string) {
+  const branches = await db.branch.findMany({
+    where: { companyId: ctx.companyId, id: ctx.allBranches ? undefined : { in: ctx.branchIds } },
+  });
+  const other = branches.find((b) => b.id === current && b.id !== ctx.branchId);
+  if (!other && (!ctx.allBranches || branches.length < 2)) return [];
   return [
     {
       name: "sucursal",
       label: "Sucursal",
-      options: [{ value: "", label: "Todas las sucursales" }, ...options],
+      options: [
+        { value: "", label: branches.find((b) => b.id === ctx.branchId)!.name },
+        ...(other ? [{ value: other.id, label: other.name }] : []),
+        ...(ctx.allBranches ? [{ value: "todas", label: "Todas las sucursales" }] : []),
+      ],
     },
   ];
 }

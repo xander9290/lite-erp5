@@ -7,7 +7,7 @@ import { DataTable } from "@/ui/data-table";
 import { Sheet } from "@/ui/sheet";
 
 export default async function CollectionsPage({ searchParams }: PageProps<"/cobros">) {
-  const ctx = await pageContext("sale.read");
+  const ctx = await pageContext("saleInvoice.read");
   const params = await listParams(searchParams, ["estado"]);
   const missing = await missingComplements(ctx);
   return (

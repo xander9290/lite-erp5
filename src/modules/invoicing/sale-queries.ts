@@ -1,10 +1,12 @@
 import "server-only";
+import { openedBranch } from "@/core/branch";
 import type { Ctx } from "@/core/context";
 import { dateLabel, formatDateTime, showDate, today } from "@/core/dates";
 import { db } from "@/core/db";
 import { contains, inDays, pageArgs, sortBy, type ListParams } from "@/core/list";
 import { UserError } from "@/core/errors";
 import { formatMoney } from "@/core/money";
+import { can } from "@/core/permissions";
 import type { Prisma } from "@/generated/prisma/client";
 import type { Cfdi } from "./cfdi";
 import {
@@ -96,8 +98,16 @@ export async function listSaleInvoices({ companyId }: Ctx, params: ListParams) {
   };
 }
 
+/** Sin permiso de ver Facturación solo se abren los comprobantes de las ventas de su sucursal. */
+const opened = (ctx: Ctx) =>
+  can(ctx.permissions, "saleInvoice.read")
+    ? {}
+    : { sale: { is: { warehouse: openedBranch(ctx) } } };
+
 /** Comprobantes de una venta y los que se pueden timbrar. */
-export async function saleInvoices({ companyId }: Ctx, saleId: string) {
+export async function saleInvoices(ctx: Ctx, saleId: string) {
+  const { companyId } = ctx;
+  const all = can(ctx.permissions, "saleInvoice.read");
   const sale = await db.sale.findFirstOrThrow({
     where: { id: saleId, companyId },
     include: {
@@ -119,7 +129,7 @@ export async function saleInvoices({ companyId }: Ctx, saleId: string) {
       ...sale.invoices
         .filter((i) => i.kind === "SALE")
         .map((i) => ({ ...link(i), label: `Factura ${i.folio}` })),
-      ...sale.globals.map(({ invoice }) => ({
+      ...(all ? sale.globals : []).map(({ invoice }) => ({
         ...link(invoice),
         label: `Factura global ${invoice.folio}`,
       })),
@@ -134,7 +144,8 @@ export async function saleInvoices({ companyId }: Ctx, saleId: string) {
       const { payment } = sale.payments.find((l) => l.paymentId === id)!;
       const found = main && complementOf(payment.invoices, main.uuid!);
       return {
-        invoice: found && link(found),
+        // El complemento puede pagar ventas de otras sucursales.
+        invoice: found && { ...link(found), href: all ? link(found).href : undefined },
         stampHref: onCredit ? `/cobros/${id}/complemento` : undefined,
       };
     },
@@ -335,9 +346,9 @@ export async function globalPreview(
 }
 
 /** Factura con los datos que se enviaron, no con los actuales del cliente o los productos. */
-export async function getSaleInvoice({ companyId }: Ctx, id: string) {
+export async function getSaleInvoice(ctx: Ctx, id: string) {
   const i = await db.saleInvoice.findFirst({
-    where: { id, companyId },
+    where: { id, companyId: ctx.companyId, ...opened(ctx) },
     include: {
       sale: true,
       payment: true,
@@ -398,8 +409,10 @@ export async function getSaleInvoice({ companyId }: Ctx, id: string) {
 }
 
 /** XML timbrado o acuse de cancelación, para descargarlo. */
-export async function invoiceFile({ companyId }: Ctx, id: string, receipt: boolean) {
-  const i = await db.saleInvoice.findFirst({ where: { id, companyId } });
+export async function invoiceFile(ctx: Ctx, id: string, receipt: boolean) {
+  const i = await db.saleInvoice.findFirst({
+    where: { id, companyId: ctx.companyId, ...opened(ctx) },
+  });
   const content = receipt ? i?.receipt : i?.xml;
   return i && content ? { name: `${i.folio}${receipt ? "-acuse" : ""}.xml`, content } : null;
 }

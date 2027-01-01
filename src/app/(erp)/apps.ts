@@ -49,10 +49,15 @@ const APPS: { name: string; icon: LucideIcon; items: (MenuItem & { permission: P
           href: "/facturas",
           label: "Facturas de venta",
           group: "Clientes",
-          permission: "sale.read",
+          permission: "saleInvoice.read",
         },
-        { href: "/por-cobrar", label: "Por cobrar", group: "Clientes", permission: "sale.read" },
-        { href: "/cobros", label: "Cobros", group: "Clientes", permission: "sale.read" },
+        {
+          href: "/por-cobrar",
+          label: "Por cobrar",
+          group: "Clientes",
+          permission: "saleInvoice.read",
+        },
+        { href: "/cobros", label: "Cobros", group: "Clientes", permission: "saleInvoice.read" },
         {
           href: "/facturas/global",
           label: "Factura global",

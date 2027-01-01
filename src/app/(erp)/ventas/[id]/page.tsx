@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ComponentProps } from "react";
+import { seesBranch } from "@/core/branch";
 import { pageContext } from "@/core/context";
 import { today } from "@/core/dates";
 import { can } from "@/core/permissions";
@@ -38,7 +39,10 @@ export default async function SalePage({ params }: PageProps<"/ventas/[id]">) {
         current={sale.status === "DRAFT" ? 0 : sale.balanceSign > 0 ? 1 : 2}
       />
     );
-  const moves = can(ctx.permissions, "stock.read") ? await countDocuments(ctx, sale.folio) : 0;
+  const branchId = sale.branch.id;
+  const moves = can(ctx.permissions, "stock.read")
+    ? await countDocuments(ctx, sale.folio, branchId)
+    : 0;
   const invoices = await saleInvoices(ctx, id);
   const status = (
     <>
@@ -50,12 +54,13 @@ export default async function SalePage({ params }: PageProps<"/ventas/[id]">) {
             label: "Cliente",
           },
           sale.stage &&
+            seesBranch(ctx, branchId) &&
             can(ctx.permissions, "delivery.read") && {
               href: `/pedidos/${id}`,
               label: "Pedido",
             },
           moves > 0 && {
-            href: `/movimientos?q=${sale.folio}`,
+            href: `/movimientos?q=${sale.folio}&sucursal=${branchId}`,
             label: "Movimientos",
             count: moves,
           },
@@ -66,7 +71,7 @@ export default async function SalePage({ params }: PageProps<"/ventas/[id]">) {
   );
   const tools = can(ctx.permissions, "audit.read") && <HistoryButton entity="sale" id={id} />;
   // La puede consultar, cobrar y facturar cualquiera con el permiso; lo demás, su sucursal.
-  const isMine = ctx.branchIds.includes(sale.branch.id);
+  const isMine = ctx.branchIds.includes(branchId);
   const canWrite = isMine && can(ctx.permissions, "sale.write");
   const canConfirm = isMine && can(ctx.permissions, "sale.confirm");
 
@@ -82,7 +87,7 @@ export default async function SalePage({ params }: PageProps<"/ventas/[id]">) {
             values.lines.map((l) => l.productId),
           )}
           warehouses={await warehouseOptions(ctx, {
-            branchId: sale.branch.id,
+            branchId,
             current: [values.warehouseId],
           })}
           members={await memberOptions(ctx, values.salespersonId, values.attendedById)}
@@ -102,9 +107,13 @@ export default async function SalePage({ params }: PageProps<"/ventas/[id]">) {
   /** Enlace al comprobante de un cobro o devolución, o el botón para timbrarlo. */
   const stamped = ({ invoice, stampHref }: ReturnType<typeof invoices.payment>, needed: boolean) =>
     invoice ? (
-      <Link href={invoice.href} className="link">
-        {invoice.label}
-      </Link>
+      invoice.href ? (
+        <Link href={invoice.href} className="link">
+          {invoice.label}
+        </Link>
+      ) : (
+        invoice.label
+      )
     ) : (
       needed &&
       canStamp &&
@@ -160,11 +169,14 @@ export default async function SalePage({ params }: PageProps<"/ventas/[id]">) {
                 columns={[
                   {
                     label: "Folio",
-                    render: (p) => (
-                      <Link href={`/cobros/${p.id}`} className="link">
-                        {p.folio}
-                      </Link>
-                    ),
+                    render: (p) =>
+                      can(ctx.permissions, "saleInvoice.read") ? (
+                        <Link href={`/cobros/${p.id}`} className="link">
+                          {p.folio}
+                        </Link>
+                      ) : (
+                        p.folio
+                      ),
                   },
                   { label: "Fecha", render: (p) => p.date },
                   { label: "Tipo", render: (p) => p.type },

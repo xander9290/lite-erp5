@@ -19,6 +19,7 @@ export async function newCompany(): Promise<Ctx> {
     companyId: company.id,
     branchId,
     branchIds: [branchId],
+    allBranches: false,
     permissions: ["*"],
   };
 }
