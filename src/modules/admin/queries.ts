@@ -66,9 +66,9 @@ export async function listBranches({ companyId }: Ctx, params: ListParams) {
 export async function getBranch({ companyId }: Ctx, id: string): Promise<BranchValues | null> {
   const branch = await db.branch.findFirst({
     where: { id, companyId },
-    select: { name: true, code: true, address: true, zip: true, active: true },
+    select: { name: true, code: true, address: true, state: true, zip: true, active: true },
   });
-  return branch && { ...branch, zip: branch.zip ?? "" };
+  return branch && { ...branch, state: branch.state ?? "", zip: branch.zip ?? "" };
 }
 
 /** Sucursales activas para elegir, más las que `current` ya usa. */

@@ -1,5 +1,5 @@
 "use client";
-import { cfdiUseOptions, regimeOptions } from "@/core/sat";
+import { cfdiUseOptions, regimeOptions, stateOptions } from "@/core/sat";
 import { customDefaults, customFormFields, type CustomFieldDef } from "@/ui/custom-fields";
 import { Form, type Option } from "@/ui/form";
 import { saveContact } from "../actions";
@@ -162,7 +162,7 @@ export function ContactForm({
             { name: "street", label: "Calle y número", width: "min-w-44" },
             { name: "neighborhood", label: "Colonia" },
             { name: "city", label: "Ciudad" },
-            { name: "state", label: "Estado" },
+            { name: "state", label: "Estado", options: stateOptions, width: "min-w-40" },
             { name: "zip", label: "CP", width: "min-w-18" },
             { name: "country", label: "País" },
             { name: "isPrimary", label: "Principal", type: "checkbox" },

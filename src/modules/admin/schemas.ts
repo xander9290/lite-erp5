@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { TAX_REGIMES } from "@/core/sat";
-import { optionalText, requiredText, satKey } from "@/core/fields";
+import { optionalState, optionalText, requiredText, satKey } from "@/core/fields";
 import { permissionKeys, withImplied } from "@/core/permissions";
 
 const name = z.string().trim().min(1, "Escribe un nombre").max(120);
@@ -25,6 +25,7 @@ export const branchSchema = z.object({
   name,
   code: companySchema.shape.code,
   address: z.string().trim().max(300),
+  state: optionalState,
   /** Vacío toma el de la empresa. */
   zip: companySchema.shape.fiscalZip,
   active: z.boolean(),

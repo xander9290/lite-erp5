@@ -49,6 +49,8 @@ model Branch {
   /// Va en los folios después del código de la empresa: "DEMO-MTZ-VTA-00001".
   code        String
   address     String       @default("")
+  /// Nombre de la lista `STATES`.
+  state       String?
   /// Lugar de expedición de sus facturas; vacío toma el de la empresa.
   zip         String?
   active      Boolean      @default(true)

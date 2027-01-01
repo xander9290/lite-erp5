@@ -81,6 +81,42 @@ export const VEHICLE_CONFIGS = {
   C3: "Camión de 3 ejes: 8 o 10 llantas",
 };
 
+/** Estados de México, con su clave en la Carta Porte. Se guarda el nombre. */
+export const STATES = {
+  AGU: "Aguascalientes",
+  BCN: "Baja California",
+  BCS: "Baja California Sur",
+  CAM: "Campeche",
+  CHP: "Chiapas",
+  CHH: "Chihuahua",
+  CMX: "Ciudad de México",
+  COA: "Coahuila",
+  COL: "Colima",
+  DUR: "Durango",
+  MEX: "Estado de México",
+  GUA: "Guanajuato",
+  GRO: "Guerrero",
+  HID: "Hidalgo",
+  JAL: "Jalisco",
+  MIC: "Michoacán",
+  MOR: "Morelos",
+  NAY: "Nayarit",
+  NLE: "Nuevo León",
+  OAX: "Oaxaca",
+  PUE: "Puebla",
+  QUE: "Querétaro",
+  ROO: "Quintana Roo",
+  SLP: "San Luis Potosí",
+  SIN: "Sinaloa",
+  SON: "Sonora",
+  TAB: "Tabasco",
+  TAM: "Tamaulipas",
+  TLA: "Tlaxcala",
+  VER: "Veracruz",
+  YUC: "Yucatán",
+  ZAC: "Zacatecas",
+};
+
 /** Permisos SICT de la Carta Porte para autotransporte. */
 export const TRANSPORT_PERMITS = {
   TPAF01: "Autotransporte federal de carga general",
@@ -103,7 +139,7 @@ export const TRANSPORT_PERMITS = {
   TPAF18: "Fabricantes o distribuidoras de vehículos nuevos",
   TPAF19: "Tractocamión doblemente articulado",
   TPAF20: "Fondos y valores",
-  TPXX00: "Permiso no contemplado en el catálogo",
+  TPXX00: "No requiere permiso, o es local o estatal",
 };
 
 /** Periodos de la factura global. */
@@ -122,3 +158,4 @@ export const cfdiUseOptions = options(CFDI_USES);
 export const paymentFormOptions = options(PAYMENT_FORMS);
 export const vehicleConfigOptions = options(VEHICLE_CONFIGS);
 export const transportPermitOptions = options(TRANSPORT_PERMITS);
+export const stateOptions = Object.values(STATES).map((name) => ({ value: name, label: name }));

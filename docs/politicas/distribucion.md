@@ -72,7 +72,7 @@ Aprobado el 2026-12-31. Programadas las formas de envío, las etapas 1 a 4 y los
 
 ## Después
 - **Paquetería:** tipo fletera, con número de guía y rastreo.
-- **Carta Porte.** Vehículos y choferes ya están en `flota.md`.
+- **Carta Porte:** ver [carta-porte.md](carta-porte.md).
 
 ## Fuera por ahora
 Surtido o entrega parcial, rastreo por GPS, optimización de rutas y peso de la carga.

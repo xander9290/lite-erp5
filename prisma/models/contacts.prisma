@@ -62,6 +62,7 @@ model ContactAddress {
   street       String
   neighborhood String?
   city         String?
+  /// Nombre de la lista `STATES`.
   state        String?
   zip          String?
   country      String

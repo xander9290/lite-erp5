@@ -87,6 +87,12 @@ export const productSchema = z
     barcode: optionalText(40),
     satCode: satKey(/^\d{8}$/, "Son 8 dígitos, como 31162800"),
     tracking: z.enum(["NONE", "LOT", "SERIAL"], "Elige un seguimiento").default("NONE"),
+    weightKg: z
+      .union([z.literal(""), decimal(4, "Escribe los kilos, como 1.5")])
+      .refine((v) => !v || (Number(v) > 0 && Number(v) < 1e8), "Escribe los kilos, como 1.5")
+      .transform((v) => v || null)
+      .default(null),
+    specialCargo: z.boolean().default(false),
     unitId: z.string().min(1, "Elige una unidad"),
     categoryId: z.string().transform((v) => v || null),
     isSold: z.boolean(),

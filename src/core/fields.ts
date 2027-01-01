@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { parsePhone } from "./phone";
+import { STATES } from "./sat";
 
 export const requiredText = (message: string, max = 120) =>
   z.string().trim().min(1, message).max(max);
@@ -46,6 +47,13 @@ export const satKey = (pattern: RegExp, message: string) =>
     .refine((v) => !v || pattern.test(v), message)
     .transform((v) => v || null)
     .default(null);
+
+/** Estado de México, por su nombre; vacío se guarda como null. */
+export const optionalState = z
+  .string()
+  .refine((v) => !v || Object.values(STATES).includes(v), "Elige un estado de la lista")
+  .transform((v) => v || null)
+  .default(null);
 
 /** Valores de campos personalizados; se validan en `resolveCustom`. */
 export const customValues = z.record(z.string(), z.union([z.string(), z.boolean()])).default({});

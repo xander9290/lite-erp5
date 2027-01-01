@@ -8,6 +8,8 @@ import { priceWithTaxes } from "../pricing";
 import type { ProductOptions } from "../queries";
 import { productSchema, type ProductValues } from "../schemas";
 
+const isGood = (form: UseFormReturn<ProductValues>) => form.watch("type") === "GOOD";
+
 type Props = {
   id?: string;
   product?: ProductValues;
@@ -41,6 +43,8 @@ export function ProductForm({ id, product, options, customFields, canPrice, read
     barcode: "",
     satCode: "",
     tracking: "NONE",
+    weightKg: "",
+    specialCargo: false,
     unitId: "",
     categoryId: "",
     isSold: true,
@@ -130,6 +134,22 @@ export function ProductForm({ id, product, options, customFields, canPrice, read
           label: "Impuestos",
           type: "tags",
           options: options.taxes,
+        },
+        {
+          name: "weightKg",
+          label: "Peso en kg",
+          section: "Carta Porte",
+          type: "quantity",
+          places: 4,
+          when: isGood,
+          help: "De una unidad, con su empaque.",
+        },
+        {
+          name: "specialCargo",
+          label: "Peligroso o medicamento",
+          type: "checkbox",
+          when: isGood,
+          help: "Su Carta Porte pide más datos y todavía no se timbra.",
         },
         {
           name: "units",

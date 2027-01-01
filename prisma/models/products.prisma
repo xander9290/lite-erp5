@@ -100,6 +100,10 @@ model Product {
   /// Precio base sin impuestos.
   price          Decimal             @default(0) @db.Decimal(18, 4)
   tracking       Tracking            @default(NONE)
+  /// De una unidad, con su empaque. Para Carta Porte.
+  weightKg       Decimal?            @db.Decimal(12, 4)
+  /// Material peligroso o medicamento: su Carta Porte pide más datos.
+  specialCargo   Boolean             @default(false)
   /// Costo promedio; solo lo cambia Inventario al registrar movimientos.
   cost           Decimal             @default(0) @db.Decimal(18, 6)
   /// Campos personalizados: { id del campo: valor }.

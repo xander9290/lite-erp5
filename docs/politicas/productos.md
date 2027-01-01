@@ -8,6 +8,7 @@ Aprobado el 2026-12-29. Programado, salvo lo marcado para la fase 2.
 - **Código de barras:** opcional y único en la empresa.
 - **Nombre repetido:** se permite, con aviso.
 - **Categoría:** opcional, con hasta cuatro niveles que se muestran como `Bebidas / Refrescos / Cola`. Ninguna queda dentro de sí misma y no se archiva mientras tenga subcategorías activas. Filtrar por una incluye las de abajo.
+- **Peso y material especial:** opcionales; los pide la [Carta Porte](carta-porte.md).
 - **Uso:** "se vende" y "se compra"; al menos uno.
 - **Precio base:** en la moneda de la empresa y sin impuestos; la pantalla muestra también el precio con impuestos. En cero se permite, con aviso.
 - **Impuestos:** uno o varios; los productos nuevos toman el predeterminado de la empresa.

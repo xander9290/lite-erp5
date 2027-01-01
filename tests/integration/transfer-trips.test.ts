@@ -42,6 +42,7 @@ beforeEach(async () => {
     name: "Norte",
     code: "NTE",
     address: "Av. Uno 1, Monterrey",
+    state: null,
     zip: null,
     active: true,
   });

@@ -224,3 +224,24 @@ test("lista ordenada e historial del producto", async () => {
   ]);
   expect(await recordHistory(await newCompany(), "product", product.id)).toEqual([]);
 });
+
+test("guarda el peso y el material especial, pero no en un servicio", async () => {
+  const good = await save(a, null, { weightKg: "1.25", specialCargo: true });
+  expect(await getProduct(a, good.id)).toMatchObject({ weightKg: "1.25", specialCargo: true });
+  const service = await save(a, null, {
+    name: "Flete",
+    type: "SERVICE",
+    weightKg: "1.25",
+    specialCargo: true,
+  });
+  expect(await getProduct(a, service.id)).toMatchObject({ weightKg: "", specialCargo: false });
+  const weight = (weightKg: string) =>
+    productSchema.safeParse({ ...values, weightKg }).data?.weightKg;
+  expect(["", "0", "-1", "0.00005", "0.0035"].map(weight)).toEqual([
+    null,
+    undefined,
+    undefined,
+    undefined,
+    "0.0035",
+  ]);
+});

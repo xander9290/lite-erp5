@@ -30,6 +30,7 @@ const branch = (changes = {}) => ({
   name: "Norte",
   code: "NTE",
   address: "",
+  state: null,
   zip: null,
   active: true,
   ...changes,

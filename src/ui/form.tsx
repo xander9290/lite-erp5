@@ -396,6 +396,7 @@ export function Form<T extends FieldValues>({
         className={`min-w-0 ${inSheet ? "grid flex-1 content-start items-start gap-3 bg-base-200/65 p-3 lg:grid-cols-2" : "flex flex-col gap-4"}`}
       >
         {groups.map((group) => {
+          if (group.every((field) => field.when && !field.when(form))) return null;
           const title = group[0].section ?? (group[0].type === "custom" ? group[0].label : null);
           return (
             <fieldset

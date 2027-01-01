@@ -101,6 +101,8 @@ const LABELS: Record<string, string> = {
   shippingMethodId: "Distribución",
   sku: "SKU",
   stage: "Entrega",
+  specialCargo: "Material peligroso o medicamento",
+  state: "Estado",
   stops: "Entregas",
   supplierTermId: "Plazo del proveedor",
   supplierId: "Proveedor",
@@ -118,6 +120,7 @@ const LABELS: Record<string, string> = {
   units: "Otras unidades",
   vehicleId: "Vehículo",
   warehouseId: "Almacén",
+  weightKg: "Peso en kg",
   year: "Año",
   zip: "Código postal",
 };

@@ -12,7 +12,7 @@ import {
   saveBranch,
 } from "../actions";
 import { PermissionMatrix } from "./permission-matrix";
-import { regimeOptions } from "@/core/sat";
+import { regimeOptions, stateOptions } from "@/core/sat";
 import {
   branchSchema,
   companySchema,
@@ -73,7 +73,9 @@ export function BranchForm({ id, branch }: { id?: string; branch?: BranchValues 
   return (
     <Form
       schema={branchSchema}
-      defaultValues={branch ?? { name: "", code: "", address: "", zip: "", active: true }}
+      defaultValues={
+        branch ?? { name: "", code: "", address: "", state: "", zip: "", active: true }
+      }
       fields={[
         { name: "name", label: "Nombre" },
         {
@@ -82,6 +84,13 @@ export function BranchForm({ id, branch }: { id?: string; branch?: BranchValues 
           help: "Encabeza los folios de sus documentos, como MTZ/VTA/00001. Un código nuevo empieza su numeración.",
         },
         { name: "address", label: "Dirección", help: "Opcional; sale en las ventas impresas." },
+        {
+          name: "state",
+          label: "Estado",
+          type: "search",
+          options: stateOptions,
+          help: "Con el código postal, lo pide la Carta Porte.",
+        },
         {
           name: "zip",
           label: "Código postal",

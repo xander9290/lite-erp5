@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { optionalState } from "@/core/fields";
 import { parseDate } from "@/ui/date-field";
 import { cleanNumber, formatNumber } from "@/ui/number-field";
 
@@ -27,4 +28,10 @@ test("las fechas se entienden como día, mes y año", () => {
   expect(parseDate("31/02/2027")).toBeUndefined();
   expect(parseDate("3/5")).toBeUndefined();
   expect(parseDate("3/5/0000")).toBeUndefined();
+});
+
+test("el estado sale de la lista o queda vacío", () => {
+  expect(optionalState.parse("Jalisco")).toBe("Jalisco");
+  expect(optionalState.parse("")).toBeNull();
+  expect(optionalState.safeParse("Texas").success).toBe(false);
 });
