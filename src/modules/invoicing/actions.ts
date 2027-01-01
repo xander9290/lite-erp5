@@ -61,6 +61,13 @@ export const stampSale = action(
   (ctx, { values, ...of }) => stamping.stampSale(ctx, { kind: "SALE", ...of }, values),
 );
 
+/** Una venta cobrada en caja la factura quien usa la caja. */
+export const stampTicket = action(
+  "pos.use",
+  z.object({ saleId: id, values: stampSchema }),
+  (ctx, { saleId, values }) => stamping.stampTicket(ctx, saleId, values),
+);
+
 export const stampPayment = action(
   "sale.stamp",
   z.object({ paymentId: id, replacesId: id.nullable(), values: paymentFormSchema }),

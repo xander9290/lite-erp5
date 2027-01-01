@@ -2,6 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { audit } from "@/core/audit";
 import type { Ctx } from "@/core/context";
+import { openedBranch, seesBranch } from "@/core/branch";
 import { db, type Tx } from "@/core/db";
 import { ConfirmError, UserError } from "@/core/errors";
 import { Decimal } from "@/core/money";
@@ -297,21 +298,45 @@ export async function stampSale(ctx: Ctx, target: Target, input: StampInput) {
   return send(ctx, await db.$transaction((tx) => prepare(tx, ctx, target, input), LONG), false);
 }
 
+/** Quien usa la caja solo factura las ventas de caja de sus sucursales. */
+export async function stampTicket(ctx: Ctx, saleId: string, input: StampInput) {
+  const isTicket = await db.sale.count({
+    where: {
+      id: saleId,
+      companyId: ctx.companyId,
+      shiftId: { not: null },
+      warehouse: openedBranch(ctx),
+    },
+  });
+  if (!isTicket) throw new UserError("Esta venta no se hizo en una caja: búscala en Ventas.");
+  return stampSale(ctx, { kind: "SALE", saleId, replacesId: null }, input);
+}
+
 export async function stampGlobal(ctx: Ctx, input: GlobalInput) {
   return send(ctx, await db.$transaction((tx) => prepareGlobal(tx, ctx, input), LONG), false);
 }
 
-/** Con permiso de facturas de venta o, si es de un viaje, de Carta Porte. */
+/**
+ * Con permiso de facturas de venta o, si es de un viaje, de Carta Porte.
+ * "pos.use" solo cuenta para la factura de una venta de caja de sus sucursales.
+ */
 async function findInvoice(
-  { companyId, permissions }: Ctx,
+  ctx: Ctx,
   id: string,
   status: SaleInvoiceStatus,
   ...allowed: Permission[]
 ) {
-  const invoice = await db.saleInvoice.findFirst({ where: { id, companyId } });
-  if (!invoice) throw new UserError("El comprobante no existe.");
-  const needed = invoice.kind === "WAYBILL" ? (["waybill.stamp"] as const) : allowed;
-  if (!needed.some((p) => can(permissions, p))) throw new UserError("No tienes permiso.");
+  const found = await db.saleInvoice.findFirst({
+    where: { id, companyId: ctx.companyId },
+    include: { sale: { include: { warehouse: true } } },
+  });
+  if (!found) throw new UserError("El comprobante no existe.");
+  const { sale, ...invoice } = found;
+  const isTicket =
+    invoice.kind === "SALE" && !!sale?.shiftId && seesBranch(ctx, sale.warehouse.branchId);
+  const needed: Permission[] = invoice.kind === "WAYBILL" ? ["waybill.stamp"] : allowed;
+  if (!needed.some((p) => can(ctx.permissions, p) && (p !== "pos.use" || isTicket)))
+    throw new UserError("No tienes permiso.");
   if (invoice.status !== status)
     throw new UserError("El comprobante ya cambió de estado. Recarga la página.");
   return invoice;
@@ -319,7 +344,7 @@ async function findInvoice(
 
 /** Repite un envío sin respuesta, para saber si se timbró. */
 export async function resendInvoice(ctx: Ctx, id: string) {
-  const invoice = await findInvoice(ctx, id, "PENDING", "sale.stamp");
+  const invoice = await findInvoice(ctx, id, "PENDING", "sale.stamp", "pos.use");
   if (tooOld(invoice.sentAt))
     throw new UserError(
       "Ya pasaron más de 70 horas y repetir el envío podría timbrar dos veces. Búscalo en el portal de SW.",

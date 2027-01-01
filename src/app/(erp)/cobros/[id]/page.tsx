@@ -71,6 +71,7 @@ export default async function CollectionPage({ params }: PageProps<"/cobros/[id]
           ["Tipo", payment.type],
           ["Forma de pago", payment.method],
           ["Referencia", payment.reference],
+          ["Turno de caja", payment.shift],
         ]}
       />
       <Rows

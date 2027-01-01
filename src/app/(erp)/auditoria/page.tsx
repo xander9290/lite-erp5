@@ -7,6 +7,7 @@ import { Sheet } from "@/ui/sheet";
 const ACTIONS: Record<string, string> = { create: "Creó", update: "Modificó" };
 const ENTITIES: Record<string, string> = {
   branch: "Sucursal",
+  cashMove: "Efectivo de caja",
   category: "Categoría",
   paymentTerm: "Plazo de pago",
   shippingMethod: "Forma de envío",
@@ -20,10 +21,12 @@ const ENTITIES: Record<string, string> = {
   purchase: "Compra",
   purchaseReturn: "Devolución a proveedor",
   receipt: "Recepción",
+  register: "Caja",
   role: "Rol",
   sale: "Venta",
   saleInvoice: "Comprobante de venta",
   saleReturn: "Devolución",
+  shift: "Turno de caja",
   stockDocument: "Movimiento de inventario",
   stockMinimum: "Mínimos y ubicaciones",
   supplierCredit: "Nota de crédito de proveedor",

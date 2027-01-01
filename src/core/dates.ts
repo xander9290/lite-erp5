@@ -10,8 +10,11 @@ const isoDate = new Intl.DateTimeFormat("en-CA", {
   timeZone: "America/Mexico_City",
 });
 
-/** Hoy en México, como "2026-12-31". */
-export const today = () => isoDate.format(new Date());
+/** Día en México de una fecha con hora, como "2026-12-31". */
+export const dayOf = (value: Date) => isoDate.format(value);
+
+/** Hoy en México. */
+export const today = () => dayOf(new Date());
 
 /** "2026-12-31" como "31/12/2026"; otro texto se deja igual. */
 export const showDate = (iso: string) => iso.replace(/^(\d{4})-(\d{2})-(\d{2})$/, "$3/$2/$1");

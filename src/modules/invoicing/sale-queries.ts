@@ -99,13 +99,46 @@ export async function listSaleInvoices({ companyId }: Ctx, params: ListParams) {
   };
 }
 
-/** Sin permiso de ver Facturación solo se abren los comprobantes de las ventas de su sucursal. */
-const opened = (ctx: Ctx) => ({
-  kind: { not: "WAYBILL" as const },
-  ...(!can(ctx.permissions, "saleInvoice.read") && {
-    sale: { is: { warehouse: openedBranch(ctx) } },
-  }),
-});
+/**
+ * Sin permiso de ver Facturación solo se abren los comprobantes de las ventas de su sucursal,
+ * y quien solo usa la caja, los de las ventas de caja.
+ */
+function opened(ctx: Ctx): Prisma.SaleInvoiceWhereInput {
+  const kind = { not: "WAYBILL" as const };
+  if (can(ctx.permissions, "saleInvoice.read")) return { kind };
+  const warehouse = openedBranch(ctx);
+  if (can(ctx.permissions, "sale.read")) return { kind, sale: { is: { warehouse } } };
+  const isTicket = can(ctx.permissions, "pos.use") ? { not: null } : { in: [] };
+  return { kind, sale: { is: { warehouse, shiftId: isTicket } } };
+}
+
+/** En qué va la factura de una venta de caja. */
+export async function ticketInvoice({ companyId }: Ctx, saleId: string) {
+  const all = await db.saleInvoice.findMany({
+    where: {
+      companyId,
+      OR: [
+        { saleId, kind: "SALE" },
+        { kind: "GLOBAL", sales: { some: { saleId } } },
+      ],
+    },
+    orderBy: { createdAt: "desc" },
+  });
+  const own = all.filter((i) => i.kind === "SALE");
+  const i = all.find(isLive) ?? own[0];
+  return (
+    i && {
+      id: i.id,
+      folio: i.folio,
+      isGlobal: i.kind === "GLOBAL",
+      status: i.status,
+      message: i.message,
+      stamped: i.status === "STAMPED",
+      hasXml: !!i.xml,
+      canResend: i.status === "PENDING" && !tooOld(i.sentAt),
+    }
+  );
+}
 
 /** Comprobantes de una venta y los que se pueden timbrar. */
 export async function saleInvoices(ctx: Ctx, saleId: string) {

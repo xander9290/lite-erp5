@@ -47,4 +47,4 @@ Aprobado y programado el 2026-12-29.
 - Especiales: precio libre y descuento, vender bajo costo, superar crédito, registrar cobros y ver márgenes.
 
 ## Fuera por ahora
-Facturación CFDI, punto de venta, entregas parciales, comisiones, otras monedas y promociones con fechas (irán separadas de las listas).
+Entregas parciales, comisiones, otras monedas y promociones con fechas (irán separadas de las listas).

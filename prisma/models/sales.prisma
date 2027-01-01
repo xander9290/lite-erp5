@@ -71,6 +71,11 @@ model Sale {
   deliveredBy       User?               @relation("deliveredBy", fields: [deliveredById], references: [id], onDelete: Restrict)
   receivedBy        String?
   deliveryNotes     String?
+  /// Turno de la caja donde se vendió o quedó pendiente; vacío si es de Ventas.
+  shiftId           String?
+  shift             Shift?              @relation(fields: [shiftId, companyId], references: [id, companyId], onDelete: Restrict)
+  /// Primera impresión del ticket; las siguientes son copias.
+  ticketAt          DateTime?
   /// Salida de inventario: al surtir o, en mostrador, al confirmar.
   stockDocumentId   String?
   stockDocument     StockDocument?      @relation(fields: [stockDocumentId, companyId], references: [id, companyId], onDelete: Restrict)
@@ -91,6 +96,7 @@ model Sale {
   @@index([companyId, date])
   @@index([companyId, customerId])
   @@index([companyId, stage])
+  @@index([shiftId])
 }
 
 model SaleLine {
@@ -175,6 +181,11 @@ model Payment {
   reference    String        @default("")
   /// Suma de sus líneas. Negativo es reembolso.
   amount       Decimal       @db.Decimal(18, 2)
+  /// Efectivo que entregó el cliente en caja; lo que pasa del importe se dio de cambio.
+  received     Decimal?      @db.Decimal(18, 2)
+  /// Turno al que entró: todo lo cobrado en caja y el efectivo cobrado desde Ventas.
+  shiftId      String?
+  shift        Shift?        @relation(fields: [shiftId, companyId], references: [id, companyId], onDelete: Restrict)
   cancelledAt  DateTime?
   createdAt    DateTime      @default(now())
   lines        PaymentLine[]
@@ -184,6 +195,7 @@ model Payment {
   @@unique([id, companyId])
   @@index([companyId, date])
   @@index([companyId, customerId])
+  @@index([shiftId])
 }
 
 model PaymentLine {

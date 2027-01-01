@@ -64,6 +64,18 @@ export const paymentSchema = z.object({
 
 const money = decimal(2, "Escribe un importe válido, como 1500.50");
 
+/** Venta capturada en una caja. El id nace con la pantalla: repetir el envío no la duplica. */
+export const ticketSchema = saleSchema
+  .pick({ customerId: true, lines: true })
+  .extend({ id: z.uuid() });
+
+export const chargeSchema = ticketSchema.extend({
+  /** El que vio quien cobra. */
+  total: money,
+  /** El efectivo puede pasar de lo que falta: se da cambio. */
+  payments: z.array(paymentSchema.pick({ method: true, amount: true, reference: true })).max(10),
+});
+
 /** Un cobro repartido entre varias ventas del mismo cliente. */
 export const collectSchema = paymentSchema.extend({
   /** Por id de venta. */
@@ -85,8 +97,25 @@ export const returnSchema = z.object({
   ),
 });
 
+/** Devolución en una caja: lo pagado se reembolsa de un turno abierto. */
+export const ticketReturnSchema = returnSchema
+  .pick({ reason: true, quantities: true })
+  .extend(paymentSchema.pick({ method: true, reference: true }).shape)
+  .extend({ shiftId: z.string().min(1, "Elige el turno") });
+
+export const ticketCustomerSchema = saleSchema.pick({ customerId: true, customerLabel: true });
+
+export const ticketSearchSchema = z.object({
+  folio: z.string().trim().min(1, "Escribe el folio del ticket").max(40),
+});
+
 export type SaleValues = z.input<typeof saleSchema>;
 export type SaleInput = z.output<typeof saleSchema>;
+export type TicketInput = z.output<typeof ticketSchema>;
+export type ChargeValues = z.input<typeof chargeSchema>;
+export type TicketReturnValues = z.input<typeof ticketReturnSchema>;
+export type TicketReturnInput = z.output<typeof ticketReturnSchema>;
+export type ChargeInput = z.output<typeof chargeSchema>;
 export type PaymentValues = z.input<typeof paymentSchema>;
 export type PaymentInput = z.output<typeof paymentSchema>;
 export type CollectValues = z.input<typeof collectSchema>;

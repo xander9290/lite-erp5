@@ -38,6 +38,8 @@ model Company {
   drivers          Driver[]
   vehicleServices  VehicleService[]
   trips            Trip[]
+  registers        Register[]
+  shifts           Shift[]
 }
 
 /// Lugar de trabajo de una empresa. Sus documentos son los de sus almacenes.

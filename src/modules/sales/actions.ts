@@ -5,8 +5,19 @@ import { getContext } from "@/core/context";
 import { can } from "@/core/permissions";
 import { searchContacts } from "@/modules/contacts";
 import { searchProducts } from "@/modules/products";
+import * as counter from "./counter";
 import * as queries from "./queries";
-import { collectSchema, paymentSchema, returnSchema, saleSchema } from "./schemas";
+import {
+  chargeSchema,
+  collectSchema,
+  paymentSchema,
+  returnSchema,
+  saleSchema,
+  ticketCustomerSchema,
+  ticketReturnSchema,
+  ticketSchema,
+  ticketSearchSchema,
+} from "./schemas";
 import * as service from "./service";
 
 const id = z.string().min(1);
@@ -53,9 +64,53 @@ export const cancelReturn = action("sale.confirm", confirmable, (ctx, { id, conf
   service.cancelReturn(ctx, id, confirmed),
 );
 
+export const parkSale = action("pos.use", ticketSchema, counter.parkSale);
+
+export const chargeSale = action(
+  "pos.use",
+  z.object({ values: chargeSchema, confirmed: z.boolean() }),
+  (ctx, { values, confirmed }) => counter.chargeSale(ctx, values, confirmed),
+);
+
+/** Solo un borrador: lo demás pide permisos de Ventas. */
+export const discardTicket = action("pos.use", confirmable, (ctx, { id, confirmed }) =>
+  service.cancelSale(ctx, id, confirmed),
+);
+
+export const findTicket = action("pos.use", ticketSearchSchema, (ctx, { folio }) =>
+  counter.findTicket(ctx, folio),
+);
+
+export const changeTicketCustomer = action(
+  "pos.use",
+  z.object({ id, values: ticketCustomerSchema }),
+  (ctx, { id, values }) => counter.changeCustomer(ctx, id, values.customerId),
+);
+
+export const returnTicket = action(
+  "pos.supervise",
+  z.object({ id, values: ticketReturnSchema, confirmed: z.boolean() }),
+  (ctx, { id, values, confirmed }) => counter.returnTicket(ctx, id, values, confirmed),
+);
+
+/** Quien captura ventas, en Ventas o en la caja. */
 async function seller() {
   const ctx = await getContext();
-  return ctx && can(ctx.permissions, "sale.write") ? ctx : null;
+  return ctx && (can(ctx.permissions, "sale.write") || can(ctx.permissions, "pos.use"))
+    ? ctx
+    : null;
+}
+
+export async function findCounterProducts(q: string) {
+  const ctx = await seller();
+  return ctx
+    ? counter.counterProducts(ctx, String(q).slice(0, 100))
+    : { exact: false, products: [] };
+}
+
+export async function getSaleProducts(ids: string[]) {
+  const ctx = await seller();
+  return ctx ? queries.saleProducts(ctx, ids.slice(0, 500).map(String)) : [];
 }
 
 export async function findCustomers(q: string) {

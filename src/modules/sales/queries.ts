@@ -293,7 +293,10 @@ function complementDeadline(paid: Date) {
 export async function getCollection({ companyId }: Ctx, id: string) {
   const p = await db.payment.findFirst({
     where: { id, companyId },
-    include: { lines: { include: { sale: true }, orderBy: { sale: { folio: "asc" } } } },
+    include: {
+      shift: { select: { folio: true } },
+      lines: { include: { sale: true }, orderBy: { sale: { folio: "asc" } } },
+    },
   });
   return (
     p && {
@@ -306,6 +309,7 @@ export async function getCollection({ companyId }: Ctx, id: string) {
       method: PAYMENT_METHODS[p.method],
       reference: p.reference,
       amount: formatMoney(p.amount),
+      shift: p.shift?.folio,
       cancelled: !!p.cancelledAt,
       deadline: complementDeadline(p.date),
       lines: p.lines.map((l) => ({

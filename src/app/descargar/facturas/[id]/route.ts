@@ -6,7 +6,7 @@ export async function GET(
   request: NextRequest,
   { params }: RouteContext<"/descargar/facturas/[id]">,
 ) {
-  const ctx = await pageContext("sale.read");
+  const ctx = await pageContext();
   const { id } = await params;
   const file = await invoiceFile(ctx, id, request.nextUrl.searchParams.has("acuse"));
   if (!file) return new Response("No existe", { status: 404 });

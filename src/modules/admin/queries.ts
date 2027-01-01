@@ -187,6 +187,7 @@ export async function recordHistory({ companyId }: Ctx, entity: string, entityId
     db.role.findMany(query),
     db.driver.findMany(query),
     db.vehicle.findMany(query),
+    db.register.findMany(query),
   ]);
   const names = Object.fromEntries([
     ...members.map((m) => [m.id, m.user.name]),

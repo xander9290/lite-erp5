@@ -3,6 +3,7 @@ import {
   PackageCheck,
   Receipt,
   ShoppingCart,
+  Store,
   Truck,
   Settings,
   Users,
@@ -33,6 +34,20 @@ const APPS: { name: string; icon: LucideIcon; items: (MenuItem & { permission: P
           label: "Formas de envío",
           group: "Configuración",
           permission: "catalog.read",
+        },
+      ],
+    },
+    {
+      name: "Punto de venta",
+      icon: Store,
+      items: [
+        { href: "/caja", label: "Vender", permission: "pos.use" },
+        { href: "/turnos", label: "Turnos", permission: "pos.use" },
+        {
+          href: "/cajas",
+          label: "Cajas",
+          group: "Configuración",
+          permission: "pos.supervise",
         },
       ],
     },

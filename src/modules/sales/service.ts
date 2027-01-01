@@ -2,6 +2,7 @@ import "server-only";
 import { sumLines } from "@/core/amounts";
 import { audit } from "@/core/audit";
 import { assertBranch, assertWarehouse } from "@/core/branch";
+import { cashShift } from "@/core/cash-shift";
 import type { Ctx } from "@/core/context";
 import { db, type Tx } from "@/core/db";
 import { ConfirmError, UserError } from "@/core/errors";
@@ -16,7 +17,7 @@ import { priceOptions } from "@/modules/price-lists";
 import { priceLines } from "./pricing";
 import type { CollectInput, PaymentInput, ReturnValues, SaleInput } from "./schemas";
 
-const LONG = { timeout: 30_000 };
+export const LONG = { timeout: 30_000 };
 
 async function lockSale(tx: Tx, companyId: string, id: string) {
   await tx.$queryRaw`SELECT 1 FROM "Sale" WHERE "id" = ${id} FOR UPDATE`;
@@ -190,84 +191,93 @@ async function deliverTo(
 /** Con RFC propio la venta lleva su factura; las demás van en la global. */
 export const getsInvoice = (taxId: string | null) => !!taxId && !GENERIC_TAX_IDS.includes(taxId);
 
-export function saveSale(ctx: Ctx, id: string | null, input: SaleInput) {
+export const saveSale = (ctx: Ctx, id: string | null, input: SaleInput) =>
+  db.$transaction((tx) => writeSale(tx, ctx, id, input), LONG);
+
+/** `counter` identifica la venta que se captura en una caja. */
+export async function writeSale(
+  tx: Tx,
+  ctx: Ctx,
+  id: string | null,
+  input: SaleInput,
+  counter?: { id: string; shiftId: string },
+) {
   const { companyId } = ctx;
   const { customerId, warehouseId, salespersonId, attendedById, notes } = input;
-  return db.$transaction(async (tx) => {
-    const current = id ? await lockSale(tx, companyId, id) : null;
-    if (current && current.status !== "DRAFT")
-      throw new UserError("Solo se puede editar un borrador.");
+  const current = id ? await lockSale(tx, companyId, id) : null;
+  if (current && current.status !== "DRAFT")
+    throw new UserError("Solo se puede editar un borrador.");
 
-    const customer = await tx.contact.findFirst({
-      where: { id: customerId, companyId, active: true, isCustomer: true },
-    });
-    if (!customer) throw new UserError("El cliente no existe o está archivado.");
-    const { shippingMethodId, address } = await delivery(
-      tx,
-      companyId,
-      input,
-      current?.shippingMethodId,
-    );
-    const cfdiUse = getsInvoice(customer.taxId) ? input.cfdiUse : null;
-    await assertWarehouse(tx, ctx, warehouseId, current?.warehouseId);
-    for (const [field, label] of [
-      ["salespersonId", "vendedor"],
-      ["attendedById", "usuario que atendió"],
-    ] as const) {
-      const active = current?.[field] === input[field] ? undefined : true;
-      if (!(await tx.membership.count({ where: { id: input[field], companyId, active } })))
-        throw new UserError(`El ${label} no existe o ya no tiene acceso.`);
-    }
-    if (!can(ctx.permissions, "sale.price"))
-      checkFreePrices(input.lines, current?.customerId === customerId ? current.lines : []);
+  const customer = await tx.contact.findFirst({
+    where: { id: customerId, companyId, active: true, isCustomer: true },
+  });
+  if (!customer) throw new UserError("El cliente no existe o está archivado.");
+  const { shippingMethodId, address } = await delivery(
+    tx,
+    companyId,
+    input,
+    current?.shippingMethodId,
+  );
+  const cfdiUse = getsInvoice(customer.taxId) ? input.cfdiUse : null;
+  await assertWarehouse(tx, ctx, warehouseId, current?.warehouseId);
+  for (const [field, label] of [
+    ["salespersonId", "vendedor"],
+    ["attendedById", "usuario que atendió"],
+  ] as const) {
+    const active = current?.[field] === input[field] ? undefined : true;
+    if (!(await tx.membership.count({ where: { id: input[field], companyId, active } })))
+      throw new UserError(`El ${label} no existe o ya no tiene acceso.`);
+  }
+  if (!can(ctx.permissions, "sale.price"))
+    checkFreePrices(input.lines, current?.customerId === customerId ? current.lines : []);
 
-    const { rows, subtotal, total } = await buildLines(tx, companyId, input.lines);
-    const data = {
-      customerId,
-      customerName: customer.name,
-      customerTaxId: customer.taxId,
-      warehouseId,
-      salespersonId,
-      attendedById,
-      date: new Date(input.date),
-      cfdiUse,
-      shippingMethodId,
-      deliveryAddressId: address?.id ?? null,
-      notes,
-      subtotal,
-      total,
-    };
-    const sale = id
-      ? await tx.sale.update({ where: { id, companyId }, data })
-      : await tx.sale.create({
-          data: {
-            ...data,
-            companyId,
-            folio: await documentFolio(tx, companyId, "sale", "VTA/", warehouseId),
-          },
-        });
-    await writeLines(tx, companyId, sale.id, rows);
-    await audit(tx, ctx, id ? "update" : "create", "sale", sale.id, {
-      folio: sale.folio,
-      customerId,
-      warehouseId,
-      salespersonId,
-      attendedById,
-      cfdiUse,
-      shippingMethodId,
-      deliverTo: address && addressText(address),
-      total: total.toFixed(2),
-      lines: rows.map((r) => ({
-        productId: r.productId,
-        quantity: r.quantity.toFixed(),
-        price: r.unitPrice.toFixed(),
-        source: r.sourceName,
-        discount: r.discount.toFixed(),
-        lotCode: r.lotCode,
-      })),
-    });
-    return sale;
-  }, LONG);
+  const { rows, subtotal, total } = await buildLines(tx, companyId, input.lines);
+  const data = {
+    customerId,
+    customerName: customer.name,
+    customerTaxId: customer.taxId,
+    warehouseId,
+    salespersonId,
+    attendedById,
+    date: new Date(input.date),
+    cfdiUse,
+    shippingMethodId,
+    deliveryAddressId: address?.id ?? null,
+    notes,
+    subtotal,
+    total,
+    ...counter,
+  };
+  const sale = id
+    ? await tx.sale.update({ where: { id, companyId }, data })
+    : await tx.sale.create({
+        data: {
+          ...data,
+          companyId,
+          folio: await documentFolio(tx, companyId, "sale", "VTA/", warehouseId),
+        },
+      });
+  await writeLines(tx, companyId, sale.id, rows);
+  await audit(tx, ctx, id ? "update" : "create", "sale", sale.id, {
+    folio: sale.folio,
+    customerId,
+    warehouseId,
+    salespersonId,
+    attendedById,
+    cfdiUse,
+    shippingMethodId,
+    deliverTo: address && addressText(address),
+    total: total.toFixed(2),
+    lines: rows.map((r) => ({
+      productId: r.productId,
+      quantity: r.quantity.toFixed(),
+      price: r.unitPrice.toFixed(),
+      source: r.sourceName,
+      discount: r.discount.toFixed(),
+      lotCode: r.lotCode,
+    })),
+  });
+  return sale;
 }
 
 /** Lo que debe un cliente en ventas confirmadas. */
@@ -279,124 +289,135 @@ export const customerBalance = async (companyId: string, customerId: string, cli
     })
   )._sum.balance ?? new Decimal(0);
 
-export function confirmSale(ctx: Ctx, id: string, confirmed = false) {
+export const confirmSale = (ctx: Ctx, id: string, confirmed = false) =>
+  db.$transaction((tx) => confirmIn(tx, ctx, id, confirmed), LONG);
+
+/** `atCounter`: se paga completa y se entrega en el momento. */
+export async function confirmIn(
+  tx: Tx,
+  ctx: Ctx,
+  id: string,
+  confirmed: boolean,
+  atCounter = false,
+) {
   const { companyId } = ctx;
-  return db.$transaction(async (tx) => {
-    const sale = await lockSale(tx, companyId, id);
-    if (sale.status !== "DRAFT") throw new UserError("Esta venta ya no es un borrador.");
-    await assertBranch(tx, ctx, sale.warehouseId);
-    // Bloquea al cliente: dos ventas simultáneas no deben pasar juntas el límite de crédito.
-    await tx.$queryRaw`SELECT 1 FROM "Contact" WHERE "id" = ${sale.customerId} FOR UPDATE`;
-    const customer = await tx.contact.findUniqueOrThrow({
-      where: { id: sale.customerId },
-      include: { paymentTerm: true },
-    });
-    if (!customer.active || !customer.isCustomer)
-      throw new UserError(`${customer.name} está archivado o ya no es cliente.`);
-    if (!customer.priceListId)
-      throw new UserError(
-        `${customer.name} no tiene lista de precios. Asígnale una para confirmar la venta.`,
-      );
-
-    const { type: shippingType, address } = await deliverTo(tx, sale);
-
-    const { rows, netPrices, subtotal, total } = await buildLines(
-      tx,
-      companyId,
-      sale.lines.map((l) => ({
-        productId: l.productId,
-        productLabel: l.name,
-        quantity: l.quantity.toFixed(),
-        source: l.source === "MANUAL" ? "manual" : (l.priceListId ?? "base"),
-        unitPrice: l.unitPrice.toFixed(),
-        discount: l.discount.toFixed(),
-        lotCode: l.lotCode ?? "",
-      })),
+  const sale = await lockSale(tx, companyId, id);
+  if (sale.status !== "DRAFT") throw new UserError("Esta venta ya no es un borrador.");
+  await assertBranch(tx, ctx, sale.warehouseId);
+  // Bloquea al cliente: dos ventas simultáneas no deben pasar juntas el límite de crédito.
+  if (!atCounter)
+    await tx.$queryRaw`SELECT 1 FROM "Contact" WHERE "id" = ${sale.customerId} FOR NO KEY UPDATE`;
+  const customer = await tx.contact.findUniqueOrThrow({
+    where: { id: sale.customerId },
+    include: { paymentTerm: true },
+  });
+  if (!customer.active || !customer.isCustomer)
+    throw new UserError(`${customer.name} está archivado o ya no es cliente.`);
+  if (!customer.priceListId)
+    throw new UserError(
+      `${customer.name} no tiene lista de precios. Asígnale una para confirmar la venta.`,
     );
-    const goods = rows.filter((r) => r.movesStock);
-    const warehouse = await tx.warehouse.findUniqueOrThrow({ where: { id: sale.warehouseId } });
-    const pickSteps = goods.length
+
+  const { type: shippingType, address } = await deliverTo(tx, sale);
+
+  const { rows, netPrices, subtotal, total } = await buildLines(
+    tx,
+    companyId,
+    sale.lines.map((l) => ({
+      productId: l.productId,
+      productLabel: l.name,
+      quantity: l.quantity.toFixed(),
+      source: l.source === "MANUAL" ? "manual" : (l.priceListId ?? "base"),
+      unitPrice: l.unitPrice.toFixed(),
+      discount: l.discount.toFixed(),
+      lotCode: l.lotCode ?? "",
+    })),
+  );
+  const goods = rows.filter((r) => r.movesStock);
+  const warehouse = await tx.warehouse.findUniqueOrThrow({ where: { id: sale.warehouseId } });
+  const pickSteps =
+    goods.length && !atCounter
       ? Math.max(warehouse.pickSteps, SHIPPING_TYPES[shippingType].minSteps)
       : 1;
-    // En una etapa sale de una vez. Lo demás se aparta.
-    const stage = pickSteps === 1 ? "DELIVERED" : "TO_PICK";
-    const leaving = goods.map(({ productId, quantity, lotCode }) => ({
-      productId,
-      quantity,
-      lotCode,
-    }));
-    const stock =
-      stage === "DELIVERED" && goods.length
-        ? await postStock(tx, ctx, {
-            type: "OUT",
-            warehouseId: sale.warehouseId,
-            reason: `Venta ${sale.folio}`,
-            lines: leaving,
-          })
-        : null;
-    const costs =
-      stage === "TO_PICK"
-        ? await reserveStock(tx, ctx, sale.warehouseId, leaving)
-        : (stock?.costs ?? new Map<string, Decimal>());
+  // En una etapa sale de una vez. Lo demás se aparta.
+  const stage = pickSteps === 1 ? "DELIVERED" : "TO_PICK";
+  const leaving = goods.map(({ productId, quantity, lotCode }) => ({
+    productId,
+    quantity,
+    lotCode,
+  }));
+  const stock =
+    stage === "DELIVERED" && goods.length
+      ? await postStock(tx, ctx, {
+          type: "OUT",
+          warehouseId: sale.warehouseId,
+          reason: `Venta ${sale.folio}`,
+          lines: leaving,
+        })
+      : null;
+  const costs =
+    stage === "TO_PICK"
+      ? await reserveStock(tx, ctx, sale.warehouseId, leaving)
+      : (stock?.costs ?? new Map<string, Decimal>());
 
-    const warnings: string[] = [];
-    /** Con el permiso es un aviso; sin él, la venta espera a quien lo tenga. */
-    const authorize = (permission: string, message: string) => {
-      if (!can(ctx.permissions, permission))
-        throw new UserError(`${message} Requiere autorización.`);
-      warnings.push(message);
-    };
-    if (!total.equals(sale.total))
-      warnings.push(
-        `Los precios o impuestos cambiaron: el total pasa de ${formatMoney(sale.total)} a ${formatMoney(total)}.`,
-      );
-    const cheap = goods.filter((r) => netPrices[r.position].lessThan(costs.get(r.productId)!));
-    if (cheap.length)
+  const warnings: string[] = [];
+  /** Con el permiso es un aviso; sin él, la venta espera a quien lo tenga. */
+  const authorize = (permission: string, message: string) => {
+    if (!can(ctx.permissions, permission)) throw new UserError(`${message} Requiere autorización.`);
+    warnings.push(message);
+  };
+  if (!total.equals(sale.total))
+    warnings.push(
+      `Los precios o impuestos cambiaron: el total pasa de ${formatMoney(sale.total)} a ${formatMoney(total)}.`,
+    );
+  const cheap = goods.filter((r) => netPrices[r.position].lessThan(costs.get(r.productId)!));
+  if (cheap.length)
+    authorize(
+      "sale.belowCost",
+      `Por debajo del costo: ${[...new Set(cheap.map((r) => r.name))].join(", ")}.`,
+    );
+  const onCredit = !atCounter && customer.creditLimit.greaterThan(0);
+  if (onCredit) {
+    const owed = (await customerBalance(companyId, customer.id, tx)).plus(total);
+    if (owed.greaterThan(customer.creditLimit))
       authorize(
-        "sale.belowCost",
-        `Por debajo del costo: ${[...new Set(cheap.map((r) => r.name))].join(", ")}.`,
+        "sale.credit",
+        `${customer.name} debería ${formatMoney(owed)} y su límite de crédito es ${formatMoney(customer.creditLimit)}.`,
       );
-    const onCredit = customer.creditLimit.greaterThan(0);
-    if (onCredit) {
-      const owed = (await customerBalance(companyId, customer.id, tx)).plus(total);
-      if (owed.greaterThan(customer.creditLimit))
-        authorize(
-          "sale.credit",
-          `${customer.name} debería ${formatMoney(owed)} y su límite de crédito es ${formatMoney(customer.creditLimit)}.`,
-        );
-    }
-    if (warnings.length && !confirmed) throw new ConfirmError(warnings.join(" "));
+  }
+  if (warnings.length && !confirmed) throw new ConfirmError(warnings.join(" "));
 
-    const dueDate = new Date(sale.date);
-    if (onCredit) dueDate.setUTCDate(dueDate.getUTCDate() + (customer.paymentTerm?.days ?? 0));
-    await writeLines(tx, companyId, id, rows, costs);
-    const confirmedAt = new Date();
-    await tx.sale.update({
-      where: { id },
-      data: {
-        status: "CONFIRMED",
-        confirmedAt,
-        stage,
-        pickSteps,
-        ...(stage === "DELIVERED" && { deliveredAt: confirmedAt, deliveredById: ctx.userId }),
-        customerName: customer.legalName ?? customer.name,
-        customerTaxId: customer.taxId,
-        subtotal,
-        total,
-        balance: total,
-        dueDate,
-        deliverTo: address,
-        stockDocumentId: stock?.id,
-      },
-    });
-    await audit(tx, ctx, "update", "sale", id, {
-      folio: sale.folio,
+  const dueDate = new Date(sale.date);
+  if (onCredit) dueDate.setUTCDate(dueDate.getUTCDate() + (customer.paymentTerm?.days ?? 0));
+  await writeLines(tx, companyId, id, rows, costs);
+  const confirmedAt = new Date();
+  await tx.sale.update({
+    where: { id },
+    data: {
       status: "CONFIRMED",
+      confirmedAt,
       stage,
-      total: total.toFixed(2),
-      ...(warnings.length && { accepted: warnings }),
-    });
-  }, LONG);
+      pickSteps,
+      ...(stage === "DELIVERED" && { deliveredAt: confirmedAt, deliveredById: ctx.userId }),
+      customerName: customer.legalName ?? customer.name,
+      customerTaxId: customer.taxId,
+      subtotal,
+      total,
+      balance: total,
+      dueDate,
+      deliverTo: address,
+      stockDocumentId: stock?.id,
+      // Una pendiente de la caja que se termina en Ventas ya no es de la caja.
+      ...(!atCounter && { shiftId: null }),
+    },
+  });
+  await audit(tx, ctx, "update", "sale", id, {
+    folio: sale.folio,
+    status: "CONFIRMED",
+    stage,
+    total: total.toFixed(2),
+    ...(warnings.length && { accepted: warnings }),
+  });
 }
 
 export function cancelSale(ctx: Ctx, id: string, confirmed = false) {
@@ -405,8 +426,10 @@ export function cancelSale(ctx: Ctx, id: string, confirmed = false) {
     const sale = await lockSale(tx, companyId, id);
     if (sale.status === "CANCELLED") throw new UserError("Esta venta ya está cancelada.");
     const isDraft = sale.status === "DRAFT";
-    if (!can(ctx.permissions, isDraft ? "sale.write" : "sale.confirm"))
-      throw new UserError("No tienes permiso.");
+    const allowed =
+      can(ctx.permissions, isDraft ? "sale.write" : "sale.confirm") ||
+      (isDraft && sale.shiftId && can(ctx.permissions, "pos.use"));
+    if (!allowed) throw new UserError("No tienes permiso.");
     await assertBranch(tx, ctx, sale.warehouseId);
     if (sale.pickedAt)
       throw new UserError(
@@ -440,7 +463,7 @@ export function cancelSale(ctx: Ctx, id: string, confirmed = false) {
   }, LONG);
 }
 
-async function lockConfirmed(tx: Tx, companyId: string, id: string) {
+export async function lockConfirmed(tx: Tx, companyId: string, id: string) {
   const sale = await lockSale(tx, companyId, id);
   if (sale.status !== "CONFIRMED") throw new UserError("La venta no está confirmada.");
   return sale;
@@ -450,21 +473,24 @@ const addToBalance = (tx: Tx, id: string, amount: Decimal) =>
   tx.sale.update({ where: { id }, data: { balance: { increment: amount } } });
 
 /** Comprobantes que el SAT aún da por buenos o de los que falta respuesta. */
-/** Comprobantes que siguen contando. */
 export const LIVE = {
   status: { notIn: ["REJECTED", "CANCELLED"] },
 } satisfies Prisma.SaleInvoiceWhereInput;
-const mustCancel = (folio: string) => new UserError(`Cancela primero ${folio} ante el SAT.`);
+export const mustCancel = (folio: string) => new UserError(`Cancela primero ${folio} ante el SAT.`);
 
 type Paid = { sale: { id: string; folio: string }; amount: Decimal }[];
 
-/** Guarda el cobro y baja el saldo de sus ventas, que ya deben estar bloqueadas. */
-async function savePayment(
+/**
+ * Guarda el cobro y baja el saldo de sus ventas, que ya deben estar bloqueadas.
+ * `counter`: lo cobrado en una caja, con el efectivo que entregó el cliente.
+ */
+export async function savePayment(
   tx: Tx,
   ctx: Ctx,
   { customerId, customerName }: { customerId: string; customerName: string },
   { date, method, reference }: Pick<PaymentInput, "date" | "method" | "reference">,
   lines: Paid,
+  counter?: { shiftId: string; received: Decimal | null },
 ) {
   const { companyId } = ctx;
   const amount = lines.reduce((sum, l) => sum.plus(l.amount), new Decimal(0));
@@ -477,6 +503,7 @@ async function savePayment(
       method,
       reference,
       amount,
+      ...(counter ?? { shiftId: method === "CASH" ? await cashShift(tx, ctx, date) : null }),
       folio: await documentFolio(tx, companyId, "payment", "COB/"),
     },
   });
@@ -562,8 +589,15 @@ export function cancelPayment(ctx: Ctx, id: string, confirmed = false) {
       found.lines.map((l) => l.saleId),
     );
     // Se vuelve a leer con las ventas bloqueadas, por si otro lo anuló mientras tanto.
-    const { folio, amount, cancelledAt } = await tx.payment.findUniqueOrThrow({ where: { id } });
+    const { folio, amount, cancelledAt, shiftId } = await tx.payment.findUniqueOrThrow({
+      where: { id },
+    });
     if (cancelledAt) throw new UserError("Ya está anulado.");
+    if (shiftId && !can(ctx.permissions, "pos.supervise"))
+      throw new UserError("Está en un turno de caja: pide a quien supervisa que lo anule.");
+    // Si el turno se está cerrando, espera a saber si el corte lo contó.
+    if (shiftId) await tx.$queryRaw`SELECT 1 FROM "Shift" WHERE "id" = ${shiftId} FOR SHARE`;
+    const shift = shiftId && (await tx.shift.findUniqueOrThrow({ where: { id: shiftId } }));
     const invoice = await tx.saleInvoice.findFirst({
       where: { companyId, paymentId: id, ...LIVE },
     });
@@ -571,7 +605,7 @@ export function cancelPayment(ctx: Ctx, id: string, confirmed = false) {
     const { length } = found.lines;
     if (!confirmed)
       throw new ConfirmError(
-        `Se anulará ${folio} por ${formatMoney(amount.abs())}${length > 1 ? `, que cubre ${length} ventas` : ""}.`,
+        `Se anulará ${folio} por ${formatMoney(amount.abs())}${length > 1 ? `, que cubre ${length} ventas` : ""}.${shift && shift.closedAt ? ` El corte de ${shift.folio} ya se hizo y no cambia.` : ""}`,
       );
     await tx.payment.update({ where: { id }, data: { cancelledAt: new Date() } });
     for (const l of found.lines) await addToBalance(tx, l.saleId, l.amount);
@@ -579,85 +613,86 @@ export function cancelPayment(ctx: Ctx, id: string, confirmed = false) {
   });
 }
 
-export function addReturn(ctx: Ctx, saleId: string, input: ReturnValues) {
+export const addReturn = (ctx: Ctx, saleId: string, input: ReturnValues) =>
+  db.$transaction((tx) => returnIn(tx, ctx, saleId, input), LONG);
+
+export async function returnIn(tx: Tx, ctx: Ctx, saleId: string, input: ReturnValues) {
   const { companyId } = ctx;
   const { warehouseId, reason, quantities } = input;
-  return db.$transaction(async (tx) => {
-    const sale = await lockConfirmed(tx, companyId, saleId);
-    await assertWarehouse(tx, ctx, warehouseId, sale.warehouseId);
-    const previous = await tx.saleReturnLine.findMany({
-      where: { companyId, return: { saleId, cancelledAt: null } },
-    });
-    const wanted = Object.entries(quantities).filter(([, q]) => Number(q) > 0);
-    if (!wanted.length) throw new UserError("Escribe la cantidad de al menos un producto.");
-    const products = await tx.product.findMany({
-      where: { companyId, id: { in: sale.lines.map((l) => l.productId) } },
-      include: { unit: true },
-    });
+  const sale = await lockConfirmed(tx, companyId, saleId);
+  await assertWarehouse(tx, ctx, warehouseId, sale.warehouseId);
+  const previous = await tx.saleReturnLine.findMany({
+    where: { companyId, return: { saleId, cancelledAt: null } },
+  });
+  const wanted = Object.entries(quantities).filter(([, q]) => Number(q) > 0);
+  if (!wanted.length) throw new UserError("Escribe la cantidad de al menos un producto.");
+  const products = await tx.product.findMany({
+    where: { companyId, id: { in: sale.lines.map((l) => l.productId) } },
+    include: { unit: true },
+  });
 
-    const lines = wanted.map(([lineId, text]) => {
-      const line = sale.lines.find((l) => l.id === lineId);
-      if (!line) throw new UserError("Un producto no pertenece a la venta.");
-      const quantity = new Decimal(text);
-      const { unit } = products.find((p) => p.id === line.productId)!;
-      if (!unit.allowsDecimals && !quantity.isInteger())
-        throw new UserError(`${line.name}: ${unit.name} solo permite cantidades enteras.`);
-      const before = previous.filter((r) => r.saleLineId === lineId);
-      const returned = before.reduce((sum, r) => sum.plus(r.quantity), new Decimal(0));
-      const left = line.quantity.minus(returned);
-      if (quantity.greaterThan(left))
-        throw new UserError(`${line.name}: solo quedan ${left.toFixed()} por devolver.`);
-      // Por acumulado, para que devolver todo en partes sume exactamente el total de la línea.
-      const total = line.total
-        .times(returned.plus(quantity))
-        .div(line.quantity)
-        .toDecimalPlaces(2)
-        .minus(before.reduce((sum, r) => sum.plus(r.total), new Decimal(0)));
-      return { line, quantity, total };
-    });
+  const lines = wanted.map(([lineId, text]) => {
+    const line = sale.lines.find((l) => l.id === lineId);
+    if (!line) throw new UserError("Un producto no pertenece a la venta.");
+    const quantity = new Decimal(text);
+    const { unit } = products.find((p) => p.id === line.productId)!;
+    if (!unit.allowsDecimals && !quantity.isInteger())
+      throw new UserError(`${line.name}: ${unit.name} solo permite cantidades enteras.`);
+    const before = previous.filter((r) => r.saleLineId === lineId);
+    const returned = before.reduce((sum, r) => sum.plus(r.quantity), new Decimal(0));
+    const left = line.quantity.minus(returned);
+    if (quantity.greaterThan(left))
+      throw new UserError(`${line.name}: solo quedan ${left.toFixed()} por devolver.`);
+    // Por acumulado, para que devolver todo en partes sume exactamente el total de la línea.
+    const total = line.total
+      .times(returned.plus(quantity))
+      .div(line.quantity)
+      .toDecimalPlaces(2)
+      .minus(before.reduce((sum, r) => sum.plus(r.total), new Decimal(0)));
+    return { line, quantity, total };
+  });
 
-    const goods = lines.filter((l) => l.line.movesStock);
-    const folio = await documentFolio(tx, companyId, "saleReturn", "DEV/", warehouseId);
-    // Sin surtir no ha salido nada: solo deja de estar apartado.
-    const stock =
-      goods.length && sale.stage !== "TO_PICK"
-        ? await postStock(tx, ctx, {
-            type: "IN",
-            warehouseId,
-            reason: `Devolución ${folio} de ${sale.folio}`,
-            lines: goods.map(({ line, quantity }) => ({
-              productId: line.productId,
-              quantity,
-              lotCode: line.lotCode,
-              unitCost: line.unitCost,
-              locationId: input.locationId || null,
-            })),
-          })
-        : null;
-    const total = lines.reduce((sum, l) => sum.plus(l.total), new Decimal(0));
-    const saved = await tx.saleReturn.create({
-      data: { companyId, saleId, folio, reason, total, stockDocumentId: stock?.id },
-    });
-    await tx.saleReturnLine.createMany({
-      data: lines.map(({ line, quantity, total }) => ({
-        returnId: saved.id,
-        companyId,
-        saleLineId: line.id,
-        quantity,
-        total,
-      })),
-    });
-    await addToBalance(tx, saleId, total.negated());
-    await audit(tx, ctx, "create", "saleReturn", saved.id, {
-      folio,
-      sale: sale.folio,
-      reason,
-      warehouseId,
-      total: total.toFixed(2),
-      quantities: Object.fromEntries(wanted),
-    });
-    return saved;
-  }, LONG);
+  const goods = lines.filter((l) => l.line.movesStock);
+  const folio = await documentFolio(tx, companyId, "saleReturn", "DEV/", warehouseId);
+  // Sin surtir no ha salido nada: solo deja de estar apartado.
+  const stock =
+    goods.length && sale.stage !== "TO_PICK"
+      ? await postStock(tx, ctx, {
+          type: "IN",
+          warehouseId,
+          reason: `Devolución ${folio} de ${sale.folio}`,
+          lines: goods.map(({ line, quantity }) => ({
+            productId: line.productId,
+            quantity,
+            lotCode: line.lotCode,
+            unitCost: line.unitCost,
+            locationId: input.locationId || null,
+          })),
+        })
+      : null;
+  const total = lines.reduce((sum, l) => sum.plus(l.total), new Decimal(0));
+  const saved = await tx.saleReturn.create({
+    data: { companyId, saleId, folio, reason, total, stockDocumentId: stock?.id },
+  });
+  await tx.saleReturnLine.createMany({
+    data: lines.map(({ line, quantity, total }) => ({
+      returnId: saved.id,
+      companyId,
+      saleLineId: line.id,
+      quantity,
+      total,
+    })),
+  });
+  await addToBalance(tx, saleId, total.negated());
+  await audit(tx, ctx, "create", "saleReturn", saved.id, {
+    folio,
+    sale: sale.folio,
+    reason,
+    warehouseId,
+    total: total.toFixed(2),
+    quantities: Object.fromEntries(wanted),
+  });
+  return saved;
 }
 
 export function cancelReturn(ctx: Ctx, id: string, confirmed = false) {

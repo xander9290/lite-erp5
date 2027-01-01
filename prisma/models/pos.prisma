@@ -1,0 +1,73 @@
+/// Caja de cobro.
+model Register {
+  id          String    @id @default(uuid())
+  companyId   String
+  company     Company   @relation(fields: [companyId], references: [id])
+  name        String
+  warehouseId String
+  warehouse   Warehouse @relation(fields: [warehouseId, companyId], references: [id, companyId])
+  active      Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  shifts      Shift[]
+
+  @@unique([companyId, name])
+  @@unique([id, companyId])
+}
+
+/// Turno de un cajero en una caja; termina con su corte.
+model Shift {
+  id               String     @id @default(uuid())
+  companyId        String
+  company          Company    @relation(fields: [companyId], references: [id])
+  folio            String
+  registerId       String
+  register         Register   @relation(fields: [registerId, companyId], references: [id, companyId])
+  /// El de la caja al abrir; decide la sucursal.
+  warehouseId      String
+  warehouse        Warehouse  @relation(fields: [warehouseId, companyId], references: [id, companyId])
+  cashierId        String
+  cashier          User       @relation("cashier", fields: [cashierId], references: [id])
+  openingCash      Decimal    @db.Decimal(18, 2)
+  openedAt         DateTime   @default(now())
+  /// Vacía mientras siga abierto.
+  closedAt         DateTime?
+  closedById       String?
+  closedBy         User?      @relation("shiftCloser", fields: [closedById], references: [id], onDelete: Restrict)
+  /// Copia al cerrar: lo que entró y salió de efectivo no cambia después.
+  collected        Decimal?   @db.Decimal(18, 2)
+  refunded         Decimal?   @db.Decimal(18, 2)
+  deposited        Decimal?   @db.Decimal(18, 2)
+  withdrawn        Decimal?   @db.Decimal(18, 2)
+  /// Lo cobrado sin efectivo, por forma de pago: { CREDIT_CARD: "120.00" }.
+  otherPayments    Json?
+  countedCash      Decimal?   @db.Decimal(18, 2)
+  /// Contado menos esperado: negativo es faltante.
+  difference       Decimal?   @db.Decimal(18, 2)
+  differenceReason String?
+  moves            CashMove[]
+  payments         Payment[]
+  sales            Sale[]
+
+  @@unique([companyId, folio])
+  @@unique([id, companyId])
+  @@index([registerId, closedAt])
+  @@index([companyId, cashierId, closedAt])
+}
+
+/// Entrada o retiro de efectivo que no es de una venta.
+model CashMove {
+  id          String    @id @default(uuid())
+  companyId   String
+  shiftId     String
+  shift       Shift     @relation(fields: [shiftId, companyId], references: [id, companyId])
+  /// Negativo es retiro.
+  amount      Decimal   @db.Decimal(18, 2)
+  reason      String
+  createdById String
+  createdBy   User      @relation("cashMoves", fields: [createdById], references: [id])
+  createdAt   DateTime  @default(now())
+  cancelledAt DateTime?
+
+  @@index([shiftId])
+}

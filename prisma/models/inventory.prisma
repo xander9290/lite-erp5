@@ -22,6 +22,8 @@ model Warehouse {
   purchases       Purchase[]
   receipts        Receipt[]
   purchaseReturns PurchaseReturn[]
+  registers       Register[]
+  shifts          Shift[]
 
   @@unique([companyId, name])
   @@unique([id, companyId])

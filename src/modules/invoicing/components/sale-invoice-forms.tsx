@@ -13,6 +13,7 @@ import {
   stampGlobal,
   stampPayment,
   stampSale,
+  stampTicket,
   syncCancellation,
 } from "../actions";
 import { cancelSchema, paymentFormSchema, periodSchema, stampSchema } from "../schemas";
@@ -24,9 +25,10 @@ type StampFormProps = {
   values: { cfdiUse: string; paymentForm: string };
   /** Aún se debe algo: no lleva forma de pago. */
   owed: boolean;
+  atCounter?: boolean;
 };
 
-export function StampForm({ saleId, replacesId, values, owed }: StampFormProps) {
+export function StampForm({ saleId, replacesId, values, owed, atCounter }: StampFormProps) {
   return (
     <Form
       schema={stampSchema}
@@ -53,8 +55,10 @@ export function StampForm({ saleId, replacesId, values, owed }: StampFormProps) 
       ]}
       submitClean
       submitLabel="Timbrar"
-      onSubmit={(values) => stampSale({ saleId, replacesId, values })}
-      successHref={(id) => `/facturas/${id}`}
+      onSubmit={(values) =>
+        atCounter ? stampTicket({ saleId, values }) : stampSale({ saleId, replacesId, values })
+      }
+      successHref={(id) => (atCounter ? `/caja/${saleId}` : `/facturas/${id}`)}
     />
   );
 }

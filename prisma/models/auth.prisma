@@ -16,6 +16,9 @@ model User {
   picked        Sale[]       @relation("pickedBy")
   checked       Sale[]       @relation("checkedBy")
   delivered     Sale[]       @relation("deliveredBy")
+  shifts        Shift[]      @relation("cashier")
+  closedShifts  Shift[]      @relation("shiftCloser")
+  cashMoves     CashMove[]   @relation("cashMoves")
 }
 
 model Session {

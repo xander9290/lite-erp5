@@ -77,6 +77,8 @@ type Props<T extends FieldValues> = {
   /** Al guardar, en lugar de ir a otra página. */
   onSaved?: () => void;
   submitLabel?: string;
+  /** El botón cuando pide aceptar un aviso. */
+  acceptLabel?: string;
   /** Permite guardar sin haber cambiado nada. */
   submitClean?: boolean;
   readOnly?: boolean;
@@ -99,6 +101,7 @@ export function Form<T extends FieldValues>({
   successHref,
   onSaved,
   submitLabel = "Guardar",
+  acceptLabel = "Guardar de todos modos",
   submitClean,
   readOnly,
   actions,
@@ -494,7 +497,7 @@ export function Form<T extends FieldValues>({
             disabled={isSubmitting || (inSheet && !isDirty && !submitClean)}
           >
             {inSheet && <Save size={15} aria-hidden="true" />}
-            {isSubmitting ? "Guardando…" : confirm ? "Guardar de todos modos" : submitLabel}
+            {isSubmitting ? "Guardando…" : confirm ? acceptLabel : submitLabel}
           </button>
         )}
         {!readOnly && inSheet && (

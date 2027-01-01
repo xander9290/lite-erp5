@@ -2,8 +2,17 @@
 import { Printer } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
+type Props = {
+  href: string;
+  name: string;
+  /** Es lo que sigue en la pantalla: botón principal y con el foco. */
+  main?: boolean;
+  onPrinted?: () => void;
+  label?: string;
+};
+
 /** Genera el documento al momento y abre el diálogo de imprimir, sin salir de la página. */
-export function PrintLink({ href, name }: { href: string; name: string }) {
+export function PrintLink({ href, name, main, onPrinted, label = "Imprimir" }: Props) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [loading, setLoading] = useState(false);
   useEffect(() => {
@@ -28,6 +37,7 @@ export function PrintLink({ href, name }: { href: string; name: string }) {
       page.addEventListener("afterprint", () => (document.title = title), { once: true });
       page.focus();
       page.print();
+      onPrinted?.();
     };
     frame.current = element;
     setLoading(true);
@@ -35,9 +45,15 @@ export function PrintLink({ href, name }: { href: string; name: string }) {
   }
 
   return (
-    <button type="button" className="btn btn-ghost btn-sm" disabled={loading} onClick={print}>
+    <button
+      type="button"
+      autoFocus={main}
+      className={`btn btn-sm ${main ? "btn-primary" : "btn-ghost"}`}
+      disabled={loading}
+      onClick={print}
+    >
       <Printer size={15} aria-hidden="true" />
-      Imprimir
+      {label}
     </button>
   );
 }

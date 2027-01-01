@@ -15,7 +15,7 @@ const RELATIONS = {
 const key = (code: string, name?: string) => (name ? `${code} · ${name}` : code);
 
 export default async function PrintInvoicePage({ params }: PageProps<"/imprimir/facturas/[id]">) {
-  const ctx = await pageContext("sale.read");
+  const ctx = await pageContext();
   const invoice = await getSaleInvoice(ctx, (await params).id);
   if (!invoice?.uuid) notFound();
   const { cfdi, stamp, payment } = invoice;

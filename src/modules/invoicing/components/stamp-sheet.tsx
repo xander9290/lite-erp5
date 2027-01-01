@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { pageContext } from "@/core/context";
 import { can } from "@/core/permissions";
 import { TAX_REGIMES } from "@/core/sat";
@@ -48,9 +48,15 @@ export function DocumentRows({
   );
 }
 
-/** Pantalla para timbrar un comprobante. */
-export async function StampSheet({ target }: { target: Target }) {
-  const ctx = await pageContext("sale.stamp");
+/** Pantalla para timbrar un comprobante. `counter`: la ruta, si se timbra desde la caja. */
+export async function StampSheet({
+  target,
+  counter,
+}: {
+  target: Target;
+  counter?: ComponentProps<typeof Sheet>["trail"];
+}) {
+  const ctx = await pageContext(counter ? "pos.use" : "sale.stamp");
   const preview = await invoicePreview(ctx, target);
   if (!preview) notFound();
   const { cfdi, missing, error, values, replaced } = preview;
@@ -58,7 +64,7 @@ export async function StampSheet({ target }: { target: Target }) {
   const { paymentForm } = values;
   return (
     <Sheet
-      trail={preview.trail}
+      trail={counter ?? preview.trail}
       title={
         replaced
           ? `Sustituir ${replaced}`
@@ -100,6 +106,7 @@ export async function StampSheet({ target }: { target: Target }) {
           replacesId={replacesId}
           values={values}
           owed={preview.owed}
+          atCounter={!!counter}
         />
       ) : target.kind === "PAYMENT" ? (
         <StampPaymentForm
