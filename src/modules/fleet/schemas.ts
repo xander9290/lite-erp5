@@ -106,13 +106,16 @@ export type ServiceInput = z.output<typeof serviceSchema>;
 export type DriverValues = z.input<typeof driverSchema>;
 export type DriverInput = z.output<typeof driverSchema>;
 
-const missing = <T extends object>(values: T, labels: Partial<Record<keyof T, string>>) =>
+const missing = (values: Record<string, unknown>, labels: Record<string, string>) =>
   Object.entries(labels)
-    .filter(([name]) => !String(values[name as keyof T] ?? "").trim())
-    .map(([, label]) => label as string);
+    .filter(([name]) => !String(values[name] ?? "").trim())
+    .map(([, label]) => label);
+
+/** Lo capturado en el formulario o el registro guardado. */
+type Of<T> = { [K in keyof T]?: unknown };
 
 /** Datos del vehículo que faltan para una Carta Porte. */
-export const vehicleMissing = (v: VehicleValues) =>
+export const vehicleMissing = (v: Of<VehicleValues>) =>
   missing(v, {
     year: "año",
     satConfig: "configuración",
@@ -124,5 +127,5 @@ export const vehicleMissing = (v: VehicleValues) =>
     policyNumber: "póliza",
   });
 
-export const driverMissing = (d: DriverValues) =>
+export const driverMissing = (d: Of<DriverValues>) =>
   missing(d, { taxId: "RFC", licenseNumber: "número de licencia" });

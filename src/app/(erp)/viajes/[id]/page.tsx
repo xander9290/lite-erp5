@@ -7,10 +7,13 @@ import {
   Evidence,
   getTrip,
   NextStep,
+  tripWaybill,
+  WaybillNotice,
   TripForm,
   UndoStart,
   UndoVisit,
 } from "@/modules/distribution";
+import { FEDERAL_ROADS } from "@/core/fleet";
 import { driverOptions, km, vehicleOptions } from "@/modules/fleet";
 import { Facts, Rows } from "@/ui/document-view";
 import { PrintLink } from "@/ui/print-link";
@@ -27,9 +30,11 @@ export default async function TripPage({ params }: PageProps<"/viajes/[id]">) {
   const canWrite = can(ctx.permissions, "delivery.write");
   const canFleet = can(ctx.permissions, "fleet.read");
   const onRoute = status === "ON_ROUTE" && canWrite;
+  const waybill = status === "DRAFT" && (await tripWaybill(ctx, id));
   const next = stops.find((s) => s.delivered === null)?.cargoId;
   return (
     <Sheet
+      below={waybill && <WaybillNotice {...waybill} />}
       create={canWrite && "/viajes/nuevo"}
       trail={[{ href: "/viajes", label: "Viajes" }]}
       title={trip.folio}
@@ -74,6 +79,8 @@ export default async function TripPage({ params }: PageProps<"/viajes/[id]">) {
               ["Fecha", trip.date],
               ["Vehículo", trip.vehicle],
               ["Chofer", trip.driver],
+              ["Carretera federal", values.federalRoad && FEDERAL_ROADS[values.federalRoad]],
+              ["Salida estimada", values.departTime],
               ["Salida", trip.departed],
               ["Kilometraje de salida", km(trip.departOdometer)],
               ["Última entrega", trip.last],
@@ -100,6 +107,11 @@ export default async function TripPage({ params }: PageProps<"/viajes/[id]">) {
               { label: "Cliente o sucursal", render: (s) => s.customer },
               { label: "Entregar en", render: (s) => s.deliverTo },
               { label: "Teléfono", render: (s) => s.phone },
+              stops.some((s) => s.km) && { label: "Recorrido", render: (s) => s.km, numeric: true },
+              stops.some((s) => s.arrivalTime) && {
+                label: "Llegada estimada",
+                render: (s) => s.arrivalTime,
+              },
               {
                 label: "Resultado",
                 render: (s) =>

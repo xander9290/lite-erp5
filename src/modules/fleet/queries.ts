@@ -156,7 +156,12 @@ export const vehicleOptions = async ({ companyId }: Ctx, current = "", all = fal
       where: { companyId, ...(!all && { OR: [{ active: true }, { id: current }] }) },
       orderBy: [{ name: "asc" }, { id: "asc" }],
     })
-  ).map((v) => ({ value: v.id, label: `${v.name} · ${v.plates}`, driverId: v.driverId }));
+  ).map((v) => ({
+    value: v.id,
+    label: `${v.name} · ${v.plates}`,
+    driverId: v.driverId,
+    satConfig: v.satConfig,
+  }));
 
 /** Servicios de un vehículo: cuántos, cuánto se ha gastado y cuál sigue. */
 export async function vehicleServices({ companyId }: Ctx, vehicleId: string) {

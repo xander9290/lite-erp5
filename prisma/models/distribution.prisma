@@ -5,24 +5,34 @@ enum TripStatus {
   CANCELLED
 }
 
+/// Cuánto recorre por carretera federal; decide si necesita Carta Porte.
+enum FederalRoad {
+  NO_FEDERAL
+  UP_TO_30
+  OVER_30
+}
+
 model Trip {
-  id             String     @id @default(uuid())
+  id             String       @id @default(uuid())
   companyId      String
-  company        Company    @relation(fields: [companyId], references: [id])
+  company        Company      @relation(fields: [companyId], references: [id])
   folio          String
-  status         TripStatus @default(DRAFT)
+  status         TripStatus   @default(DRAFT)
   vehicleId      String
-  vehicle        Vehicle    @relation(fields: [vehicleId, companyId], references: [id, companyId], onDelete: Restrict)
+  vehicle        Vehicle      @relation(fields: [vehicleId, companyId], references: [id, companyId], onDelete: Restrict)
   driverId       String
-  driver         Driver     @relation(fields: [driverId, companyId], references: [id, companyId], onDelete: Restrict)
-  date           DateTime   @db.Date
-  notes          String     @default("")
+  driver         Driver       @relation(fields: [driverId, companyId], references: [id, companyId], onDelete: Restrict)
+  date           DateTime     @db.Date
+  notes          String       @default("")
+  /// Salida estimada, como "08:30".
+  departTime     String?
+  federalRoad    FederalRoad?
   departedAt     DateTime?
   departOdometer Int?
   returnedAt     DateTime?
   returnOdometer Int?
-  createdAt      DateTime   @default(now())
-  updatedAt      DateTime   @updatedAt
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
   stops          TripStop[]
 
   @@unique([companyId, folio])
@@ -34,31 +44,35 @@ model Trip {
 
 /// Un pedido o un traspaso en un viaje, nunca los dos. Si no se entrega, puede ir en otro.
 model TripStop {
-  id         String         @id @default(uuid())
-  companyId  String
-  tripId     String
-  trip       Trip           @relation(fields: [tripId, companyId], references: [id, companyId], onDelete: Cascade)
-  saleId     String?
-  sale       Sale?          @relation(fields: [saleId, companyId], references: [id, companyId], onDelete: Restrict)
+  id          String         @id @default(uuid())
+  companyId   String
+  tripId      String
+  trip        Trip           @relation(fields: [tripId, companyId], references: [id, companyId], onDelete: Cascade)
+  saleId      String?
+  sale        Sale?          @relation(fields: [saleId, companyId], references: [id, companyId], onDelete: Restrict)
   /// Traspaso a otra sucursal. Entregarlo no mueve existencias: entran cuando allá lo reciben.
-  transferId String?
-  transfer   StockDocument? @relation(fields: [transferId, companyId], references: [id, companyId], onDelete: Restrict)
+  transferId  String?
+  transfer    StockDocument? @relation(fields: [transferId, companyId], references: [id, companyId], onDelete: Restrict)
   /// Orden de entrega.
-  position   Int
+  position    Int
+  /// Desde la parada anterior.
+  km          Decimal?       @db.Decimal(8, 2)
+  /// Llegada estimada, como "09:15"; menor que la anterior es del día siguiente.
+  arrivalTime String?
   /// Vacío mientras no se registre qué pasó.
-  delivered  Boolean?
-  visitedAt  DateTime?
+  delivered   Boolean?
+  visitedAt   DateTime?
   /// Copia, por si la entrega se deshace después.
-  receivedBy String?
+  receivedBy  String?
   /// Del traspaso; las de un pedido se guardan en él.
-  notes      String?
+  notes       String?
   /// Por qué no se entregó.
-  reason     String?
+  reason      String?
   /// Si las hay; las imágenes están en Cloudinary, con la empresa y el id de este registro.
-  photo      Boolean        @default(false)
-  signature  Boolean        @default(false)
+  photo       Boolean        @default(false)
+  signature   Boolean        @default(false)
   /// { lat, lng, accuracy } del celular del chofer; accuracy en metros.
-  location   Json?
+  location    Json?
 
   @@unique([tripId, saleId])
   @@unique([tripId, transferId])

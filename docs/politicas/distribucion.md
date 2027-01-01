@@ -30,7 +30,7 @@ Aprobado el 2026-12-31. Programadas las formas de envío, las etapas 1 a 4 y los
 - **Permisos:** ver y editar.
 
 ## Etapa 2: viajes y bitácora (programada)
-- **Viaje:** folio, vehículo, chofer (se propone el habitual), fecha y pedidos en orden de entrega. Borrador, en ruta, terminado o cancelado.
+- **Viaje:** folio, vehículo, chofer (se propone el habitual), fecha y pedidos en orden de entrega. Opcionales: hora de salida, carretera federal, y kilómetros y hora de llegada de cada entrega; los usa la [Carta Porte](carta-porte.md). Borrador, en ruta, terminado o cancelado.
 - Solo lleva pedidos surtidos (o revisados, con 4 etapas), locales o foráneos, y cada uno en un solo viaje a la vez. Un pedido suelto se puede seguir entregando sin viaje.
 - **Salida y regreso** guardan hora (la del registro) y kilometraje. El regreso no puede ser menor que la salida, y sube el del vehículo.
 - Un vehículo o un chofer no puede estar en dos viajes en ruta a la vez.

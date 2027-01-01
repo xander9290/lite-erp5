@@ -1,6 +1,6 @@
 # Carta Porte
 
-Aprobado el 2026-12-31. Programado el paso 1.
+Aprobado el 2026-12-31. Programados los pasos 1 y 2.
 
 Basado en la sección 2.7.7 de la Resolución Miscelánea Fiscal 2026 y el complemento 3.1. Antes del paso 3 hay que revisar las reglas de 2027.
 
@@ -16,7 +16,7 @@ Mercancía propia en vehículos propios lleva un CFDI de traslado, en ceros y co
 Los medicamentos siempre la necesitan.
 
 ## Reglas
-- **Una por viaje**, con folio `CPO/00001`. Sale de la sucursal y cada parada, pedido o traspaso, es un destino.
+- **Una por viaje**, con folio `CPO/00001`. Sale de una sola sucursal y cada parada, pedido o traspaso, es un destino. Con mercancía de varias sucursales se hace un viaje por cada una.
 - **Carretera federal:** cada viaje dice "No", "Hasta 30 km" o "Más de 30 km". Con eso y el vehículo, el sistema dice si hace falta.
 - **Se timbra con un botón antes de salir.** Lo que falte se avisa todo junto.
 - **Salir sin ella cuando hace falta:** el chofer no puede; la oficina sí, con un motivo que queda en el historial.
@@ -31,12 +31,13 @@ Los medicamentos siempre la necesitan.
 - **Producto:** peso en kg por unidad, con su empaque, y si es material peligroso o medicamento. Los servicios no los llevan.
 - **Dirección del contacto y sucursal:** estado, elegido de la lista del SAT, y código postal. Colonia, municipio y localidad no son obligatorios. En una dirección de otro país, el estado queda vacío.
 - **Vehículo y chofer:** ver [flota.md](flota.md). Sin permiso SICT, o con uno local o estatal, se elige TPXX00.
-- **Viaje:** kilómetros a cada parada y hora estimada de salida y de llegada.
-- Son opcionales al capturar; se exigen al timbrar.
+- **Viaje:** kilómetros desde la parada anterior y hora estimada de salida y de cada llegada. Una llegada con hora menor que la anterior es del día siguiente.
+- **Dirección del pedido:** la copia de la venta; si le falta estado o código postal, se toman de la dirección actual del cliente.
+- Son opcionales al capturar; se exigen al timbrar. El borrador del viaje lista lo que falta, con enlace a cada registro.
 
 ## Pasos
 1. Datos del producto, las direcciones, la sucursal y el vehículo. Programado.
-2. Carretera federal, kilómetros y horarios en el viaje, con aviso de lo que falta.
+2. Carretera federal, kilómetros y horarios en el viaje, con aviso de lo que falta. Programado; la salida todavía no lo revisa.
 3. Timbrar, sustituir, cancelar e imprimir.
 
 ## Por confirmar con el contador

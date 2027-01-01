@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { decimal, optionalText, requiredText } from "@/core/fields";
+import { FEDERAL_ROADS, type FederalRoad } from "@/core/fleet";
 
 export const deliverySchema = z.object({
   receivedBy: requiredText("Escribe quién recibió"),
@@ -35,12 +36,32 @@ export const pickSchema = z
   });
 export type Places = z.output<typeof places>;
 
+/** Hora opcional: "8:30" y "830" se guardan como "08:30". */
+const time = z
+  .string()
+  .trim()
+  .refine((v) => !v || /^([01]?\d|2[0-3]):?[0-5]\d$/.test(v), "Escribe la hora, como 8:30 o 17:45")
+  .transform((v) =>
+    v
+      ? v
+          .replace(":", "")
+          .padStart(4, "0")
+          .replace(/(?=..$)/, ":")
+      : null,
+  )
+  .default(null);
+
 export const tripSchema = z
   .object({
     vehicleId: z.string().min(1, "Elige un vehículo"),
     driverId: z.string().min(1, "Elige un chofer"),
     date: z.iso.date("Escribe una fecha válida"),
     notes: z.string().trim().max(500),
+    departTime: time,
+    federalRoad: z
+      .enum(["", ...(Object.keys(FEDERAL_ROADS) as FederalRoad[])])
+      .transform((v) => v || null)
+      .default(null),
     /** En orden de entrega. */
     stops: z
       .array(
@@ -49,6 +70,16 @@ export const tripSchema = z
           cargoId: z.string().min(1, "Elige un pedido o traspaso"),
           /** Solo para mostrar lo elegido. */
           cargoLabel: z.string(),
+          /** Desde la parada anterior. */
+          km: z
+            .union([z.literal(""), decimal(2, "Escribe los kilómetros, como 12.5")])
+            .refine(
+              (v) => !v || (Number(v) > 0 && Number(v) < 1e5),
+              "Escribe los kilómetros, como 12.5",
+            )
+            .transform((v) => v || null)
+            .default(null),
+          arrivalTime: time,
         }),
       )
       .min(1, "Agrega al menos un pedido o traspaso")

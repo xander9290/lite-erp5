@@ -21,7 +21,9 @@ export default async function NewTripPage() {
           driverId: "",
           date: today(),
           notes: "",
-          stops: [{ cargoId: "", cargoLabel: "" }],
+          departTime: "",
+          federalRoad: "",
+          stops: [{ cargoId: "", cargoLabel: "", km: "", arrivalTime: "" }],
         }}
       />
     </Sheet>

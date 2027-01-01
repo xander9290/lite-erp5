@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { needsWaybill } from "@/core/fleet";
 import { expiryState, mostUrgent, type Next } from "@/modules/fleet/expiry";
 import { vehicleMissing, vehicleSchema, type VehicleValues } from "@/modules/fleet/schemas";
 
@@ -78,4 +79,16 @@ test("dice qué falta para Carta Porte", () => {
   };
   expect(vehicleMissing(vehicle(ready))).toEqual(["número de permiso"]);
   expect(vehicleMissing(vehicle({ ...ready, permitType: "TPXX00" }))).toEqual([]);
+});
+
+test("la ruta y el vehículo dicen si el viaje necesita Carta Porte", () => {
+  expect(needsWaybill(null, "VL")).toBeNull();
+  expect(needsWaybill("NO_FEDERAL", "C3")).toBe(false);
+  expect(["VL", "C2", "C3", null].map((c) => needsWaybill("UP_TO_30", c))).toEqual([
+    false,
+    false,
+    true,
+    null,
+  ]);
+  expect(needsWaybill("OVER_30", "VL")).toBe(true);
 });

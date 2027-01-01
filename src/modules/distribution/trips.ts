@@ -59,8 +59,9 @@ const noteTransfer = (tx: Tx, ctx: Ctx, id: string, data: Prisma.InputJsonObject
 
 export function saveTrip(ctx: Ctx, id: string | null, input: TripInput) {
   const { companyId } = ctx;
-  const { vehicleId, driverId, date, notes } = input;
-  const ids = input.stops.map((s) => s.cargoId);
+  const { stops, ...fields } = input;
+  const { vehicleId, driverId, date } = fields;
+  const ids = stops.map((s) => s.cargoId);
   return db.$transaction(async (tx) => {
     const current = id ? await lockTrip(tx, ctx, id, "DRAFT") : null;
     const usable = (id: string, was?: string) => ({
@@ -99,7 +100,6 @@ export function saveTrip(ctx: Ctx, id: string | null, input: TripInput) {
       if (stops[0]) throw new UserError(`${folio} ya está en el viaje ${stops[0].trip.folio}.`);
     }
 
-    const fields = { vehicleId, driverId, date, notes };
     const data = { ...fields, date: utc(date) };
     const trip = id
       ? await tx.trip.update({ where: { id }, data })
@@ -108,17 +108,27 @@ export function saveTrip(ctx: Ctx, id: string | null, input: TripInput) {
         });
     await tx.tripStop.deleteMany({ where: { tripId: trip.id } });
     await tx.tripStop.createMany({
-      data: ids.map((id, position) => ({
+      data: stops.map(({ cargoId: id, km, arrivalTime }, position) => ({
         companyId,
         tripId: trip.id,
         ...(transfers.some((t) => t.id === id) ? { transferId: id } : { saleId: id }),
         position,
+        km,
+        arrivalTime,
       })),
     });
     await audit(tx, ctx, id ? "update" : "create", "trip", trip.id, {
       folio: trip.folio,
       ...fields,
-      stops: ids.map((id) => [...orders, ...transfers].find((c) => c.id === id)!.folio),
+      stops: stops.map((s) =>
+        [
+          [...orders, ...transfers].find((c) => c.id === s.cargoId)!.folio,
+          s.km && `${s.km} km`,
+          s.arrivalTime,
+        ]
+          .filter(Boolean)
+          .join(" · "),
+      ),
     });
     return trip;
   });

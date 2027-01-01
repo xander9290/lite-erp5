@@ -17,6 +17,7 @@ import {
 import { tripSchema, visitSchema } from "@/modules/distribution/schemas";
 import * as service from "@/modules/distribution/service";
 import * as trips from "@/modules/distribution/trips";
+import { tripWaybill } from "@/modules/distribution/waybill";
 import * as sales from "@/modules/sales/service";
 import { newCompany } from "./helpers";
 
@@ -383,4 +384,95 @@ test("sin Cloudinary se entrega igual, y solo se aceptan imágenes", async () =>
   // Una dirección haría que Cloudinary la descargara.
   expect(() => visit({ photo: "https://example.com/x.jpg" })).toThrow("no es válida");
   expect(() => visit({ photo: `${PHOTO}${"A".repeat(700_000)}` })).toThrow("muy grande");
+});
+
+test("guarda la ruta estimada, con la hora en un solo formato", async () => {
+  const stop = { cargoId: orders[0], cargoLabel: "", km: "12.5", arrivalTime: "915" };
+  const { id } = await save([], null, {
+    departTime: "8:30",
+    federalRoad: "OVER_30",
+    stops: [stop],
+  });
+  const trip = (await getTrip(a, id))!;
+  expect(trip.values).toMatchObject({
+    departTime: "08:30",
+    federalRoad: "OVER_30",
+    stops: [{ km: "12.5", arrivalTime: "09:15" }],
+  });
+  const ok = (changes: object) => tripSchema.safeParse({ ...trip.values, ...changes }).success;
+  expect(ok({})).toBe(true);
+  for (const departTime of ["24:00", "8", "8:60", "12:5"]) expect(ok({ departTime })).toBe(false);
+  for (const km of ["0", "-1", "1.234"]) expect(ok({ stops: [{ ...stop, km }] })).toBe(false);
+});
+
+test("avisa qué le falta al viaje para su Carta Porte", async () => {
+  const { companyId } = a;
+  const unit = await db.unit.findFirstOrThrow({ where: { companyId, name: "Pieza" } });
+  const product = await db.product.create({
+    data: { companyId, sku: "M", name: "Martillo", type: "GOOD", unitId: unit.id },
+  });
+  await db.saleLine.create({
+    data: {
+      companyId,
+      saleId: orders[0],
+      productId: product.id,
+      position: 0,
+      name: "Martillo",
+      sku: "M",
+      symbol: "pza",
+      movesStock: true,
+      quantity: 2,
+      source: "BASE",
+      sourceName: "",
+      unitPrice: 50,
+      discount: 0,
+      taxes: [],
+      subtotal: 100,
+      total: 100,
+    },
+  });
+  const { id } = await save([orders[0]], null, { federalRoad: "UP_TO_30" });
+  const check = async () => (await tripWaybill(a, id))!;
+  const missing = async () =>
+    Object.fromEntries((await check()).missing.map((m) => [m.label, m.items]));
+  // Sin la configuración del vehículo no se sabe.
+  expect((await check()).needed).toBeNull();
+  expect(await missing()).toMatchObject({
+    Viaje: ["hora de salida", "kilómetros de cada entrega", "hora de llegada de cada entrega"],
+    "Sucursal Matriz": ["estado", "código postal"],
+    "Dirección de Cliente": ["estado", "código postal"],
+    Beto: ["RFC", "número de licencia"],
+    Martillo: expect.arrayContaining(["clave SAT", "peso"]),
+  });
+  expect((await check()).special).toEqual([]);
+
+  const customer = await db.contact.findFirstOrThrow({ where: { companyId, name: "Cliente" } });
+  const address = await db.contactAddress.create({
+    data: {
+      contactId: customer.id,
+      kind: "DELIVERY",
+      position: 0,
+      label: "Bodega",
+      street: "Uno 1",
+      state: "Jalisco",
+      zip: "44100",
+      country: "México",
+    },
+  });
+  await db.sale.update({ where: { id: orders[0] }, data: { deliveryAddressId: address.id } });
+  await db.vehicle.update({ where: { id: vehicle }, data: { satConfig: "C3" } });
+  await db.unit.update({ where: { id: unit.id }, data: { satCode: "H87" } });
+  await db.product.update({
+    where: { id: product.id },
+    data: { satCode: "27111602", weightKg: "0.5", specialCargo: true },
+  });
+  const now = await missing();
+  // Lo que no tiene la copia de la venta sale de la dirección del cliente.
+  expect(now).not.toHaveProperty("Dirección de Cliente");
+  expect(now).not.toHaveProperty("Martillo");
+  expect(await check()).toMatchObject({ needed: true, special: ["Martillo"], origins: ["Matriz"] });
+  // Los enlaces solo salen para quien puede abrirlos.
+  const limited = (await tripWaybill({ ...a, permissions: ["delivery.read"] }, id))!;
+  expect(limited.missing.every((m) => !m.href)).toBe(true);
+  expect(await tripWaybill({ ...a, companyId: "otra" }, id)).toBeNull();
 });

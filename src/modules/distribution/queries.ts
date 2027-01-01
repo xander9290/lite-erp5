@@ -417,9 +417,13 @@ export async function getTrip(ctx: Ctx, id: string, mine = false) {
     driverId: t.driverId,
     date: dateText(t.date),
     notes: t.notes,
+    departTime: t.departTime ?? "",
+    federalRoad: t.federalRoad ?? "",
     stops: t.stops.map((s) => ({
       cargoId: cargoId(s),
       cargoLabel: s.sale ? orderLabel(s.sale) : transferLabel(s.transfer!),
+      km: s.km?.toString() ?? "",
+      arrivalTime: s.arrivalTime ?? "",
     })),
   };
   return {
@@ -442,6 +446,8 @@ export async function getTrip(ctx: Ctx, id: string, mine = false) {
       const visit = {
         cargoId: cargoId(s),
         delivered: s.delivered,
+        km: s.km && `${s.km} km`,
+        arrivalTime: s.arrivalTime,
         visited: time(s.visitedAt),
         detail: s.delivered ? [s.receivedBy, s.notes].filter(Boolean).join(" · ") : s.reason,
         evidence: evidence(s),

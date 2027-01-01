@@ -3,6 +3,7 @@ import { Ban, Undo2 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef } from "react";
 import type { UseFormReturn } from "react-hook-form";
+import { FEDERAL_ROADS, needsWaybill } from "@/core/fleet";
 import { ConfirmActions } from "@/ui/confirm-actions";
 import { Form, type Option } from "@/ui/form";
 import {
@@ -40,9 +41,15 @@ export function NextStep({ href, label, size = "btn-sm" }: NextStepProps) {
 type TripFormProps = {
   id?: string;
   values: TripValues;
-  /** Con su chofer habitual. */
-  vehicles: (Option & { driverId: string | null })[];
+  /** Con su chofer habitual y su configuración del SAT. */
+  vehicles: (Option & { driverId: string | null; satConfig: string | null })[];
   drivers: Option[];
+};
+
+const WAYBILL = {
+  true: "Este viaje necesita Carta Porte.",
+  false: "Este viaje no necesita Carta Porte, salvo que lleve medicamentos.",
+  null: "Del origen a la última entrega. Dice si el viaje necesita Carta Porte.",
 };
 
 export function TripForm({ id, values, vehicles, drivers }: TripFormProps) {
@@ -64,12 +71,28 @@ export function TripForm({ id, values, vehicles, drivers }: TripFormProps) {
         },
         { name: "driverId", label: "Chofer", type: "search", options: drivers },
         { name: "date", label: "Fecha", section: "Salida", type: "date" },
+        { name: "departTime", label: "Hora de salida", help: "Estimada, como 8:30." },
+        {
+          name: "federalRoad",
+          label: "Carretera federal",
+          type: "select",
+          options: Object.entries(FEDERAL_ROADS).map(([value, label]) => ({ value, label })),
+          help: (form) => {
+            const [road, vehicleId] = form.watch(["federalRoad", "vehicleId"]);
+            const vehicle = vehicles.find((v) => v.value === vehicleId);
+            const needed = needsWaybill(road, vehicle?.satConfig);
+            if (needed === null && road && vehicle)
+              return "Falta la configuración del vehículo para saber si necesita Carta Porte.";
+            return WAYBILL[`${needed}`];
+          },
+        },
         {
           name: "stops",
           label: "Entregas",
           type: "lines",
           ordered: true,
-          emptyRow: { cargoId: "", cargoLabel: "" },
+          emptyRow: { cargoId: "", cargoLabel: "", km: "", arrivalTime: "" },
+          help: "Los kilómetros son desde la parada anterior. Una llegada con hora menor que la anterior es del día siguiente.",
           columns: [
             {
               name: "cargoId",
@@ -77,6 +100,8 @@ export function TripForm({ id, values, vehicles, drivers }: TripFormProps) {
               width: "min-w-64",
               search: { find: (q) => findOrders(q, id), labelName: "cargoLabel" },
             },
+            { name: "km", label: "Kilómetros", type: "quantity", places: 2 },
+            { name: "arrivalTime", label: "Llegada estimada" },
           ],
         },
         { name: "notes", label: "Notas", type: "textarea", tab: true },

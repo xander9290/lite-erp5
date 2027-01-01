@@ -1,5 +1,5 @@
 import { showDate } from "@/core/dates";
-import { SERVICE_TYPES } from "@/core/fleet";
+import { FEDERAL_ROADS, SERVICE_TYPES } from "@/core/fleet";
 import { formatPhone } from "@/core/phone";
 import { SHIPPING_TYPES, STAGES, TRIP_STATUSES } from "@/core/shipping";
 
@@ -40,10 +40,12 @@ const LABELS: Record<string, string> = {
   description: "Descripción",
   differenceReason: "Motivo de la diferencia",
   discount: "Descuento general",
+  departTime: "Hora de salida",
   departOdometer: "Kilometraje de salida",
   driverId: "Chofer",
   email: "Correo",
   evidence: "Evidencia",
+  federalRoad: "Carretera federal",
   failed: "No entregado",
   fiscalZip: "Código postal fiscal",
   grossTons: "Peso bruto",
@@ -134,6 +136,7 @@ const VALUES: Record<string, string> = {
   WITHHOLDING: "Retención",
   IVA_EXEMPT: "IVA exento",
   ...SERVICE_TYPES,
+  ...FEDERAL_ROADS,
   ...STAGES,
   ...TRIP_STATUSES,
   ...Object.fromEntries(Object.entries(SHIPPING_TYPES).map(([type, { label }]) => [type, label])),
