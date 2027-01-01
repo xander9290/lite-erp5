@@ -56,7 +56,7 @@ La API de Next cambió: consulta `node_modules/next/dist/docs/` antes de usar al
 - Políticas aprobadas por módulo en `docs/politicas/`. Lee la del módulo antes de programarlo.
 - Las existencias se calculan a partir de movimientos que no se editan; se corrigen con un movimiento inverso. Otros módulos mueven existencias solo con `postStock` y `cancelStock` de Inventario.
 - Documentos: borrador, confirmado, cancelado. Los confirmados no se borran.
-- Los folios de documentos salen de `documentFolio` (`src/core/sequence.ts`), con el código de la empresa y, si se le da su almacén, el de la sucursal.
+- Los folios de documentos salen de `documentFolio` (`src/core/sequence.ts`): `COB/00001` o, si se le da su almacén, con el código de la sucursal: `MTZ/VTA/00001`.
 - Un documento es de la sucursal de su almacén. Lo que lo crea o cambia usa `assertWarehouse` o `assertBranch` (`src/core/branch.ts`).
 - Dinero y cantidades en `Decimal`, nunca `float`. Usa `src/core/money.ts`.
 - Todo registro operativo lleva `companyId`, comprobado en el servidor.

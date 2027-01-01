@@ -87,12 +87,9 @@ test("cada sucursal numera sus documentos y lo de la empresa va sin sucursal", a
     where: { id: { in: [first.id, second.id] } },
     orderBy: { folio: "asc" },
   });
-  expect(folios.map((d) => d.folio.replace(/^[^-]+-/, ""))).toEqual([
-    "MTZ-ENT-00001",
-    "NTE-ENT-00001",
-  ]);
-  expect(await db.$transaction((tx) => documentFolio(tx, a.companyId, "payment", "COB-"))).toMatch(
-    /^[^-]+-COB-00001$/,
+  expect(folios.map((d) => d.folio)).toEqual(["MTZ/ENT/00001", "NTE/ENT/00001"]);
+  expect(await db.$transaction((tx) => documentFolio(tx, a.companyId, "payment", "COB/"))).toBe(
+    "COB/00001",
   );
 });
 

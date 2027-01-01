@@ -113,7 +113,7 @@ export function saveInvoice(
             ...data,
             companyId,
             purchaseId,
-            folio: await documentFolio(tx, companyId, "supplierInvoice", "FPR-"),
+            folio: await documentFolio(tx, companyId, "supplierInvoice", "FPR/"),
           },
         });
     await tx.supplierInvoiceReceipt.deleteMany({ where: { invoiceId: invoice.id, companyId } });
@@ -230,7 +230,7 @@ export function addCredit(ctx: Ctx, invoiceId: string, input: CreditInput) {
         date: new Date(input.date),
         companyId,
         invoiceId,
-        folio: await documentFolio(tx, companyId, "supplierCredit", "NCP-"),
+        folio: await documentFolio(tx, companyId, "supplierCredit", "NCP/"),
       },
     });
     await addToBalance(tx, invoiceId, credit.amount.negated());
@@ -299,7 +299,7 @@ export function addPayment(ctx: Ctx, supplierId: string, input: PaymentInput, ex
         supplierId,
         supplierName: invoices[0].supplierName,
         amount: total,
-        folio: await documentFolio(tx, companyId, "supplierPayment", "PAG-"),
+        folio: await documentFolio(tx, companyId, "supplierPayment", "PAG/"),
       },
     });
     await tx.supplierPaymentLine.createMany({

@@ -108,7 +108,7 @@ export function savePurchase(ctx: Ctx, id: string | null, input: PurchaseInput) 
           data: {
             ...data,
             companyId,
-            folio: await documentFolio(tx, companyId, "purchase", "COM-", warehouseId),
+            folio: await documentFolio(tx, companyId, "purchase", "COM/", warehouseId),
           },
         });
     await tx.purchaseLine.deleteMany({ where: { purchaseId: purchase.id, companyId } });
@@ -283,7 +283,7 @@ export function receivePurchase(ctx: Ctx, purchaseId: string, input: ReceiptInpu
       return serials.map((lotCode) => ({ ...base, lotCode, quantity: new Decimal(1) }));
     });
 
-    const folio = await documentFolio(tx, companyId, "receipt", "REC-", warehouseId);
+    const folio = await documentFolio(tx, companyId, "receipt", "REC/", warehouseId);
     const goods = rows.filter((r) => r.line.movesStock);
     const stock = goods.length
       ? await postStock(tx, ctx, {
@@ -392,7 +392,7 @@ export function returnPurchase(ctx: Ctx, purchaseId: string, input: ReturnValues
       return { line, quantity };
     });
 
-    const folio = await documentFolio(tx, companyId, "purchaseReturn", "DVP-", warehouseId);
+    const folio = await documentFolio(tx, companyId, "purchaseReturn", "DVP/", warehouseId);
     const goods = lines.filter((l) => l.line.purchaseLine.movesStock);
     const stock = goods.length
       ? await postStock(tx, ctx, {

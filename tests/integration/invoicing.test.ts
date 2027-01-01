@@ -155,7 +155,7 @@ test("la deuda nace al confirmar y vence según el plazo del proveedor", async (
     { id: receiptId, total: "$116.00" },
   ]);
   const { id, folio } = await save(purchaseId, [receiptId]);
-  expect(folio).toMatch(/-FPR-00001$/);
+  expect(folio).toMatch(/\bFPR\/00001$/);
   expect(await balance(id)).toBe(0);
   expect((await queries.listUnbilled(a, all)).total).toBe(0);
 
@@ -241,7 +241,7 @@ test("un pago cubre varias facturas y al anularlo se recuperan los saldos", asyn
   await expect(pay({ [one.id]: "" }, "0")).rejects.toThrow("al menos una factura");
   await expect(pay({ [one.id]: "10" }, "11")).rejects.toThrow("Los saldos cambiaron");
   const payment = await pay({ [one.id]: "116", [two.id]: "50" }, "166");
-  expect(payment.folio).toMatch(/-PAG-00001$/);
+  expect(payment.folio).toMatch(/\bPAG\/00001$/);
   expect([await balance(one.id), await balance(two.id)]).toEqual([0, 66]);
   await expect(service.cancelInvoice(a, one.id, true)).rejects.toThrow("Anula primero");
 

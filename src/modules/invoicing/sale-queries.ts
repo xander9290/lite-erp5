@@ -297,7 +297,7 @@ export async function invoicePreview({ companyId }: Ctx, target: Target) {
 const documentRows = (cfdi: Cfdi) =>
   (paymentOf(cfdi)?.DoctoRelacionado ?? []).map((d) => ({
     uuid: d.IdDocumento,
-    folio: `${d.Serie}-${d.Folio}`,
+    folio: [d.Serie, d.Folio].join(d.Serie.includes("-") ? "-" : "/"),
     installment: d.NumParcialidad,
     before: formatMoney(d.ImpSaldoAnt),
     paid: formatMoney(d.ImpPagado),
@@ -414,5 +414,7 @@ export async function invoiceFile(ctx: Ctx, id: string, receipt: boolean) {
     where: { id, companyId: ctx.companyId, ...opened(ctx) },
   });
   const content = receipt ? i?.receipt : i?.xml;
-  return i && content ? { name: `${i.folio}${receipt ? "-acuse" : ""}.xml`, content } : null;
+  return i && content
+    ? { name: `${i.folio.replaceAll("/", "-")}${receipt ? "-acuse" : ""}.xml`, content }
+    : null;
 }

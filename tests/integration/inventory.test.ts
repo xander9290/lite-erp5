@@ -91,7 +91,7 @@ const cost = async (id: string) =>
 test("solo el confirmado mueve existencias, y una sola vez", async () => {
   const p = await newProduct(a);
   const doc = await draft("IN", [{ productId: p, quantity: "10", unitCost: "5" }]);
-  expect(doc.folio).toMatch(/^[A-Z0-9]{8}-MTZ-ENT-00001$/);
+  expect(doc.folio).toBe("MTZ/ENT/00001");
   expect(await stock(p)).toBe(0);
   await service.confirmDocument(a, doc.id);
   expect(await stock(p, main)).toBe(10);
@@ -331,7 +331,7 @@ test("existencias: mínimos, filtros y búsqueda", async () => {
   expect(await list({ almacen: other })).toHaveLength(2);
   expect(await list({}, "%")).toHaveLength(0);
   expect((await queries.listMoves(a, p, { q: "", page: 1, filters: {} })).rows).toMatchObject([
-    { folio: expect.stringMatching(/-ENT-00001$/), quantity: "+5" },
+    { folio: expect.stringMatching(/ENT\/00001$/), quantity: "+5" },
   ]);
   await expect(
     service.saveMinimums(a, q, { minimums: { [main]: "1.5" }, locations: {} }),

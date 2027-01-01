@@ -38,7 +38,7 @@ export function CompanyForm({ company }: { company?: CompanyValues }) {
         {
           name: "code",
           label: "Código",
-          help: "Encabeza los folios de sus documentos, como DEMO-VTA-00001. Un cambio solo afecta folios nuevos.",
+          help: "Corto y único, como DEMO. Identifica a la empresa en el sistema; no va en los folios.",
         },
         {
           name: "taxId",
@@ -79,7 +79,7 @@ export function BranchForm({ id, branch }: { id?: string; branch?: BranchValues 
         {
           name: "code",
           label: "Código",
-          help: "Va en los folios después del de la empresa, como DEMO-MTZ-VTA-00001. Un código nuevo empieza su numeración.",
+          help: "Encabeza los folios de sus documentos, como MTZ/VTA/00001. Un código nuevo empieza su numeración.",
         },
         { name: "address", label: "Dirección", help: "Opcional; sale en las ventas impresas." },
         {

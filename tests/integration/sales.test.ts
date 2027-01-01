@@ -145,10 +145,9 @@ const limited = (...permissions: string[]): Ctx => ({
   permissions: ["sale.read", "sale.write", "sale.confirm", ...permissions],
 });
 
-test("confirmar descuenta mercancía, calcula importes y usa el código de la empresa", async () => {
+test("confirmar descuenta mercancía, calcula importes y usa el código de la sucursal", async () => {
   const { id, folio } = await draft([{ quantity: "2" }]);
-  const { code } = await db.company.findUniqueOrThrow({ where: { id: a.companyId } });
-  expect(folio).toBe(`${code}-MTZ-VTA-00001`);
+  expect(folio).toBe("MTZ/VTA/00001");
   expect(await stock()).toBe(10);
   await service.confirmSale(a, id);
   const sale = await get(id);

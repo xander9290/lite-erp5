@@ -243,7 +243,7 @@ export function saveSale(ctx: Ctx, id: string | null, input: SaleInput) {
           data: {
             ...data,
             companyId,
-            folio: await documentFolio(tx, companyId, "sale", "VTA-", warehouseId),
+            folio: await documentFolio(tx, companyId, "sale", "VTA/", warehouseId),
           },
         });
     await writeLines(tx, companyId, sale.id, rows);
@@ -477,7 +477,7 @@ async function savePayment(
       method,
       reference,
       amount,
-      folio: await documentFolio(tx, companyId, "payment", "COB-"),
+      folio: await documentFolio(tx, companyId, "payment", "COB/"),
     },
   });
   await tx.paymentLine.createMany({
@@ -617,7 +617,7 @@ export function addReturn(ctx: Ctx, saleId: string, input: ReturnValues) {
     });
 
     const goods = lines.filter((l) => l.line.movesStock);
-    const folio = await documentFolio(tx, companyId, "saleReturn", "DEV-", warehouseId);
+    const folio = await documentFolio(tx, companyId, "saleReturn", "DEV/", warehouseId);
     // Sin surtir no ha salido nada: solo deja de estar apartado.
     const stock =
       goods.length && sale.stage !== "TO_PICK"

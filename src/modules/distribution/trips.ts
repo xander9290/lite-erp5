@@ -79,7 +79,7 @@ export function saveTrip(ctx: Ctx, id: string | null, input: TripInput) {
     const trip = id
       ? await tx.trip.update({ where: { id }, data })
       : await tx.trip.create({
-          data: { ...data, companyId, folio: await documentFolio(tx, companyId, "trip", "VIA-") },
+          data: { ...data, companyId, folio: await documentFolio(tx, companyId, "trip", "VIA/") },
         });
     await tx.tripStop.deleteMany({ where: { tripId: trip.id } });
     await tx.tripStop.createMany({

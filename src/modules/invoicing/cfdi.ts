@@ -197,7 +197,8 @@ export const relate = (related: Relation[]) =>
 
 /** Lo que llevan igual todos los comprobantes. */
 export function header(folio: string, issuedAt: string) {
-  const [, Serie, Folio] = /^(.*)-([^-]*)$/.exec(folio)!;
+  // Los folios anteriores llevan guiones: "EMP-FAC-00001".
+  const [, Serie, Folio] = /^(.*)[-/]([^-/]*)$/.exec(folio)!;
   return {
     Version: "4.0",
     Serie,

@@ -11,6 +11,7 @@ import {
   splitTotal,
   type Cfdi,
   type CfdiInput,
+  header,
 } from "@/modules/invoicing/cfdi";
 import { paymentOf } from "@/modules/invoicing/payment-cfdi";
 import {
@@ -243,7 +244,7 @@ test("timbra una venta por cobrar en parcialidades, sin cambiar su saldo", async
     xml: "<cfdi/>",
     environment: "test",
   });
-  expect(invoice.folio).toMatch(/-FAC-00001$/);
+  expect(invoice.folio).toMatch(/\bFAC\/00001$/);
   const cfdi = JSON.parse(calls[0].body) as Cfdi;
   expect(calls[0].body).toBe(invoice.payload);
   expect(cfdi).toMatchObject({
@@ -440,7 +441,7 @@ test("solo se cancela cuando el SAT lo confirma", async () => {
   expect(calls.filter((c) => c.url.includes("/cancel/"))).toHaveLength(1);
   expect((await read(id)).status).toBe("CANCELLED");
   const { id: next } = await stamp(saleId);
-  expect((await read(next)).folio).toMatch(/-FAC-00002$/);
+  expect((await read(next)).folio).toMatch(/\bFAC\/00002$/);
 });
 
 test("si el SAT o el cliente rechazan la cancelación, sigue vigente", async () => {
@@ -529,6 +530,8 @@ test("arma descuentos, retenciones y exentos", () => {
     "275.40",
   );
   expect(result.missing).toEqual([]);
+  expect(header("FAC/00001", "")).toMatchObject({ Serie: "FAC", Folio: "00001" });
+  // Una rechazada de antes se timbra con su mismo folio.
   expect(result.cfdi).toMatchObject({ Serie: "A-B-FAC", Folio: "00001", Descuento: "30.00" });
   expect(result.cfdi.Conceptos.map((c) => c.ObjetoImp)).toEqual(["02", "02", "01"]);
   expect(result.cfdi.Impuestos).toEqual({

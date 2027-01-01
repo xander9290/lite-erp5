@@ -106,7 +106,7 @@ const params = (filters = {}) => ({ q: "", page: 1, filters }) as never;
 
 test("un viaje sale, registra sus entregas y regresa", async () => {
   const { id, folio } = await save([orders[1], orders[0]]);
-  expect(folio).toMatch(/-VIA-00001$/);
+  expect(folio).toMatch(/\bVIA\/00001$/);
   expect((await getTrip(a, id))!.stops.map((s) => s.folio)).toEqual(["V-2", "V-1"]);
   await trips.startTrip(a, id, 1010);
   expect(await stage(orders[0])).toBe("ON_ROUTE");

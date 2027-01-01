@@ -24,7 +24,7 @@ Aprobado y programado el 2026-12-29.
 - Si el almacén deja de usarlas se ocultan, sin borrarse.
 
 ## Movimientos
-- **Tipos:** entrada, salida, traspaso y ajuste, cada uno con su folio, encabezado por los códigos de la empresa y la sucursal.
+- **Tipos:** entrada, salida, traspaso y ajuste, cada uno con su folio, encabezado por el código de la sucursal.
 - Las salidas y entradas que generan las ventas y devoluciones solo se cancelan desde Ventas.
 - **Estados:** borrador, confirmado y cancelado. Solo el confirmado mueve existencias.
 - Un confirmado no se edita; cancelarlo crea los movimientos inversos. Un borrador cancelado no mueve nada.

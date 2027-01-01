@@ -3,12 +3,12 @@
 Aprobado el 2026-12-29.
 
 ## Documento
-- Folio `EMP-COM-00001`; borrador, confirmada o cancelada. Se imprime como orden de compra.
+- Folio `MTZ/COM/00001`; borrador, confirmada o cancelada. Se imprime como orden de compra.
 - Lleva proveedor, comprador (nace con quien captura), almacén, fecha, fecha esperada, notas y líneas.
 - Confirmar no mueve existencias; solo formaliza el pedido.
 
 ## Recepción
-- La mercancía entra al recibirla, completa o por partes, cada vez con su folio (`EMP-REC-00001`).
+- La mercancía entra al recibirla, completa o por partes, cada vez con su folio (`MTZ/REC/00001`).
 - Guarda quién recibió, almacén, factura o remisión del proveedor, y lotes, series y caducidades.
 - Se cuenta en la unidad del producto (piezas), aunque se haya pedido en cajas.
 - No se recibe más de lo pedido. Lo que ya no llegará se cierra; se puede reabrir.
@@ -24,7 +24,7 @@ Aprobado el 2026-12-29.
 - La línea guarda su copia; cambiar una equivalencia no afecta compras anteriores.
 
 ## Devoluciones y cancelaciones
-- Las devoluciones al proveedor (`EMP-DVP-00001`) salen de una recepción, al costo con que entró. Se anulan, no se borran.
+- Las devoluciones al proveedor (`MTZ/DVP/00001`) salen de una recepción, al costo con que entró. Se anulan, no se borran.
 - Para cancelar una compra, primero se anulan sus recepciones.
 
 ## Sugerencias

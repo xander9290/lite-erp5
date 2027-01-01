@@ -127,7 +127,7 @@ const cost = async (id = product) =>
 
 test("pedir en cajas no mueve existencias; recibir entra en piezas con el costo dividido", async () => {
   const { id, folio } = await draft([{ discount: "10" }]);
-  expect(folio).toMatch(/-MTZ-COM-00001$/);
+  expect(folio).toBe("MTZ/COM/00001");
   await expect(receive(id, [{}])).rejects.toThrow("no está confirmada");
   await service.confirmPurchase(a, id);
   const purchase = await get(id);
@@ -136,7 +136,7 @@ test("pedir en cajas no mueve existencias; recibir entra en piezas con el costo 
   expect([await stock(), purchase.pending]).toEqual([0, true]);
 
   const receipt = await receive(id, [{ quantity: "15" }]);
-  expect(receipt.folio).toMatch(/-REC-00001$/);
+  expect(receipt.folio).toMatch(/\bREC\/00001$/);
   expect([await stock(), await cost()]).toEqual([15, 9]);
   expect((await get(id)).pending).toBe(true);
   await expect(receive(id, [{ quantity: "5" }, { quantity: "5" }])).rejects.toThrow(
@@ -227,7 +227,7 @@ test("devolver al proveedor sale al costo con que entró", async () => {
   await expect(give("")).rejects.toThrow("al menos un producto");
   await expect(give("25")).rejects.toThrow("solo quedan 24");
   const back = await give("24");
-  expect(back.folio).toMatch(/-DVP-00001$/);
+  expect(back.folio).toMatch(/\bDVP\/00001$/);
   expect([await stock(), await cost()]).toEqual([24, 20]);
   await expect(give("1")).rejects.toThrow("solo quedan 0");
   await expect(service.cancelReceipt(a, receipt.id, true)).rejects.toThrow("devoluciones");

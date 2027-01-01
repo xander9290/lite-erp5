@@ -6,7 +6,7 @@ Aprobado el 2026-12-31. Cuatro niveles: empresa → sucursal → almacén → ub
 - Cada empresa nace con la sucursal "Matriz" (`MTZ`) y su "Almacén principal". Las que ya existían la recibieron con todos sus almacenes.
 - **Datos:** nombre, código, dirección, código postal y almacenes. Dirección y código postal son opcionales.
 - **Un documento es de la sucursal de su almacén.** Si el almacén pasa a otra sucursal, sus documentos pasan con él, y la sucursal anterior deja de verlos; los folios no cambian.
-- **Folios:** ventas, compras, recepciones, devoluciones y movimientos llevan la sucursal y numeración propia, como `EMP-MTZ-VTA-00001`. Los de la empresa (cobros, facturas, pagos y viajes) siguen igual, y los folios anteriores no cambian.
+- **Folios:** ventas, compras, recepciones, devoluciones y movimientos llevan la sucursal y numeración propia, como `MTZ/VTA/00001`. Los de la empresa (cobros, facturas, pagos y viajes) van sin ella, como `COB/00001`. Los folios anteriores, como `EMP-VTA-00001`, no cambian.
 - **Sucursal activa:** se elige arriba, junto a la empresa, si el usuario trabaja en más de una. Ahí nacen los documentos. Al cambiarla se queda en la misma pantalla; al cambiar de empresa, en la misma sección.
 - **Usuarios:** trabajan en todas las sucursales o solo en las que se les den, al menos una. Nadie da acceso a una donde no trabaja.
 - **Entre sucursales:** cada quien ve lo de las suyas, y solo captura, confirma o cancela quien trabaja en la sucursal.

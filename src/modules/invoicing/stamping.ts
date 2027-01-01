@@ -32,10 +32,10 @@ const HOUR = 3_600_000;
 export const tooOld = (sentAt: Date) => Date.now() - sentAt.getTime() > 70 * HOUR;
 
 const FOLIOS = {
-  SALE: ["saleInvoice", "FAC-"],
-  PAYMENT: ["paymentInvoice", "CPG-"],
-  CREDIT: ["creditInvoice", "NCV-"],
-  GLOBAL: ["globalInvoice", "FGL-"],
+  SALE: ["saleInvoice", "FAC/"],
+  PAYMENT: ["paymentInvoice", "CPG/"],
+  CREDIT: ["creditInvoice", "NCV/"],
+  GLOBAL: ["globalInvoice", "FGL/"],
 } as const;
 
 type Store = {

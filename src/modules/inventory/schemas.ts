@@ -40,10 +40,10 @@ export const warehouseSchema = z.object({
 
 /** La clave es la URL y el valor del filtro. */
 export const DOCUMENT_TYPES = {
-  entrada: { type: "IN", label: "Entrada", folio: "ENT-" },
-  salida: { type: "OUT", label: "Salida", folio: "SAL-" },
-  traspaso: { type: "TRANSFER", label: "Traspaso", folio: "TRA-" },
-  ajuste: { type: "ADJUST", label: "Ajuste", folio: "AJU-" },
+  entrada: { type: "IN", label: "Entrada", folio: "ENT/" },
+  salida: { type: "OUT", label: "Salida", folio: "SAL/" },
+  traspaso: { type: "TRANSFER", label: "Traspaso", folio: "TRA/" },
+  ajuste: { type: "ADJUST", label: "Ajuste", folio: "AJU/" },
 } as const;
 
 export const STATUSES = {
