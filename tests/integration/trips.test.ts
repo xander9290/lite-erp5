@@ -89,7 +89,7 @@ const save = (stops = orders, id: string | null = null, other = {}) =>
       driverId: driver,
       date: today(),
       notes: "",
-      stops: stops.map((saleId) => ({ saleId, saleLabel: "" })),
+      stops: stops.map((cargoId) => ({ cargoId, cargoLabel: "" })),
       ...other,
     }),
   );
@@ -162,7 +162,7 @@ test("solo lleva pedidos surtidos, por enviar y que no estén en otro viaje", as
       driverId: "d",
       date: today(),
       notes: "",
-      stops: [orders[0], orders[0]].map((saleId) => ({ saleId, saleLabel: "" })),
+      stops: [orders[0], orders[0]].map((cargoId) => ({ cargoId, cargoLabel: "" })),
     }),
   ).toThrow("Ya está en otra línea");
 

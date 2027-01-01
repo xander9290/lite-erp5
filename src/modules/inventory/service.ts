@@ -19,6 +19,7 @@ import {
   type WarehouseInput,
 } from "./schemas";
 import { openStock } from "./stock";
+import { carriedBy, onRoute, unreceived } from "./carried";
 import { pendingOf } from "./transit";
 
 /** Un documento puede traer cientos de líneas. */
@@ -561,6 +562,22 @@ export function cancelDocument(ctx: Ctx, id: string, confirmed = false) {
     if (!can(ctx.permissions, needed)) throw new UserError("No tienes permiso.");
     if (doc.receivedAt)
       throw new UserError("La otra sucursal ya lo recibió. Para regresarlo, pide otro traspaso.");
+    const trips =
+      doc.status === "SENT" &&
+      (await tx.stockDocument.findUniqueOrThrow({
+        where: { id, companyId },
+        include: { stops: carriedBy, moves: true },
+      }));
+    const moving = trips && onRoute(trips);
+    if (moving)
+      throw new UserError(
+        `Va en ruta en el viaje ${moving.trip.folio}. Registra primero qué pasó con la entrega.`,
+      );
+    const done = trips && unreceived(trips);
+    if (done && !confirmed)
+      throw new ConfirmError(
+        `El viaje ${done.trip.folio} ya lo entregó a ${done.receivedBy} y la otra sucursal no lo ha recibido. Lo que falta regresará a la existencia de donde salió.`,
+      );
     const arrived = { companyId, documentId: id, quantity: { gt: 0 } };
     if (doc.status === "SENT" && (await tx.stockMove.count({ where: arrived }))) {
       await returnRest(tx, doc, confirmed);

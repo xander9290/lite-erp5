@@ -17,11 +17,14 @@ const BADGES = {
   CANCELLED: "badge-error",
 };
 
+type Row = Awaited<ReturnType<typeof listDocuments>>["rows"][number];
+
 export default async function StockDocumentsPage({ searchParams }: PageProps<"/movimientos">) {
   const ctx = await pageContext("stock.read");
   const params = await listParams(searchParams, ["tipo", "estado", "sucursal"]);
   const types = Object.entries(DOCUMENT_TYPES);
   const incoming = await countIncoming(ctx);
+  const documents = await listDocuments(ctx, params);
   const several = ctx.company.branches.length > 1 || incoming > 0;
   return (
     <Sheet
@@ -91,13 +94,16 @@ export default async function StockDocumentsPage({ searchParams }: PageProps<"/m
           },
           ...(await branchFilter(ctx, params.filters.sucursal)),
         ]}
-        {...await listDocuments(ctx, params)}
+        {...documents}
         columns={[
           { label: "Folio", sort: "folio", render: (d) => d.folio },
           { label: "Tipo", render: (d) => d.type },
           { label: "Fecha", sort: "fecha", render: (d) => d.date },
           { label: "Almacén", sort: "almacen", render: (d) => d.warehouse },
           { label: "Motivo", render: (d) => d.reason },
+          ...(documents.rows.some((d) => d.arrived)
+            ? [{ label: "Entregado sin recibir", render: (d: Row) => d.arrived }]
+            : []),
           {
             label: "Estado",
             render: (d) => (

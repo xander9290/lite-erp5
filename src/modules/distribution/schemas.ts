@@ -45,20 +45,21 @@ export const tripSchema = z
     stops: z
       .array(
         z.object({
-          saleId: z.string().min(1, "Elige un pedido"),
-          /** Solo para mostrar el pedido elegido. */
-          saleLabel: z.string(),
+          /** Un pedido o un traspaso. */
+          cargoId: z.string().min(1, "Elige un pedido o traspaso"),
+          /** Solo para mostrar lo elegido. */
+          cargoLabel: z.string(),
         }),
       )
-      .min(1, "Agrega al menos un pedido")
-      .max(100, "Un viaje lleva hasta 100 pedidos"),
+      .min(1, "Agrega al menos un pedido o traspaso")
+      .max(100, "Un viaje lleva hasta 100 entregas"),
   })
   .superRefine(({ stops }, ctx) =>
-    stops.forEach(({ saleId }, i) => {
-      if (saleId && stops.findIndex((s) => s.saleId === saleId) < i)
+    stops.forEach(({ cargoId }, i) => {
+      if (cargoId && stops.findIndex((s) => s.cargoId === cargoId) < i)
         ctx.addIssue({
           code: "custom",
-          path: ["stops", i, "saleId"],
+          path: ["stops", i, "cargoId"],
           message: "Ya está en otra línea",
         });
     }),

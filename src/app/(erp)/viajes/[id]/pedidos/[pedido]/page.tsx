@@ -8,7 +8,7 @@ export default async function VisitPage({ params }: PageProps<"/viajes/[id]/pedi
   const ctx = await pageContext("delivery.write");
   const { id, pedido } = await params;
   const trip = await getTrip(ctx, id);
-  const stop = trip?.stops.find((s) => s.saleId === pedido);
+  const stop = trip?.stops.find((s) => s.cargoId === pedido);
   if (trip?.status !== "ON_ROUTE" || stop?.delivered !== null) notFound();
   return (
     <Sheet
@@ -20,13 +20,18 @@ export default async function VisitPage({ params }: PageProps<"/viajes/[id]/pedi
     >
       <Facts
         items={[
-          ["Cliente", stop.customer],
+          [stop.isTransfer ? "Sucursal" : "Cliente", stop.customer],
           ["Entregar en", stop.deliverTo],
           ["Teléfono", stop.phone],
         ]}
         notes={stop.notes}
       />
-      <VisitForm tripId={id} saleId={pedido} customer={stop.customer} />
+      <VisitForm
+        tripId={id}
+        cargoId={pedido}
+        customer={stop.customer}
+        isTransfer={stop.isTransfer}
+      />
     </Sheet>
   );
 }

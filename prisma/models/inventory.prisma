@@ -88,6 +88,7 @@ model StockDocument {
   saleReturn     SaleReturn?
   receipt        Receipt?
   purchaseReturn PurchaseReturn?
+  stops          TripStop[]
 
   @@unique([companyId, folio])
   @@unique([id, companyId])

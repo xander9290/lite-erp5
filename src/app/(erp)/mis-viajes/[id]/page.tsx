@@ -13,7 +13,7 @@ export default async function MyTripPage({ params }: PageProps<"/mis-viajes/[id]
   if (!trip) notFound();
   const { status, stops } = trip;
   const onRoute = status === "ON_ROUTE";
-  const next = stops.find((s) => s.delivered === null)?.saleId;
+  const next = stops.find((s) => s.delivered === null)?.cargoId;
   return (
     <Screen title={trip.folio} back={{ href: "/mis-viajes", label: "Mis viajes" }}>
       <section className="surface flex flex-col gap-1 p-4">
@@ -40,9 +40,9 @@ export default async function MyTripPage({ params }: PageProps<"/mis-viajes/[id]
       )}
       <ol className="flex flex-col gap-3">
         {stops.map((s, i) => {
-          const href = `/mis-viajes/${id}/pedidos/${s.saleId}`;
+          const href = `/mis-viajes/${id}/pedidos/${s.cargoId}`;
           return (
-            <li key={s.saleId} className="surface flex flex-col gap-2 p-4">
+            <li key={s.cargoId} className="surface flex flex-col gap-2 p-4">
               <div className="flex items-start justify-between gap-2">
                 <h2 className="font-semibold">
                   {i + 1}. {s.customer}
@@ -55,14 +55,17 @@ export default async function MyTripPage({ params }: PageProps<"/mis-viajes/[id]
                   </span>
                 )}
               </div>
-              <p className="text-sm opacity-70">{s.folio}</p>
+              <p className="text-sm opacity-70">
+                {s.isTransfer && "Traspaso "}
+                {s.folio}
+              </p>
               {s.delivered !== null ? (
                 <>
                   <p>{[s.detail, s.visited].filter(Boolean).join(" · ")}</p>
                   {s.evidence && <Evidence {...s.evidence} />}
                   {onRoute && (
                     <div className="flex flex-wrap justify-end">
-                      <UndoVisit size="btn-sm" tripId={id} saleId={s.saleId} />
+                      <UndoVisit size="btn-sm" tripId={id} cargoId={s.cargoId} />
                     </div>
                   )}
                 </>
@@ -103,7 +106,7 @@ export default async function MyTripPage({ params }: PageProps<"/mis-viajes/[id]
                     )}
                   </div>
                   {onRoute &&
-                    (s.saleId === next ? (
+                    (s.cargoId === next ? (
                       <NextStep size="btn-block" href={href} label="Registrar entrega" />
                     ) : (
                       <Link href={href} className="btn btn-block btn-secondary">

@@ -33,6 +33,7 @@ Aprobado y programado el 2026-12-29.
   - **Recibir** la hace la sucursal de destino, con lo que de verdad llegó, completo o por partes. No se puede recibir más de lo enviado.
   - **Lo que falta** sigue en tránsito. La sucursal que envió puede **cerrar el traspaso** y eso regresa a su existencia; si se perdió, lo registra con un ajuste.
   - **Cancelar el envío** solo se puede mientras no haya llegado nada. Lo ya recibido se regresa con otro traspaso.
+  - Puede ir en un viaje; ver [distribucion.md](distribucion.md).
   - **Hoja de traspaso:** se imprime ya enviado y acompaña la mercancía. Sin costos; con espacio para anotar lo que llegó y firmas de quien entrega, transporta y recibe.
   - Un almacén con traspasos en tránsito no se archiva.
   - Los que se confirmaron antes de esta regla quedaron como estaban.

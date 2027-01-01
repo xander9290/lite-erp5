@@ -10,14 +10,26 @@ import { formatPhone } from "@/core/phone";
 import { addressText, SHIPPING_TYPES, type Address } from "@/core/shipping";
 import { formatMoney } from "@/core/money";
 import type { Prisma } from "@/generated/prisma/client";
-import { byCode, pickPlan } from "@/modules/inventory";
+import { byCode, pendingOf, pickPlan } from "@/modules/inventory";
 import { billing, fullyReturned, invoiceState } from "@/modules/sales";
 import { orderGoods, pending, type OrderLine } from "./goods";
 import type { TripValues, VisitInput } from "./schemas";
+import { transferCargo, transferProblem, type TransferCargo } from "./transfers";
 
 const matches = (q: string) => ({
   OR: [{ folio: contains(q) }, { customerName: contains(q) }, { customer: { name: contains(q) } }],
 });
+
+const transferMatches = (q: string) => ({
+  OR: [
+    { folio: contains(q) },
+    { toWarehouse: { OR: [{ name: contains(q) }, { branch: { name: contains(q) } }] } },
+  ],
+});
+
+/** El pedido o el traspaso de una parada. */
+export const cargoId = (s: { saleId: string | null; transferId: string | null }) =>
+  s.saleId ?? s.transferId!;
 
 const kept = (lines: OrderLine[]) =>
   pending(lines).map((l) => ({
@@ -199,8 +211,22 @@ const orderLabel = (s: { folio: string; customerName: string; deliverTo: Prisma.
     .filter(Boolean)
     .join(" · ");
 
-/** Pedidos listos para enviar que no están en otro viaje, primero los que llevan más tiempo. */
+/** A dónde va un traspaso. */
+const destination = ({ toWarehouse }: TransferCargo) =>
+  `${toWarehouse!.name} · ${toWarehouse!.branch.name}`;
+
+const transferLabel = (d: TransferCargo) => `${d.folio} · Traspaso a ${destination(d)}`;
+
+/**
+ * Lo que puede subir a un viaje y no está en otro, primero lo que lleva más tiempo: traspasos en
+ * tránsito y pedidos listos para enviar.
+ */
 export async function searchOrders({ companyId }: Ctx, q: string, tripId?: string) {
+  const transfers = await db.stockDocument.findMany({
+    where: { companyId, status: "SENT", AND: transferMatches(q) },
+    include: transferCargo,
+    orderBy: [{ confirmedAt: "asc" }, { id: "asc" }],
+  });
   const rows = await db.sale.findMany({
     where: {
       companyId,
@@ -213,7 +239,13 @@ export async function searchOrders({ companyId }: Ctx, q: string, tripId?: strin
     orderBy: [{ confirmedAt: "asc" }, { id: "asc" }],
     take: 20,
   });
-  return rows.map((s) => ({ value: s.id, label: orderLabel(s) }));
+  return [
+    ...transfers
+      .filter((d) => !transferProblem(d, tripId))
+      .slice(0, 20)
+      .map((d) => ({ value: d.id, label: transferLabel(d) })),
+    ...rows.map((s) => ({ value: s.id, label: orderLabel(s) })),
+  ];
 }
 
 const time = (at: Date | null) => at && formatDateTime(at);
@@ -255,7 +287,7 @@ export async function listTrips({ companyId }: Ctx, params: ListParams) {
         { folio: contains(q) },
         { driver: { name: contains(q) } },
         { vehicle: { name: contains(q) } },
-        { stops: { some: { sale: matches(q) } } },
+        { stops: { some: { OR: [{ sale: matches(q) }, { transfer: transferMatches(q) }] } } },
       ],
     }),
   };
@@ -328,6 +360,34 @@ export async function listMyTrips(ctx: Ctx) {
   }));
 }
 
+/** Un traspaso visto desde el viaje que salió en `departed`; vacío si aún no sale. */
+function transferStop(ctx: Ctx, d: TransferCargo, departed: Date | null) {
+  // Lo que subió: lo enviado menos lo que ya se había recibido antes de salir.
+  const loaded = d.moves.filter(
+    (m) => m.quantity.isNegative() || !departed || m.createdAt < departed,
+  );
+  const canOpen =
+    can(ctx.permissions, "stock.read") &&
+    [d.warehouse, d.toWarehouse!].some((w) => seesBranch(ctx, w.branchId));
+  return {
+    isTransfer: true,
+    folio: d.folio,
+    href: canOpen && `/movimientos/${d.id}`,
+    customer: destination(d),
+    deliverTo: d.toWarehouse!.branch.address,
+    phone: null,
+    tel: null,
+    notes: d.reason,
+    goods: [...pendingOf(loaded)].map(([id, m]) => ({
+      id,
+      name: m.product.name,
+      lotCode: m.lot?.code ?? null,
+      quantity: `${m.quantity.toFixed()} ${m.product.unit.symbol}`,
+    })),
+    owed: "",
+  };
+}
+
 /** Con `mine`, solo si es de quien usa el sistema. */
 export async function getTrip(ctx: Ctx, id: string, mine = false) {
   const t = await db.trip.findFirst({
@@ -346,6 +406,7 @@ export async function getTrip(ctx: Ctx, id: string, mine = false) {
               lines: orderGoods,
             },
           },
+          transfer: { include: transferCargo },
         },
       },
     },
@@ -356,7 +417,10 @@ export async function getTrip(ctx: Ctx, id: string, mine = false) {
     driverId: t.driverId,
     date: dateText(t.date),
     notes: t.notes,
-    stops: t.stops.map((s) => ({ saleId: s.saleId, saleLabel: orderLabel(s.sale) })),
+    stops: t.stops.map((s) => ({
+      cargoId: cargoId(s),
+      cargoLabel: s.sale ? orderLabel(s.sale) : transferLabel(s.transfer!),
+    })),
   };
   return {
     folio: t.folio,
@@ -374,14 +438,23 @@ export async function getTrip(ctx: Ctx, id: string, mine = false) {
     returnOdometer: t.returnOdometer,
     distance: distance(t),
     last: lastDelivery(t.stops),
-    stops: t.stops.map(({ sale, ...s }) => {
+    stops: t.stops.map(({ sale, transfer, ...s }) => {
+      const visit = {
+        cargoId: cargoId(s),
+        delivered: s.delivered,
+        visited: time(s.visitedAt),
+        detail: s.delivered ? [s.receivedBy, s.notes].filter(Boolean).join(" · ") : s.reason,
+        evidence: evidence(s),
+      };
+      if (!sale) return { ...visit, ...transferStop(ctx, transfer!, t.departedAt) };
       const { phone, people } = sale.customer;
       const contact = people.find((p) => p.phone);
       return {
-        saleId: s.saleId,
+        ...visit,
+        isTransfer: false,
         folio: sale.folio,
         /** El viaje es de toda la empresa; el pedido, de su sucursal. */
-        canOpen: seesBranch(ctx, sale.warehouse.branchId),
+        href: seesBranch(ctx, sale.warehouse.branchId) && `/pedidos/${sale.id}`,
         customer: sale.customerName,
         deliverTo: sale.deliverTo && addressText(sale.deliverTo as Address),
         phone: phone
@@ -400,10 +473,6 @@ export async function getTrip(ctx: Ctx, id: string, mine = false) {
               .filter(Boolean)
               .join(" · ")
           : "",
-        delivered: s.delivered,
-        visited: time(s.visitedAt),
-        detail: s.delivered ? s.receivedBy : s.reason,
-        evidence: evidence(s),
       };
     }),
   };
@@ -441,12 +510,22 @@ export async function listVisits({ companyId }: Ctx, params: ListParams) {
       "no-entregados": { delivered: false },
       pendientes: { delivered: null },
     }[filters.resultado] ?? {}),
-    ...(q && { OR: [{ sale: matches(q) }, { trip: { folio: contains(q) } }] }),
+    ...(q && {
+      OR: [
+        { sale: matches(q) },
+        { transfer: transferMatches(q) },
+        { trip: { folio: contains(q) } },
+      ],
+    }),
   };
   const [rows, total] = await Promise.all([
     db.tripStop.findMany({
       where,
-      include: { sale: true, trip: { include: { driver: named, vehicle: named } } },
+      include: {
+        sale: true,
+        transfer: { include: transferCargo },
+        trip: { include: { driver: named, vehicle: named } },
+      },
       // Cada viaje junto, en el orden en que se hicieron las entregas.
       orderBy: [
         { trip: { departedAt: "desc" } },
@@ -459,15 +538,15 @@ export async function listVisits({ companyId }: Ctx, params: ListParams) {
     db.tripStop.count({ where }),
   ]);
   return {
-    rows: rows.map(({ trip, sale, ...s }) => ({
+    rows: rows.map(({ trip, sale, transfer, ...s }) => ({
       id: s.id,
       tripId: trip.id,
       driver: trip.driver.name,
       vehicle: trip.vehicle.name,
       trip: trip.folio,
       departed: time(trip.departedAt),
-      order: sale.folio,
-      customer: sale.customerName,
+      order: (sale ?? transfer!).folio,
+      customer: sale ? sale.customerName : destination(transfer!),
       delivered: s.delivered,
       visited: time(s.visitedAt),
       detail: s.delivered ? s.receivedBy : s.reason,

@@ -23,7 +23,8 @@ export default async function PrintTripPage({ params }: PageProps<"/imprimir/via
       rows={trip.stops.map((s, i) => [
         <>
           <p className="font-semibold">
-            {i + 1}. {s.customer} · {s.folio}
+            {i + 1}. {s.customer} · {s.isTransfer && "Traspaso "}
+            {s.folio}
           </p>
           <p>{s.deliverTo}</p>
           {s.phone && <p>Tel. {s.phone}</p>}

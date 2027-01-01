@@ -66,16 +66,16 @@ export function TripForm({ id, values, vehicles, drivers }: TripFormProps) {
         { name: "date", label: "Fecha", section: "Salida", type: "date" },
         {
           name: "stops",
-          label: "Pedidos",
+          label: "Entregas",
           type: "lines",
           ordered: true,
-          emptyRow: { saleId: "", saleLabel: "" },
+          emptyRow: { cargoId: "", cargoLabel: "" },
           columns: [
             {
-              name: "saleId",
-              label: "Pedido listo, en orden de entrega",
+              name: "cargoId",
+              label: "Pedido listo o traspaso en tránsito, en orden de entrega",
               width: "min-w-64",
-              search: { find: (q) => findOrders(q, id), labelName: "saleLabel" },
+              search: { find: (q) => findOrders(q, id), labelName: "cargoLabel" },
             },
           ],
         },
@@ -159,9 +159,9 @@ export function UndoStart({ id }: { id: string }) {
   );
 }
 
-type UndoVisitProps = { tripId: string; saleId: string; size?: "btn-xs" | "btn-sm" };
+type UndoVisitProps = { tripId: string; cargoId: string; size?: "btn-xs" | "btn-sm" };
 
-export function UndoVisit({ tripId, saleId, size = "btn-xs" }: UndoVisitProps) {
+export function UndoVisit({ tripId, cargoId, size = "btn-xs" }: UndoVisitProps) {
   return (
     <ConfirmActions
       size={size}
@@ -170,7 +170,7 @@ export function UndoVisit({ tripId, saleId, size = "btn-xs" }: UndoVisitProps) {
           label: "Deshacer",
           accept: "Sí, deshacer",
           danger: true,
-          run: (confirmed) => undoVisit({ tripId, saleId, confirmed }),
+          run: (confirmed) => undoVisit({ tripId, cargoId, confirmed }),
         },
       ]}
     />
@@ -179,15 +179,24 @@ export function UndoVisit({ tripId, saleId, size = "btn-xs" }: UndoVisitProps) {
 
 type VisitFormProps = {
   tripId: string;
-  saleId: string;
+  cargoId: string;
   customer: string;
+  /** Va a otra sucursal, que lo recibe aparte. */
+  isTransfer: boolean;
   /** En la pantalla del chofer, que captura además ubicación, foto y firma. */
   mine?: boolean;
   /** Si hay dónde guardar fotos y firmas. */
   images?: boolean;
 };
 
-export function VisitForm({ tripId, saleId, customer, mine, images = false }: VisitFormProps) {
+export function VisitForm({
+  tripId,
+  cargoId,
+  customer,
+  isTransfer,
+  mine,
+  images = false,
+}: VisitFormProps) {
   return (
     <Form
       schema={visitSchema}
@@ -210,13 +219,15 @@ export function VisitForm({ tripId, saleId, customer, mine, images = false }: Vi
             { value: "DELIVERED", label: "Entregado" },
             { value: "FAILED", label: "No entregado" },
           ],
-          help: `Si rechazó solo una parte, regístralo como entregado y ${mine ? "anota qué regresa" : "haz la devolución en la venta"}.`,
+          help: isTransfer
+            ? "La mercancía entra a la sucursal cuando ahí la cuenten y la reciban."
+            : `Si rechazó solo una parte, regístralo como entregado y ${mine ? "anota qué regresa" : "haz la devolución en la venta"}.`,
         },
         {
           name: "receivedBy",
           label: "Recibió",
           when: (form) => form.watch("result") === "DELIVERED",
-          help: `Quien recibió por ${customer}.`,
+          help: isTransfer ? `Quien recibió en ${customer}.` : `Quien recibió por ${customer}.`,
         },
         {
           name: "deliveryNotes",
@@ -228,7 +239,9 @@ export function VisitForm({ tripId, saleId, customer, mine, images = false }: Vi
           name: "reason",
           label: "Motivo",
           when: (form) => form.watch("result") === "FAILED",
-          help: "El pedido vuelve a quedar listo, para otro viaje.",
+          help: isTransfer
+            ? "El traspaso sigue en tránsito, para otro viaje."
+            : "El pedido vuelve a quedar listo, para otro viaje.",
         },
         ...(mine
           ? [
@@ -244,7 +257,7 @@ export function VisitForm({ tripId, saleId, customer, mine, images = false }: Vi
           : []),
       ]}
       submitLabel="Registrar"
-      onSubmit={(values) => registerVisit({ tripId, saleId, values })}
+      onSubmit={(values) => registerVisit({ tripId, cargoId, values })}
       successHref={tripHref(tripId, mine)}
     />
   );

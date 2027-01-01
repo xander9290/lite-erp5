@@ -27,7 +27,7 @@ export default async function TripPage({ params }: PageProps<"/viajes/[id]">) {
   const canWrite = can(ctx.permissions, "delivery.write");
   const canFleet = can(ctx.permissions, "fleet.read");
   const onRoute = status === "ON_ROUTE" && canWrite;
-  const next = stops.find((s) => s.delivered === null)?.saleId;
+  const next = stops.find((s) => s.delivered === null)?.cargoId;
   return (
     <Sheet
       create={canWrite && "/viajes/nuevo"}
@@ -87,17 +87,17 @@ export default async function TripPage({ params }: PageProps<"/viajes/[id]">) {
             rows={stops}
             columns={[
               {
-                label: "Pedido",
+                label: "Pedido o traspaso",
                 render: (s) =>
-                  s.canOpen ? (
-                    <Link href={`/pedidos/${s.saleId}`} className="link link-hover">
+                  s.href ? (
+                    <Link href={s.href} className="link link-hover">
                       {s.folio}
                     </Link>
                   ) : (
                     s.folio
                   ),
               },
-              { label: "Cliente", render: (s) => s.customer },
+              { label: "Cliente o sucursal", render: (s) => s.customer },
               { label: "Entregar en", render: (s) => s.deliverTo },
               { label: "Teléfono", render: (s) => s.phone },
               {
@@ -121,9 +121,9 @@ export default async function TripPage({ params }: PageProps<"/viajes/[id]">) {
             action={
               onRoute
                 ? (s) => {
-                    const href = `/viajes/${id}/pedidos/${s.saleId}`;
-                    if (s.delivered !== null) return <UndoVisit tripId={id} saleId={s.saleId} />;
-                    if (s.saleId === next)
+                    const href = `/viajes/${id}/pedidos/${s.cargoId}`;
+                    if (s.delivered !== null) return <UndoVisit tripId={id} cargoId={s.cargoId} />;
+                    if (s.cargoId === next)
                       return <NextStep size="btn-xs" href={href} label="Registrar entrega" />;
                     return (
                       <Link href={href} className="btn btn-secondary btn-xs">

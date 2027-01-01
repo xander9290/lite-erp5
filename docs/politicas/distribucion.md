@@ -1,6 +1,6 @@
 # Distribución
 
-Aprobado el 2026-12-31. Programadas las formas de envío y las etapas 1 a 4.
+Aprobado el 2026-12-31. Programadas las formas de envío, las etapas 1 a 4 y los traspasos en viaje.
 
 ## Formas de envío
 - Se crean en Ventas › Configuración, con nombre y tipo. El tipo decide qué pide la venta y no cambia si ya se usó.
@@ -58,6 +58,17 @@ Aprobado el 2026-12-31. Programadas las formas de envío y las etapas 1 a 4.
 - Se ven en el viaje y en el pedido, con el permiso de Distribución. El chofer solo ve las de sus viajes.
 - **Cloudinary**, con la cuenta de la empresa: guarda las imágenes en privado y el sistema revisa el permiso cada vez que se abren. Sin configurarlo (`CLOUDINARY_URL`), se registra igual y solo se guarda la ubicación.
 - **Se conservan sin límite.** Al deshacer una entrega dejan de verse; la imagen sigue en Cloudinary hasta que se registre otra en su lugar.
+
+## Traspasos en viaje (programada)
+- Un viaje lleva pedidos y **traspasos a otra sucursal**, en el orden que se elija. Un traspaso se puede seguir enviando sin viaje.
+- Solo sube lo que ya se envió y sigue en tránsito. La salida del viaje no envía el traspaso ni mueve existencias.
+- **Entregarlo solo registra que llegó:** quién recibió, con foto, firma y ubicación opcionales del chofer. La mercancía entra cuando la sucursal la cuenta y la recibe.
+- **Entregado sin recibir:** Movimientos muestra la hora de entrega mientras la sucursal no lo reciba.
+- **No entregado:** pide motivo y sigue en tránsito, para otro viaje. Lo que faltó por recibir también puede ir en otro.
+- **En ruta no se cancela ni se cierra el traspaso:** primero se registra qué pasó. Si se canceló o se recibió antes de salir, el viaje pide quitarlo.
+- **Deshacer la entrega:** con el viaje en ruta y si la sucursal aún no lo recibe.
+- La hoja de ruta lleva su mercancía y la dirección de la sucursal; la hoja de traspaso, el viaje, el chofer y el vehículo.
+- **Permisos:** los mismos de Distribución; no piden ninguno de Inventario.
 
 ## Después
 - **Paquetería:** tipo fletera, con número de guía y rastreo.

@@ -10,7 +10,7 @@ export default async function MyVisitPage({
   const ctx = await pageContext("delivery.drive");
   const { id, pedido } = await params;
   const trip = await getTrip(ctx, id, true);
-  const stop = trip?.stops.find((s) => s.saleId === pedido);
+  const stop = trip?.stops.find((s) => s.cargoId === pedido);
   if (trip?.status !== "ON_ROUTE" || stop?.delivered !== null) notFound();
   return (
     <Screen
@@ -22,8 +22,9 @@ export default async function MyVisitPage({
           mine
           images={hasStorage()}
           tripId={id}
-          saleId={pedido}
+          cargoId={pedido}
           customer={stop.customer}
+          isTransfer={stop.isTransfer}
         />
       </div>
     </Screen>

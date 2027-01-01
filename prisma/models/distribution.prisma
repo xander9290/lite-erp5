@@ -32,14 +32,17 @@ model Trip {
   @@index([driverId, status])
 }
 
-/// Un pedido en un viaje. Si no se entrega, puede ir en otro.
+/// Un pedido o un traspaso en un viaje, nunca los dos. Si no se entrega, puede ir en otro.
 model TripStop {
-  id         String    @id @default(uuid())
+  id         String         @id @default(uuid())
   companyId  String
   tripId     String
-  trip       Trip      @relation(fields: [tripId, companyId], references: [id, companyId], onDelete: Cascade)
-  saleId     String
-  sale       Sale      @relation(fields: [saleId, companyId], references: [id, companyId], onDelete: Restrict)
+  trip       Trip           @relation(fields: [tripId, companyId], references: [id, companyId], onDelete: Cascade)
+  saleId     String?
+  sale       Sale?          @relation(fields: [saleId, companyId], references: [id, companyId], onDelete: Restrict)
+  /// Traspaso a otra sucursal. Entregarlo no mueve existencias: entran cuando allá lo reciben.
+  transferId String?
+  transfer   StockDocument? @relation(fields: [transferId, companyId], references: [id, companyId], onDelete: Restrict)
   /// Orden de entrega.
   position   Int
   /// Vacío mientras no se registre qué pasó.
@@ -47,14 +50,18 @@ model TripStop {
   visitedAt  DateTime?
   /// Copia, por si la entrega se deshace después.
   receivedBy String?
+  /// Del traspaso; las de un pedido se guardan en él.
+  notes      String?
   /// Por qué no se entregó.
   reason     String?
   /// Si las hay; las imágenes están en Cloudinary, con la empresa y el id de este registro.
-  photo      Boolean   @default(false)
-  signature  Boolean   @default(false)
+  photo      Boolean        @default(false)
+  signature  Boolean        @default(false)
   /// { lat, lng, accuracy } del celular del chofer; accuracy en metros.
   location   Json?
 
   @@unique([tripId, saleId])
+  @@unique([tripId, transferId])
   @@index([saleId])
+  @@index([transferId])
 }

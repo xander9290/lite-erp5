@@ -74,17 +74,17 @@ export const cancelTrip = action("delivery.write", confirmable, (ctx, { id, conf
 
 export const registerVisit = action(
   null,
-  z.object({ tripId: id, saleId: id, values: visitSchema }),
-  (ctx, { tripId, saleId, values }) => trips.registerVisit(ctx, tripId, saleId, values),
+  z.object({ tripId: id, cargoId: id, values: visitSchema }),
+  (ctx, { tripId, cargoId, values }) => trips.registerVisit(ctx, tripId, cargoId, values),
 );
 
 export const undoVisit = action(
   null,
-  z.object({ tripId: id, saleId: id, confirmed: z.boolean() }),
-  (ctx, { tripId, saleId, confirmed }) => trips.undoVisit(ctx, tripId, saleId, confirmed),
+  z.object({ tripId: id, cargoId: id, confirmed: z.boolean() }),
+  (ctx, { tripId, cargoId, confirmed }) => trips.undoVisit(ctx, tripId, cargoId, confirmed),
 );
 
-/** Pedidos listos que se pueden agregar a un viaje. */
+/** Pedidos listos y traspasos en tránsito que se pueden agregar a un viaje. */
 export async function findOrders(q: string, tripId?: string) {
   const ctx = await getContext();
   if (!ctx || !can(ctx.permissions, "delivery.write")) return [];

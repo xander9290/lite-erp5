@@ -41,8 +41,8 @@ export default async function LogPage({ searchParams }: PageProps<"/bitacora">) 
           { label: "Viaje", render: (v) => v.trip },
           { label: "Vehículo", render: (v) => v.vehicle },
           { label: "Salida", render: (v) => v.departed },
-          { label: "Pedido", render: (v) => v.order },
-          { label: "Cliente", render: (v) => v.customer },
+          { label: "Pedido o traspaso", render: (v) => v.order },
+          { label: "Cliente o sucursal", render: (v) => v.customer },
           {
             label: "Resultado",
             render: (v) =>

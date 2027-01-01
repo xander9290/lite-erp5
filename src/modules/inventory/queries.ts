@@ -9,6 +9,7 @@ import { decimalText, formatMoney, type Decimal } from "@/core/money";
 import { can } from "@/core/permissions";
 import { allocate, byCode } from "./locations";
 import { reserved, reservedRows } from "./reserved";
+import { carriedBy, onRoute, unreceived } from "./carried";
 import { lineKey, pendingOf, transit, transitRows } from "./transit";
 import {
   DOCUMENT_TYPES,
@@ -647,6 +648,8 @@ export async function listMoves(ctx: Ctx, productId: string, params: ListParams)
   };
 }
 
+const arrivedAt = (at?: Date | null) => (at ? formatDateTime(at) : "");
+
 /** Lo que salió o entró a una sucursal: un traspaso es de las dos. */
 const ofBranch = (warehouse: Prisma.WarehouseWhereInput): Prisma.StockDocumentWhereInput =>
   // Para Prisma, un OR de condiciones vacías no cumple con nada.
@@ -677,7 +680,13 @@ export async function listDocuments(ctx: Ctx, params: ListParams) {
   const [rows, total] = await Promise.all([
     db.stockDocument.findMany({
       where,
-      include: { warehouse: true, toWarehouse: true },
+      include: {
+        warehouse: true,
+        toWarehouse: true,
+        stops: carriedBy,
+        // Solo importan para saber si lo entregado ya se recibió.
+        moves: { where: { document: { status: "SENT" }, quantity: { gt: 0 } } },
+      },
       orderBy: sortBy<Prisma.StockDocumentOrderByWithRelationInput>(
         params,
         {
@@ -705,6 +714,8 @@ export async function listDocuments(ctx: Ctx, params: ListParams) {
           : d.warehouse.name,
       reason: d.reason,
       date: formatDateTime(d.confirmedAt ?? d.createdAt),
+      /** Un viaje lo dejó en la sucursal y falta que lo reciba. */
+      arrived: d.status === "SENT" ? arrivedAt(unreceived(d)?.visitedAt) : "",
     })),
     total,
   };
@@ -753,9 +764,11 @@ export async function getDocument(ctx: Ctx, id: string) {
       saleReturn: { select: { sale: { select: { id: true, folio: true } } } },
       receipt: { select: { purchase: { select: { id: true, folio: true } } } },
       purchaseReturn: { select: { purchase: { select: { id: true, folio: true } } } },
+      stops: carriedBy,
     },
   });
   if (!d) return null;
+  const [stop] = d.stops;
   const sale = d.sale ?? d.saleReturn?.sale;
   const purchase = d.receipt?.purchase ?? d.purchaseReturn?.purchase;
   const values: DocumentValues = {
@@ -787,6 +800,23 @@ export async function getDocument(ctx: Ctx, id: string) {
     toBranchId: d.toWarehouse?.branchId,
     sentAt: d.confirmedAt && formatDateTime(d.confirmedAt),
     receivedAt: d.receivedAt && formatDateTime(d.receivedAt),
+    /** El último viaje que lo lleva o lo llevó. */
+    trip: stop && {
+      id: stop.trip.id,
+      folio: stop.trip.folio,
+      onRoute: !!onRoute(d),
+      carrier: `${stop.trip.driver.name} · ${stop.trip.vehicle.name} · ${stop.trip.vehicle.plates}`,
+      result:
+        stop.visitedAt &&
+        [
+          stop.delivered ? "Entregado" : "No entregado",
+          formatDateTime(stop.visitedAt),
+          stop.delivered ? stop.receivedBy : stop.reason,
+          stop.notes,
+        ]
+          .filter(Boolean)
+          .join(" · "),
+    },
     /** Lo que sigue en camino, por producto y lote. */
     pending:
       d.status === "SENT"

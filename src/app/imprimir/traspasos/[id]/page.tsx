@@ -23,6 +23,8 @@ export default async function PrintTransferPage({ params }: PageProps<"/imprimir
       facts={[
         ["Sale de", document.from],
         ["Entra a", document.to],
+        ["Viaje", document.trip?.folio],
+        ["Transporta", document.trip?.carrier],
         ["Recibido", document.receivedAt],
       ]}
       columns={[

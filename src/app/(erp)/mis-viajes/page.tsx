@@ -37,8 +37,8 @@ export default async function MyTripsPage() {
               </span>
               <span className="text-sm opacity-70">
                 {t.status === "DRAFT"
-                  ? `${t.orders} ${t.orders === 1 ? "pedido" : "pedidos"}`
-                  : `${t.delivered} de ${t.orders} entregados`}
+                  ? `${t.orders} ${t.orders === 1 ? "entrega" : "entregas"}`
+                  : `${t.delivered} de ${t.orders} entregas hechas`}
               </span>
             </Link>
           </li>

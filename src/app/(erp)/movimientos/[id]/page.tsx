@@ -27,7 +27,7 @@ export default async function StockDocumentPage({ params }: PageProps<"/movimien
   const document = await getDocument(ctx, id);
   if (!document) notFound();
   const { folio, status, automatic, branchId, toBranchId, values, codes, moves } = document;
-  const { sale, purchase, pending, receivedAt } = document;
+  const { sale, purchase, trip, pending, receivedAt } = document;
   const isMine = ctx.branchIds.includes(branchId);
   const canWrite = isMine && can(ctx.permissions, "stock.write");
   const canConfirm = isMine && can(ctx.permissions, "stock.confirm");
@@ -111,6 +111,11 @@ export default async function StockDocumentPage({ params }: PageProps<"/movimien
                   href: `/compras/${purchase.id}`,
                   label: `Compra ${purchase.folio}`,
                 },
+              trip &&
+                can(ctx.permissions, "delivery.read") && {
+                  href: `/viajes/${trip.id}`,
+                  label: `Viaje ${trip.folio}`,
+                },
             ]}
           />
         </>
@@ -149,7 +154,11 @@ export default async function StockDocumentPage({ params }: PageProps<"/movimien
               id={id}
               canConfirm={isDraft && canConfirm}
               canCancel={
-                !automatic && !receivedAt && (isSent || status === "CONFIRMED") && canConfirm
+                !automatic &&
+                !receivedAt &&
+                !trip?.onRoute &&
+                (isSent || status === "CONFIRMED") &&
+                canConfirm
               }
               confirmLabel={crosses ? "Enviar" : undefined}
               cancelLabel={isSent ? (arrived ? "Cerrar traspaso" : "Cancelar envío") : undefined}
@@ -160,6 +169,8 @@ export default async function StockDocumentPage({ params }: PageProps<"/movimien
               [values.type === "TRANSFER" ? "Sale de" : "Almacén", document.warehouse],
               ["Entra a", document.toWarehouse],
               ["Salió", crosses && document.sentAt],
+              ["Transporta", trip?.carrier],
+              ["Viaje", trip?.result || (trip?.onRoute && "En ruta")],
               ["Recibido", receivedAt],
               [values.type === "TRANSFER" ? "Notas" : "Motivo", values.reason],
             ]}
