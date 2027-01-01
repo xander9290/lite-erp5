@@ -159,9 +159,14 @@ export function StampGlobalForm({
   );
 }
 
-type CancelFormProps = { id: string; replacement?: string; isGlobal: boolean };
+type CancelFormProps = {
+  id: string;
+  replacement?: string;
+  isGlobal: boolean;
+  successHref: string;
+};
 
-export function CancelForm({ id, replacement, isGlobal }: CancelFormProps) {
+export function CancelForm({ id, replacement, isGlobal, successHref }: CancelFormProps) {
   return (
     <Form
       schema={cancelSchema}
@@ -184,7 +189,7 @@ export function CancelForm({ id, replacement, isGlobal }: CancelFormProps) {
       ]}
       submitLabel="Pedir cancelación"
       onSubmit={(values) => cancelSaleInvoice({ id, values })}
-      successHref={`/facturas/${id}`}
+      successHref={successHref}
     />
   );
 }

@@ -103,6 +103,8 @@ const LABELS: Record<string, string> = {
   shippingMethodId: "Distribución",
   sku: "SKU",
   stage: "Entrega",
+  maybeHazardous: "Clave que puede ser peligrosa",
+  withoutWaybill: "Salió sin Carta Porte",
   specialCargo: "Material peligroso o medicamento",
   state: "Estado",
   stops: "Entregas",

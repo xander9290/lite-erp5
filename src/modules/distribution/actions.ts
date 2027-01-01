@@ -7,6 +7,7 @@ import { searchOrders } from "./queries";
 import { deliverySchema, odometerSchema, pickSchema, tripSchema, visitSchema } from "./schemas";
 import * as service from "./service";
 import * as trips from "./trips";
+import { stampTrip } from "./waybill";
 
 const id = z.string().min(1);
 const confirmable = z.object({ id, confirmed: z.boolean() });
@@ -51,11 +52,18 @@ export const saveTrip = action(
   (ctx, { id, values }) => trips.saveTrip(ctx, id, values),
 );
 
+export const stampWaybill = action(
+  "waybill.stamp",
+  z.object({ tripId: id, replacesId: id.nullable(), confirmed: z.boolean() }),
+  (ctx, { confirmed, ...of }) => stampTrip(ctx, of, confirmed),
+);
+
 // Con `null`, el servicio revisa que sea la oficina o el chofer del viaje.
 export const startTrip = action(
   null,
   confirmable.extend({ values: odometerSchema }),
-  (ctx, { id, values, confirmed }) => trips.startTrip(ctx, id, values.odometer, confirmed),
+  (ctx, { id, values, confirmed }) =>
+    trips.startTrip(ctx, id, values.odometer, confirmed, values.reason),
 );
 
 export const undoStart = action("delivery.write", confirmable, (ctx, { id, confirmed }) =>

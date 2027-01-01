@@ -20,6 +20,7 @@ export default async function CancelInvoicePage({ params }: PageProps<"/facturas
         id={id}
         replacement={invoice.replacement?.folio}
         isGlobal={invoice.kind === "GLOBAL"}
+        successHref={`/facturas/${id}`}
       />
     </Sheet>
   );

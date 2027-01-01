@@ -141,16 +141,18 @@ type OdometerFormProps = {
   odometer: string;
   /** En la pantalla del chofer. */
   mine?: boolean;
+  /** Necesita Carta Porte y no la tiene: la oficina puede sacarlo diciendo por qué. */
+  withoutWaybill?: boolean;
 };
 
 const tripHref = (id: string, mine?: boolean) => `${mine ? "/mis-viajes" : "/viajes"}/${id}`;
 
-export function OdometerForm({ id, departed, odometer, mine }: OdometerFormProps) {
+export function OdometerForm({ id, departed, odometer, mine, withoutWaybill }: OdometerFormProps) {
   return (
     <Form
       schema={odometerSchema}
       submitClean
-      defaultValues={{ odometer }}
+      defaultValues={{ odometer, reason: "" }}
       fields={[
         {
           name: "odometer",
@@ -158,6 +160,15 @@ export function OdometerForm({ id, departed, odometer, mine }: OdometerFormProps
           type: "integer",
           help: departed ? `Salió con ${departed}.` : "El que marca el vehículo al salir.",
         },
+        ...(withoutWaybill
+          ? [
+              {
+                name: "reason" as const,
+                label: "Por qué sale sin Carta Porte",
+                help: "La necesita y no tiene una vigente. Queda en el historial.",
+              },
+            ]
+          : []),
       ]}
       submitLabel={departed ? "Registrar regreso" : "Registrar salida"}
       onSubmit={(values, confirmed) =>

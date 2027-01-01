@@ -133,6 +133,8 @@ enum SaleInvoiceKind {
   CREDIT
   /// Ventas al público de un periodo.
   GLOBAL
+  /// Traslado de un viaje, con o sin el complemento Carta Porte.
+  WAYBILL
 }
 
 /// Comprobante (CFDI) de ventas.
@@ -152,6 +154,9 @@ model SaleInvoice {
   /// Devolución de una nota de crédito.
   returnId      String?
   return        SaleReturn?         @relation(fields: [returnId, companyId], references: [id, companyId], onDelete: Restrict)
+  /// Viaje de una Carta Porte.
+  tripId        String?
+  trip          Trip?               @relation(fields: [tripId, companyId], references: [id, companyId], onDelete: Restrict)
   /// Solo en una global.
   dateFrom      DateTime?           @db.Date
   dateTo        DateTime?           @db.Date
@@ -193,6 +198,7 @@ model SaleInvoice {
   @@unique([companyId, uuid])
   @@unique([id, companyId])
   @@index([saleId])
+  @@index([tripId])
   @@index([companyId, sentAt])
 }
 

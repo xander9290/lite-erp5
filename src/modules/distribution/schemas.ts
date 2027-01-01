@@ -98,12 +98,15 @@ export const tripSchema = z
 export type TripValues = z.input<typeof tripSchema>;
 export type TripInput = z.output<typeof tripSchema>;
 
+/** Al salir o regresar. */
 export const odometerSchema = z.object({
   odometer: z
     .string()
     .trim()
     .regex(/^\d{1,7}$/, "Escribe los kilómetros, sin decimales")
     .transform(Number),
+  /** Por qué sale sin la Carta Porte que necesita. */
+  reason: z.string().trim().max(300).default(""),
 });
 
 /** Imagen capturada en el celular, como "data:image/…"; vacía si no hay. */

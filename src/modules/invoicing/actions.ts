@@ -82,16 +82,17 @@ export const stampCredit = action(
 
 export const stampGlobal = action("sale.stamp", globalSchema, stamping.stampGlobal);
 
-export const resendInvoice = action("sale.stamp", id, stamping.resendInvoice);
+// Con `null`, el servicio pide un permiso u otro: también cancela y consulta las Cartas Porte.
+export const resendInvoice = action(null, id, stamping.resendInvoice);
 
-export const discardInvoice = action("sale.cancelInvoice", confirmable, (ctx, { id, confirmed }) =>
+export const discardInvoice = action(null, confirmable, (ctx, { id, confirmed }) =>
   stamping.discardInvoice(ctx, id, confirmed),
 );
 
 export const cancelSaleInvoice = action(
-  "sale.cancelInvoice",
+  null,
   z.object({ id, values: cancelSchema }),
   (ctx, { id, values }) => stamping.cancelSaleInvoice(ctx, id, values),
 );
 
-export const syncCancellation = action("sale.stamp", id, stamping.syncCancellation);
+export const syncCancellation = action(null, id, stamping.syncCancellation);

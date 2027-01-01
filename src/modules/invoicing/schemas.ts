@@ -20,6 +20,7 @@ export const SALE_INVOICE_KINDS = {
   PAYMENT: "Complemento de pago",
   CREDIT: "Nota de crédito",
   GLOBAL: "Factura global",
+  WAYBILL: "Traslado",
 } as const;
 
 export const SALE_INVOICE_STATUSES = {

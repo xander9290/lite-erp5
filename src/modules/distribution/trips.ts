@@ -10,12 +10,14 @@ import { documentFolio } from "@/core/sequence";
 import { can } from "@/core/permissions";
 import { Prisma } from "@/generated/prisma/client";
 import { expiryState, raiseOdometer } from "@/modules/fleet";
+import { isLive } from "@/modules/invoicing";
 import { receivedSince } from "@/modules/inventory";
 import { fullyReturned } from "@/modules/sales";
 import { cargoId, imageId, ownTrip } from "./queries";
 import type { TripInput, VisitInput } from "./schemas";
 import { moveOrder, NOT_DELIVERED } from "./service";
 import { assertTransfers, lockTransfers } from "./transfers";
+import { isCurrent, tripWaybill } from "./waybill";
 
 const km = (n: number) => `${n.toLocaleString("es-MX")} km`;
 
@@ -34,6 +36,7 @@ async function lockTrip(tx: Tx, ctx: Ctx, id: string, status: "DRAFT" | "ON_ROUT
           transfer: { select: { id: true, folio: true } },
         },
       },
+      waybills: true,
     },
   });
   if (!trip) throw new UserError("El viaje no existe.");
@@ -134,7 +137,31 @@ export function saveTrip(ctx: Ctx, id: string | null, input: TripInput) {
   });
 }
 
-export function startTrip(ctx: Ctx, id: string, odometer: number, confirmed = false) {
+/** Una Carta Porte que hace falta y no está: el chofer no sale y la oficina dice por qué. */
+async function assertWaybill(
+  tx: Tx,
+  ctx: Ctx,
+  { id, waybills }: Awaited<ReturnType<typeof lockTrip>>,
+  reason: string,
+) {
+  const now = (await tripWaybill(ctx, id, tx))!;
+  if (!now.needed || waybills.some((w) => isCurrent(w, now))) return false;
+  const what = waybills.some((w) => w.status === "STAMPED")
+    ? "El viaje cambió después de timbrar su Carta Porte y falta la que la sustituye."
+    : "Falta la Carta Porte de este viaje.";
+  if (!isOffice(ctx)) throw new UserError(`${what} Pide a la oficina que la timbre.`);
+  if (!reason) throw new UserError(`${what} Tímbrala o escribe por qué sale sin ella.`);
+  return true;
+}
+
+export function startTrip(
+  ctx: Ctx,
+  id: string,
+  odometer: number,
+  confirmed = false,
+  /** Por qué sale sin la Carta Porte que necesita. */
+  reason = "",
+) {
   const { companyId } = ctx;
   return db.$transaction(async (tx) => {
     const trip = await lockTrip(tx, ctx, id, "DRAFT");
@@ -164,6 +191,7 @@ export function startTrip(ctx: Ctx, id: string, odometer: number, confirmed = fa
       );
     assertTransfers(await lockTransfers(tx, ctx, transferIds), id);
 
+    const withoutWaybill = await assertWaybill(tx, ctx, trip, reason);
     const warnings: string[] = [];
     const expired = (date: Date | null, what: string) => {
       if (date && expiryState(dateText(date), today()) === "expired")
@@ -190,6 +218,7 @@ export function startTrip(ctx: Ctx, id: string, odometer: number, confirmed = fa
       tripStatus: "ON_ROUTE",
       departOdometer: odometer,
       ...(warnings.length && { accepted: warnings }),
+      ...(withoutWaybill && { withoutWaybill: reason }),
     });
   });
 }
@@ -360,7 +389,14 @@ export function finishTrip(ctx: Ctx, id: string, odometer: number) {
 
 export function cancelTrip(ctx: Ctx, id: string, confirmed = false) {
   return db.$transaction(async (tx) => {
-    const { folio } = await lockTrip(tx, ctx, id, "DRAFT");
+    const { folio, waybills } = await lockTrip(tx, ctx, id, "DRAFT");
+    const live = waybills.find(isLive);
+    if (live)
+      throw new UserError(
+        live.status === "STAMPED"
+          ? `Cancela primero ${live.folio} ante el SAT.`
+          : `Espera a saber qué pasó con ${live.folio}.`,
+      );
     if (!confirmed)
       throw new ConfirmError(`Se cancelará ${folio}; lo que lleva queda listo para otro viaje.`);
     await tx.trip.update({ where: { id }, data: { status: "CANCELLED" } });

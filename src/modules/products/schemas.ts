@@ -93,6 +93,7 @@ export const productSchema = z
       .transform((v) => v || null)
       .default(null),
     specialCargo: z.boolean().default(false),
+    maybeHazardous: z.boolean().default(false),
     unitId: z.string().min(1, "Elige una unidad"),
     categoryId: z.string().transform((v) => v || null),
     isSold: z.boolean(),

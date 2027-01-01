@@ -4,6 +4,7 @@ import { audit } from "@/core/audit";
 import type { Ctx } from "@/core/context";
 import { db, type Tx } from "@/core/db";
 import { ConfirmError, UserError } from "@/core/errors";
+import { Decimal } from "@/core/money";
 import { documentFolio } from "@/core/sequence";
 import { today } from "@/core/dates";
 import type {
@@ -13,6 +14,7 @@ import type {
   SaleInvoiceStatus,
 } from "@/generated/prisma/client";
 import type { Cfdi } from "./cfdi";
+import { can, type Permission } from "@/core/permissions";
 import {
   draft,
   draftGlobal,
@@ -20,11 +22,13 @@ import {
   globalSales,
   globalTotal,
   isLive,
+  local,
   sameTarget,
   type Draft,
   type Target,
 } from "./drafts";
 import type { CancelInput, GlobalInput, StampInput } from "./schemas";
+import { buildWaybillCfdi, type Transfer } from "./waybill-cfdi";
 import { satStatus, swCancel, swEnvironment, swStamp, swToken, type Stamp } from "./sw";
 
 const HOUR = 3_600_000;
@@ -36,6 +40,7 @@ const FOLIOS = {
   PAYMENT: ["paymentInvoice", "CPG/"],
   CREDIT: ["creditInvoice", "NCV/"],
   GLOBAL: ["globalInvoice", "FGL/"],
+  WAYBILL: ["waybill", "CPO/"],
 } as const;
 
 type Store = {
@@ -44,7 +49,7 @@ type Store = {
   rejected?: { id: string; folio: string };
   data: Pick<
     Prisma.SaleInvoiceUncheckedCreateInput,
-    "saleId" | "paymentId" | "returnId" | "replacesId" | "dateFrom" | "dateTo"
+    "saleId" | "paymentId" | "returnId" | "tripId" | "replacesId" | "dateFrom" | "dateTo"
   >;
   log: object;
   build: (folio: string) => Promise<Draft>;
@@ -244,6 +249,50 @@ async function send(ctx: Ctx, invoice: Row, repeated: boolean) {
 
 const LONG = { timeout: 30_000 };
 
+type WaybillOf = { tripId: string; replacesId: string | null };
+
+/** Timbra el traslado de un viaje. `prepare` lo bloquea, lo revisa y dice qué lleva. */
+export async function stampWaybill(
+  ctx: Ctx,
+  { tripId, replacesId }: WaybillOf,
+  prepare: (tx: Tx) => Promise<Transfer>,
+) {
+  const { companyId } = ctx;
+  const invoice = await db.$transaction(async (tx) => {
+    const transfer = await prepare(tx);
+    const issued = await tx.saleInvoice.findMany({ where: { companyId, tripId } });
+    const replaced = issued.find((i) => i.id === replacesId);
+    if (replacesId && replaced?.status !== "STAMPED")
+      throw new UserError("Solo se sustituye un comprobante timbrado y vigente.");
+    const other = issued.find((i) => isLive(i) && i.id !== replacesId);
+    if (other)
+      throw new UserError(
+        other.status === "PENDING"
+          ? `${other.folio} se envió y no se sabe si se timbró. Consúltalo antes de hacer otro.`
+          : other.status === "CANCELLING"
+            ? `Espera a que el SAT cancele ${other.folio}.`
+            : replacesId
+              ? `Cancela primero ${other.folio} ante el SAT.`
+              : `Ya existe ${other.folio}: sustitúyelo.`,
+      );
+    return store(tx, ctx, {
+      kind: "WAYBILL",
+      rejected: issued.find((i) => i.status === "REJECTED" && i.replacesId === replacesId),
+      data: { tripId, replacesId },
+      log: { tripId },
+      build: async (folio) => ({
+        ...buildWaybillCfdi(transfer, {
+          folio,
+          issuedAt: local(new Date()),
+          replacedUuid: replaced?.uuid ?? undefined,
+        }),
+        total: new Decimal(0),
+      }),
+    });
+  }, LONG);
+  return send(ctx, invoice, false);
+}
+
 export async function stampSale(ctx: Ctx, target: Target, input: StampInput) {
   return send(ctx, await db.$transaction((tx) => prepare(tx, ctx, target, input), LONG), false);
 }
@@ -252,9 +301,17 @@ export async function stampGlobal(ctx: Ctx, input: GlobalInput) {
   return send(ctx, await db.$transaction((tx) => prepareGlobal(tx, ctx, input), LONG), false);
 }
 
-async function findInvoice({ companyId }: Ctx, id: string, status: SaleInvoiceStatus) {
+/** Con permiso de facturas de venta o, si es de un viaje, de Carta Porte. */
+async function findInvoice(
+  { companyId, permissions }: Ctx,
+  id: string,
+  status: SaleInvoiceStatus,
+  ...allowed: Permission[]
+) {
   const invoice = await db.saleInvoice.findFirst({ where: { id, companyId } });
   if (!invoice) throw new UserError("El comprobante no existe.");
+  const needed = invoice.kind === "WAYBILL" ? (["waybill.stamp"] as const) : allowed;
+  if (!needed.some((p) => can(permissions, p))) throw new UserError("No tienes permiso.");
   if (invoice.status !== status)
     throw new UserError("El comprobante ya cambió de estado. Recarga la página.");
   return invoice;
@@ -262,7 +319,7 @@ async function findInvoice({ companyId }: Ctx, id: string, status: SaleInvoiceSt
 
 /** Repite un envío sin respuesta, para saber si se timbró. */
 export async function resendInvoice(ctx: Ctx, id: string) {
-  const invoice = await findInvoice(ctx, id, "PENDING");
+  const invoice = await findInvoice(ctx, id, "PENDING", "sale.stamp");
   if (tooOld(invoice.sentAt))
     throw new UserError(
       "Ya pasaron más de 70 horas y repetir el envío podría timbrar dos veces. Búscalo en el portal de SW.",
@@ -272,7 +329,7 @@ export async function resendInvoice(ctx: Ctx, id: string) {
 
 /** Último recurso, cuando ya no es seguro repetir el envío. */
 export async function discardInvoice(ctx: Ctx, id: string, confirmed = false) {
-  const invoice = await findInvoice(ctx, id, "PENDING");
+  const invoice = await findInvoice(ctx, id, "PENDING", "sale.cancelInvoice");
   if (!tooOld(invoice.sentAt)) throw new UserError("Todavía puedes repetir el envío.");
   if (!confirmed)
     throw new ConfirmError(
@@ -284,7 +341,7 @@ export async function discardInvoice(ctx: Ctx, id: string, confirmed = false) {
 
 /** Registra la solicitud y la envía. La factura sigue vigente hasta que el SAT confirme. */
 export async function cancelSaleInvoice(ctx: Ctx, id: string, input: CancelInput) {
-  const found = await findInvoice(ctx, id, "STAMPED");
+  const found = await findInvoice(ctx, id, "STAMPED", "sale.cancelInvoice");
   swToken(found.environment);
   await db.$transaction(async (tx) => {
     // Timbrar bloquea las mismas ventas: no puede aparecer una sustituta mientras tanto.
@@ -294,6 +351,12 @@ export async function cancelSaleInvoice(ctx: Ctx, id: string, input: CancelInput
         ? await paidSales(tx, found.paymentId)
         : (await tx.globalInvoiceSale.findMany({ where: { invoiceId: id } })).map((s) => s.saleId);
     await lockSales(tx, saleIds);
+    if (found.tripId) {
+      await tx.$queryRaw`SELECT 1 FROM "Trip" WHERE "id" = ${found.tripId} FOR UPDATE`;
+      const trip = await tx.trip.findUniqueOrThrow({ where: { id: found.tripId } });
+      if (trip.status === "ON_ROUTE")
+        throw new UserError(`${trip.folio} va en ruta con ella. Espera a que termine.`);
+    }
     const { status, replaces, replacements } = await tx.saleInvoice.findUniqueOrThrow({
       where: { id },
       include: { replaces: true, replacements: true },
@@ -339,7 +402,7 @@ export async function cancelSaleInvoice(ctx: Ctx, id: string, input: CancelInput
  */
 export async function syncCancellation(ctx: Ctx, id: string) {
   const { companyId } = ctx;
-  const invoice = await findInvoice(ctx, id, "CANCELLING");
+  const invoice = await findInvoice(ctx, id, "CANCELLING", "sale.stamp", "sale.cancelInvoice");
   const environment = swEnvironment();
   swToken(invoice.environment);
   const { Emisor, Receptor, Total } = JSON.parse(invoice.payload) as Cfdi;

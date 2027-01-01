@@ -46,7 +46,7 @@ export type Payments = {
 };
 
 /** El cobro de un complemento. */
-export const paymentOf = (cfdi: Cfdi) => cfdi.Complemento?.Any[0]["Pago20:Pagos"].Pago[0];
+export const paymentOf = (cfdi: Cfdi) => cfdi.Complemento?.Any[0]["Pago20:Pagos"]?.Pago[0];
 
 type Input = {
   folio: string;

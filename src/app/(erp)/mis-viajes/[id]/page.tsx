@@ -2,8 +2,16 @@ import { MapPin, Phone } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { pageContext } from "@/core/context";
-import { Evidence, getTrip, NextStep, UndoVisit } from "@/modules/distribution";
+import {
+  Evidence,
+  getTrip,
+  lacksWaybill,
+  NextStep,
+  tripWaybills,
+  UndoVisit,
+} from "@/modules/distribution";
 import { km } from "@/modules/fleet";
+import { PrintLink } from "@/ui/print-link";
 import { Screen } from "../screen";
 
 export default async function MyTripPage({ params }: PageProps<"/mis-viajes/[id]">) {
@@ -14,6 +22,8 @@ export default async function MyTripPage({ params }: PageProps<"/mis-viajes/[id]
   const { status, stops } = trip;
   const onRoute = status === "ON_ROUTE";
   const next = stops.find((s) => s.delivered === null)?.cargoId;
+  const waybills = (await tripWaybills(ctx, id)).filter((w) => w.status === "STAMPED");
+  const lacks = status === "DRAFT" && (await lacksWaybill(ctx, id));
   return (
     <Screen title={trip.folio} back={{ href: "/mis-viajes", label: "Mis viajes" }}>
       <section className="surface flex flex-col gap-1 p-4">
@@ -31,6 +41,18 @@ export default async function MyTripPage({ params }: PageProps<"/mis-viajes/[id]
           </p>
         )}
         {trip.values.notes && <p className="whitespace-pre-wrap">{trip.values.notes}</p>}
+        {lacks && <p className="text-warning">Falta su Carta Porte: la timbra la oficina.</p>}
+        {!lacks &&
+          waybills
+            .filter((w) => !w.replacement)
+            .map((w) => (
+              <div key={w.id} className="flex flex-wrap items-center gap-2">
+                <Link href={`/imprimir/cartas-porte/${w.id}`} className="link">
+                  Carta Porte {w.folio}
+                </Link>
+                <PrintLink href={`/imprimir/cartas-porte/${w.id}`} name={w.folio} />
+              </div>
+            ))}
       </section>
       {status === "DRAFT" && (
         <NextStep size="btn-block" href={`/mis-viajes/${id}/salida`} label="Registrar salida" />

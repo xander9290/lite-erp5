@@ -95,6 +95,7 @@ export async function getProduct({ companyId }: Ctx, id: string): Promise<Produc
       tracking: p.tracking,
       weightKg: p.weightKg?.toString() ?? "",
       specialCargo: p.specialCargo,
+      maybeHazardous: p.maybeHazardous,
       unitId: p.unitId,
       categoryId: p.categoryId ?? "",
       isSold: p.isSold,

@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { hasStorage, sign } from "@/core/cloudinary";
 import type { Ctx } from "@/core/context";
@@ -17,7 +17,15 @@ import {
 import { tripSchema, visitSchema } from "@/modules/distribution/schemas";
 import * as service from "@/modules/distribution/service";
 import * as trips from "@/modules/distribution/trips";
-import { tripWaybill } from "@/modules/distribution/waybill";
+import {
+  getWaybill,
+  lacksWaybill,
+  stampTrip,
+  tripWaybill,
+  tripWaybills,
+} from "@/modules/distribution/waybill";
+import { getSaleInvoice, listSaleInvoices } from "@/modules/invoicing/sale-queries";
+import { cancelSaleInvoice } from "@/modules/invoicing/stamping";
 import * as sales from "@/modules/sales/service";
 import { newCompany } from "./helpers";
 
@@ -475,4 +483,234 @@ test("avisa qué le falta al viaje para su Carta Porte", async () => {
   const limited = (await tripWaybill({ ...a, permissions: ["delivery.read"] }, id))!;
   expect(limited.missing.every((m) => !m.href)).toBe(true);
   expect(await tripWaybill({ ...a, companyId: "otra" }, id)).toBeNull();
+});
+
+/** Un viaje con todos sus datos y SW simulado; guarda lo que se le envía. */
+async function readyTrip(other: object = {}) {
+  const { companyId } = a;
+  const sent: string[] = [];
+  vi.stubEnv("SW_SAPIEN_ENV", "test");
+  vi.stubEnv("SW_SAPIEN_TOKEN", "x");
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    if (url.includes("/cancel/"))
+      return Response.json({
+        status: "success",
+        data: { uuid: { [url.split("/")[6]]: "201" }, acuse: "<Acuse/>" },
+      });
+    if (url.endsWith(".svc"))
+      return new Response(
+        "<a:CodigoEstatus>S</a:CodigoEstatus><a:Estado>Cancelado</a:Estado><a:EstatusCancelacion>Cancelado sin aceptación</a:EstatusCancelacion>",
+      );
+    sent.push(String(init.body));
+    return Response.json({
+      status: "success",
+      data: { uuid: randomUUID(), cfdi: "<cfdi/>", selloCFDI: "SELLO12345678" },
+    });
+  });
+  const rfc = `EKU${randomUUID().slice(0, 9).replace("-", "0").toUpperCase()}`;
+  await db.company.update({
+    where: { id: companyId },
+    data: { taxId: rfc, legalName: "Escuela Kemper", taxRegime: "601", fiscalZip: "42501" },
+  });
+  await db.branch.updateMany({ where: { companyId }, data: { state: "Jalisco", zip: "44100" } });
+  await db.vehicle.update({
+    where: { id: vehicle },
+    data: {
+      satConfig: "C3",
+      grossTons: 12,
+      year: 2024,
+      permitType: "TPXX00",
+      insurer: "Seguros Uno",
+      policyNumber: "P-1",
+    },
+  });
+  await db.driver.update({
+    where: { id: driver },
+    data: { taxId: "VAAM130719H60", licenseNumber: "LIC123" },
+  });
+  const unit = await db.unit.findFirstOrThrow({ where: { companyId, name: "Pieza" } });
+  await db.unit.update({ where: { id: unit.id }, data: { satCode: "H87" } });
+  const product = await db.product.create({
+    data: {
+      companyId,
+      sku: "M",
+      name: "Martillo",
+      type: "GOOD",
+      unitId: unit.id,
+      satCode: "27111602",
+      weightKg: "0.5",
+    },
+  });
+  for (const [i, saleId] of orders.entries()) {
+    await db.sale.update({
+      where: { id: saleId },
+      data: {
+        deliverTo: {
+          label: "Bodega",
+          street: "Uno 1",
+          state: "Nuevo León",
+          zip: "64000",
+          country: "México",
+        },
+      },
+    });
+    await db.saleLine.create({
+      data: {
+        companyId,
+        saleId,
+        productId: product.id,
+        position: 0,
+        name: "Martillo",
+        sku: "M",
+        symbol: "pza",
+        movesStock: true,
+        quantity: i + 2,
+        source: "BASE",
+        sourceName: "",
+        unitPrice: 50,
+        discount: 0,
+        taxes: [],
+        subtotal: 100,
+        total: 100,
+      },
+    });
+  }
+  const values = {
+    departTime: "22:00",
+    federalRoad: "OVER_30",
+    stops: [
+      { cargoId: orders[0], cargoLabel: "", km: "100.5", arrivalTime: "23:30" },
+      { cargoId: orders[1], cargoLabel: "", km: "20", arrivalTime: "01:00" },
+    ],
+    ...other,
+  };
+  const { id } = await save(orders, null, values);
+  return { id, rfc, sent, values, product: product.id };
+}
+
+test("timbra la Carta Porte, la sustituye si el viaje cambia y la cancela", async () => {
+  const { id, rfc, sent, values } = await readyTrip();
+  const stamp = (replacesId: string | null = null) =>
+    stampTrip(a, { tripId: id, replacesId }, true);
+  await expect(stampTrip(a, { tripId: id, replacesId: null })).rejects.toThrow("Se timbrará");
+  expect(await lacksWaybill(a, id)).toBe(true);
+  const { id: first } = await stamp();
+  expect(await lacksWaybill(a, id)).toBe(false);
+
+  const { cfdi, waybill, folio } = (await getWaybill(a, first))!;
+  expect(folio).toBe("CPO/00001");
+  expect(cfdi).toMatchObject({
+    TipoDeComprobante: "T",
+    Moneda: "XXX",
+    SubTotal: "0",
+    Total: "0",
+    LugarExpedicion: "44100",
+    Receptor: { Rfc: rfc, DomicilioFiscalReceptor: "42501", UsoCFDI: "S01" },
+    Conceptos: [{ ClaveProdServ: "27111602", Cantidad: "5", Importe: "0", ObjetoImp: "01" }],
+  });
+  const day = today();
+  expect(waybill).toMatchObject({
+    IdCCP: expect.stringMatching(/^CCC[0-9a-f]{5}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/),
+    TotalDistRec: "120.50",
+    Ubicaciones: [
+      { IDUbicacion: "OR000001", FechaHoraSalidaLlegada: `${day}T22:00:00` },
+      {
+        IDUbicacion: "DE000001",
+        RFCRemitenteDestinatario: "XAXX010101000",
+        FechaHoraSalidaLlegada: `${day}T23:30:00`,
+        Domicilio: { Estado: "NLE", CodigoPostal: "64000" },
+      },
+      { IDUbicacion: "DE000002", FechaHoraSalidaLlegada: `${addDays(day, 1)}T01:00:00` },
+    ],
+    Mercancias: {
+      PesoBrutoTotal: "2.500",
+      NumTotalMercancias: "1",
+      Mercancia: [
+        {
+          PesoEnKg: "2.500",
+          CantidadTransporta: [
+            { Cantidad: "2", IDDestino: "DE000001" },
+            { Cantidad: "3", IDDestino: "DE000002" },
+          ],
+        },
+      ],
+      Autotransporte: { NumPermisoSCT: "Permiso no contemplado en el catálogo" },
+    },
+  });
+  expect(waybill!.Ubicaciones[0]).not.toHaveProperty("DistanciaRecorrida");
+  expect(waybill!.Mercancias.Mercancia[0]).not.toHaveProperty("MaterialPeligroso");
+  expect(sent).toHaveLength(1);
+
+  // No se mezcla con las facturas de venta.
+  expect((await listSaleInvoices(a, params())).total).toBe(0);
+  expect(await getSaleInvoice(a, first)).toBeNull();
+
+  await expect(stamp()).rejects.toThrow("Ya existe CPO/00001");
+  await expect(trips.cancelTrip(a, id, true)).rejects.toThrow("Cancela primero CPO/00001");
+
+  // Las notas no cuentan; otra hora sí.
+  await save(orders, id, { ...values, notes: "Con cuidado" });
+  expect(await lacksWaybill(a, id)).toBe(false);
+  await save(orders, id, { ...values, departTime: "21:00" });
+  expect(await lacksWaybill(a, id)).toBe(true);
+  await expect(trips.startTrip(a, id, 1010)).rejects.toThrow("cambió después");
+  const { id: second } = await stamp(first);
+  expect((await getWaybill(a, second))!.cfdi.CfdiRelacionados).toMatchObject([
+    { TipoRelacion: "04" },
+  ]);
+  expect(await tripWaybills(a, id, await tripWaybill(a, id))).toMatchObject([
+    { folio: "CPO/00002", isCurrent: true, replaces: "CPO/00001" },
+    { folio: "CPO/00001", outdated: false, replacement: "CPO/00002" },
+  ]);
+  await expect(stamp(second)).rejects.toThrow("Cancela primero CPO/00001");
+
+  const reason = { cancelReason: "01", cancelNote: "" } as const;
+  await expect(
+    cancelSaleInvoice({ ...a, permissions: ["sale.cancelInvoice"] }, first, reason),
+  ).rejects.toThrow("No tienes permiso");
+  await cancelSaleInvoice(a, first, reason);
+  expect((await getWaybill(a, first))!.status).toBe("CANCELLED");
+
+  await trips.startTrip(a, id, 1010);
+  await expect(
+    cancelSaleInvoice(a, second, { cancelReason: "03", cancelNote: "" }),
+  ).rejects.toThrow("va en ruta");
+  await expect(stamp(second)).rejects.toThrow("ya no es un borrador");
+
+  // Otro chofer u otra empresa no la ven.
+  expect(await getWaybill({ ...a, permissions: ["delivery.drive"] }, second)).toBeNull();
+  expect(await getWaybill({ ...a, companyId: "otra" }, second)).toBeNull();
+});
+
+test("sin la Carta Porte que necesita, el chofer no sale y la oficina dice por qué", async () => {
+  const { id, product } = await readyTrip();
+  const member = await db.membership.findFirstOrThrow({ where: { companyId: a.companyId } });
+  await db.driver.update({ where: { id: driver }, data: { membershipId: member.id } });
+  const mine = { ...a, permissions: ["delivery.drive"] } as Ctx;
+  await expect(trips.startTrip(mine, id, 1010, true, "Prisa")).rejects.toThrow("Pide a la oficina");
+  await expect(trips.startTrip(a, id, 1010)).rejects.toThrow("escribe por qué");
+
+  const stamp = () => stampTrip(a, { tripId: id, replacesId: null }, true);
+  await db.product.update({ where: { id: product }, data: { specialCargo: true } });
+  await expect(stamp()).rejects.toThrow("material peligroso");
+  await db.product.update({
+    where: { id: product },
+    data: { specialCargo: false, maybeHazardous: true },
+  });
+  await db.driver.update({ where: { id: driver }, data: { licenseNumber: null } });
+  await expect(stamp()).rejects.toThrow("Beto: número de licencia");
+
+  await trips.startTrip(a, id, 1010, false, "No hay sistema");
+  const logs = await db.auditLog.findMany({ where: { companyId: a.companyId, entityId: id } });
+  expect(JSON.stringify(logs)).toContain("No hay sistema");
+});
+
+test("sin carretera federal timbra un traslado sin Carta Porte, y es opcional", async () => {
+  const { id } = await readyTrip({ federalRoad: "NO_FEDERAL" });
+  expect(await lacksWaybill(a, id)).toBe(false);
+  const { id: waybill } = await stampTrip(a, { tripId: id, replacesId: null }, true);
+  const found = (await getWaybill(a, waybill))!;
+  expect(found.cfdi.Complemento).toBeUndefined();
+  expect(found.cfdi).toMatchObject({ TipoDeComprobante: "T", Conceptos: [{ Cantidad: "5" }] });
+  await trips.startTrip(a, id, 1010);
 });

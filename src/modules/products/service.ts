@@ -176,7 +176,11 @@ export function saveProduct(ctx: Ctx, id: string | null, input: ProductInput, co
 
     const data = {
       ...fields,
-      ...(input.type === "SERVICE" && { weightKg: null, specialCargo: false }),
+      ...(input.type === "SERVICE" && {
+        weightKg: null,
+        specialCargo: false,
+        maybeHazardous: false,
+      }),
       sku: input.sku || before?.sku || (await nextSku(tx, companyId)),
       price: newPrice,
       custom: await resolveCustom(tx, ctx, "PRODUCT", input.custom, before?.custom),

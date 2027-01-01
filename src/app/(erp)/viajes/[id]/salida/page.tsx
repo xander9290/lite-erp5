@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { pageContext } from "@/core/context";
-import { getTrip, OdometerForm } from "@/modules/distribution";
+import { getTrip, lacksWaybill, OdometerForm } from "@/modules/distribution";
 import { Sheet } from "@/ui/sheet";
 
 export default async function DepartPage({ params }: PageProps<"/viajes/[id]/salida">) {
@@ -16,7 +16,11 @@ export default async function DepartPage({ params }: PageProps<"/viajes/[id]/sal
       ]}
       title="Registrar salida"
     >
-      <OdometerForm id={id} odometer={trip.odometer?.toString() ?? ""} />
+      <OdometerForm
+        id={id}
+        odometer={trip.odometer?.toString() ?? ""}
+        withoutWaybill={await lacksWaybill(ctx, id)}
+      />
     </Sheet>
   );
 }

@@ -8,7 +8,8 @@ import {
   getTrip,
   NextStep,
   tripWaybill,
-  WaybillNotice,
+  tripWaybills,
+  WaybillSheet,
   TripForm,
   UndoStart,
   UndoVisit,
@@ -30,11 +31,19 @@ export default async function TripPage({ params }: PageProps<"/viajes/[id]">) {
   const canWrite = can(ctx.permissions, "delivery.write");
   const canFleet = can(ctx.permissions, "fleet.read");
   const onRoute = status === "ON_ROUTE" && canWrite;
-  const waybill = status === "DRAFT" && (await tripWaybill(ctx, id));
+  const now = status === "DRAFT" ? await tripWaybill(ctx, id) : null;
   const next = stops.find((s) => s.delivered === null)?.cargoId;
   return (
     <Sheet
-      below={waybill && <WaybillNotice {...waybill} />}
+      below={
+        <WaybillSheet
+          tripId={id}
+          now={now}
+          waybills={await tripWaybills(ctx, id, now)}
+          canStamp={can(ctx.permissions, "waybill.stamp")}
+          onRoute={status === "ON_ROUTE"}
+        />
+      }
       create={canWrite && "/viajes/nuevo"}
       trail={[{ href: "/viajes", label: "Viajes" }]}
       title={trip.folio}

@@ -67,6 +67,10 @@ export const SPECIAL = {
     needs: ["sale.read", "saleInvoice.read"],
   },
   "delivery.drive": { label: "Ver sus viajes como chofer y registrar sus entregas", needs: [] },
+  "waybill.stamp": {
+    label: "Timbrar, sustituir y cancelar Cartas Porte",
+    needs: ["delivery.read"],
+  },
   "sale.margin": { label: "Ver costos y márgenes en ventas", needs: ["sale.read"] },
 } as const;
 

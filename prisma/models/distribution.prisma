@@ -13,17 +13,17 @@ enum FederalRoad {
 }
 
 model Trip {
-  id             String       @id @default(uuid())
+  id             String        @id @default(uuid())
   companyId      String
-  company        Company      @relation(fields: [companyId], references: [id])
+  company        Company       @relation(fields: [companyId], references: [id])
   folio          String
-  status         TripStatus   @default(DRAFT)
+  status         TripStatus    @default(DRAFT)
   vehicleId      String
-  vehicle        Vehicle      @relation(fields: [vehicleId, companyId], references: [id, companyId], onDelete: Restrict)
+  vehicle        Vehicle       @relation(fields: [vehicleId, companyId], references: [id, companyId], onDelete: Restrict)
   driverId       String
-  driver         Driver       @relation(fields: [driverId, companyId], references: [id, companyId], onDelete: Restrict)
-  date           DateTime     @db.Date
-  notes          String       @default("")
+  driver         Driver        @relation(fields: [driverId, companyId], references: [id, companyId], onDelete: Restrict)
+  date           DateTime      @db.Date
+  notes          String        @default("")
   /// Salida estimada, como "08:30".
   departTime     String?
   federalRoad    FederalRoad?
@@ -31,9 +31,11 @@ model Trip {
   departOdometer Int?
   returnedAt     DateTime?
   returnOdometer Int?
-  createdAt      DateTime     @default(now())
-  updatedAt      DateTime     @updatedAt
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
   stops          TripStop[]
+  /// Sus Cartas Porte, vigentes o no.
+  waybills       SaleInvoice[]
 
   @@unique([companyId, folio])
   @@unique([id, companyId])

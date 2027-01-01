@@ -45,6 +45,7 @@ export function ProductForm({ id, product, options, customFields, canPrice, read
     tracking: "NONE",
     weightKg: "",
     specialCargo: false,
+    maybeHazardous: false,
     unitId: "",
     categoryId: "",
     isSold: true,
@@ -150,6 +151,13 @@ export function ProductForm({ id, product, options, customFields, canPrice, read
           type: "checkbox",
           when: isGood,
           help: "Su Carta Porte pide más datos y todavía no se timbra.",
+        },
+        {
+          name: "maybeHazardous",
+          label: "Clave que puede ser peligrosa",
+          type: "checkbox",
+          when: (form) => isGood(form) && !form.watch("specialCargo"),
+          help: "Su clave SAT dice “0,1” en material peligroso: la Carta Porte declara que no lo es.",
         },
         {
           name: "units",

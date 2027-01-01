@@ -25,7 +25,7 @@ const localTime = new Intl.DateTimeFormat("sv-SE", {
   timeStyle: "medium",
 });
 /** Hora de México, como "2026-12-31T09:30:00". */
-const local = (date: Date) => localTime.format(date).replace(" ", "T");
+export const local = (date: Date) => localTime.format(date).replace(" ", "T");
 
 export const isLive = (i: { status: SaleInvoiceStatus }) =>
   i.status !== "REJECTED" && i.status !== "CANCELLED";

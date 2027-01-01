@@ -1,6 +1,7 @@
 import { Decimal, formatMoney } from "@/core/money";
 import type { SatTax } from "@/generated/prisma/enums";
 import type { Payments } from "./payment-cfdi";
+import type { Waybill } from "./waybill-cfdi";
 
 /** CFDI 4.0, con la forma que recibe el servicio JSON de SW sapien. */
 type TaxNode = {
@@ -22,15 +23,15 @@ export type Cfdi = {
   Sello: "";
   NoCertificado: "";
   Certificado: "";
-  /** Vacías en un complemento de pago. */
+  /** Vacías en un complemento de pago y en un traslado. */
   FormaPago?: string;
   MetodoPago?: "PUE" | "PPD";
   SubTotal: string;
   Descuento?: string;
   Moneda: "MXN" | "XXX";
   Total: string;
-  /** Ingreso, egreso o pago. */
-  TipoDeComprobante: "I" | "E" | "P";
+  /** Ingreso, egreso, pago o traslado. */
+  TipoDeComprobante: "I" | "E" | "P" | "T";
   Exportacion: "01";
   LugarExpedicion: string;
   InformacionGlobal?: { Periodicidad: string; Meses: string; Año: string };
@@ -62,7 +63,9 @@ export type Cfdi = {
     Traslados?: TaxNode[];
     TotalImpuestosTrasladados?: string;
   };
-  Complemento?: { Any: [{ "Pago20:Pagos": Payments }] };
+  Complemento?: {
+    Any: [{ "Pago20:Pagos"?: Payments; "cartaporte31:CartaPorte"?: Waybill }];
+  };
 };
 
 type Text = string | null;
@@ -117,7 +120,7 @@ const SAT_CODES = { ISR: "001", IVA: "002", IVA_EXEMPT: "002", IEPS: "003" };
 const zero = new Decimal(0);
 const money = (n: Decimal) => n.toFixed(2);
 /** El SAT no admite "|" ni espacios repetidos. */
-const clean = (text: Text, max: number) =>
+export const clean = (text: Text, max: number) =>
   (text ?? "")
     .replace(/[|\s]+/g, " ")
     .trim()

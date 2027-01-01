@@ -630,7 +630,7 @@ test("cada cobro de una factura a crédito lleva su complemento, en orden", asyn
     ImpSaldoAnt: "213.20",
     ImpSaldoInsoluto: "0.00",
   });
-  expect(last().Complemento!.Any[0]["Pago20:Pagos"].Totales).toEqual({
+  expect(last().Complemento!.Any[0]["Pago20:Pagos"]!.Totales).toEqual({
     TotalTrasladosBaseIVA16: "183.79",
     TotalTrasladosImpuestoIVA16: "29.41",
     MontoTotalPagos: "213.20",
@@ -688,7 +688,7 @@ test("un cobro de varias facturas lleva un solo complemento", async () => {
   const [total] = node.ImpuestosP!.TrasladosP!;
   const parts = node.DoctoRelacionado.map((d) => d.ImpuestosDR!.TrasladosDR![0]);
   expect(total.BaseP).toBe(parts.reduce((sum, t) => sum.plus(t.BaseDR), new Decimal(0)).toFixed(6));
-  expect(last().Complemento!.Any[0]["Pago20:Pagos"].Totales.MontoTotalPagos).toBe("413.20");
+  expect(last().Complemento!.Any[0]["Pago20:Pagos"]!.Totales.MontoTotalPagos).toBe("413.20");
   expect((await missingComplements(a)).has(paid.id)).toBe(false);
   await expect(complement(paid.id)).rejects.toThrow("Ya existe");
   await expect(sales.cancelPayment(a, paid.id, true)).rejects.toThrow("Cancela primero");

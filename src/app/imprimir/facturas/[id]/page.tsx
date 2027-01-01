@@ -4,8 +4,9 @@ import { formatMoney } from "@/core/money";
 import { CFDI_USES, PAYMENT_FORMS, TAX_REGIMES } from "@/core/sat";
 import { cfdiTotals, getSaleInvoice, paymentTaxes, SALE_INVOICE_KINDS } from "@/modules/invoicing";
 import { PrintDocument } from "@/ui/print-document";
+import { SealSection } from "../../seal-section";
 
-const TYPES = { I: "I · Ingreso", E: "E · Egreso", P: "P · Pago" };
+const TYPES = { I: "I · Ingreso", E: "E · Egreso", P: "P · Pago", T: "T · Traslado" };
 const RELATIONS = {
   "01": "Acredita la factura",
   "03": "Devolución de la factura",
@@ -20,11 +21,6 @@ export default async function PrintInvoicePage({ params }: PageProps<"/imprimir/
   const { cfdi, stamp, payment } = invoice;
   const form = payment?.FormaDePagoP ?? cfdi.FormaPago;
   const { Emisor, Receptor } = cfdi;
-  const seals = [
-    ["Sello digital del CFDI", stamp.selloCFDI],
-    ["Sello del SAT", stamp.selloSAT],
-    ["Cadena original del timbre", stamp.cadenaOriginalSAT],
-  ].filter(([, value]) => value);
   return (
     <PrintDocument
       company={{ name: Emisor.Nombre, taxId: Emisor.Rfc }}
@@ -98,41 +94,7 @@ export default async function PrintInvoicePage({ params }: PageProps<"/imprimir/
           : cfdiTotals(cfdi)
       }
     >
-      <section className="mt-6 flex break-inside-avoid gap-4 border-t border-base-300 pt-4 text-[0.6rem]">
-        {stamp.qrCode && (
-          // eslint-disable-next-line @next/next/no-img-element -- es un dato, no un archivo
-          <img
-            src={`data:image/png;base64,${stamp.qrCode}`}
-            alt="Código QR para verificar la factura en el SAT"
-            className="size-32 shrink-0"
-          />
-        )}
-        <dl className="min-w-0 space-y-1 break-all">
-          <div>
-            <dt className="font-semibold">Folio fiscal</dt>
-            <dd className="text-xs">{invoice.uuid}</dd>
-          </div>
-          <div>
-            <dt className="font-semibold">
-              Certificados del emisor y del SAT, y fecha del timbrado
-            </dt>
-            <dd>
-              {[stamp.noCertificadoCFDI, stamp.noCertificadoSAT, stamp.fechaTimbrado]
-                .filter(Boolean)
-                .join(" · ")}
-            </dd>
-          </div>
-          {seals.map(([label, value]) => (
-            <div key={label}>
-              <dt className="font-semibold">{label}</dt>
-              <dd>{value}</dd>
-            </div>
-          ))}
-        </dl>
-      </section>
-      <p className="mt-4 text-center text-xs">
-        Este documento es una representación impresa de un CFDI.
-      </p>
+      <SealSection uuid={invoice.uuid} stamp={stamp} />
     </PrintDocument>
   );
 }

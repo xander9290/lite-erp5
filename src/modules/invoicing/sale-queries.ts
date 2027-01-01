@@ -45,7 +45,8 @@ export async function listSaleInvoices({ companyId }: Ctx, params: ListParams) {
   const where = {
     companyId,
     ...status,
-    kind,
+    // Los traslados se ven en su viaje.
+    kind: kind ?? { not: "WAYBILL" as const },
     sentAt: inDays(params),
     ...(q && {
       OR: [
@@ -99,10 +100,12 @@ export async function listSaleInvoices({ companyId }: Ctx, params: ListParams) {
 }
 
 /** Sin permiso de ver Facturación solo se abren los comprobantes de las ventas de su sucursal. */
-const opened = (ctx: Ctx) =>
-  can(ctx.permissions, "saleInvoice.read")
-    ? {}
-    : { sale: { is: { warehouse: openedBranch(ctx) } } };
+const opened = (ctx: Ctx) => ({
+  kind: { not: "WAYBILL" as const },
+  ...(!can(ctx.permissions, "saleInvoice.read") && {
+    sale: { is: { warehouse: openedBranch(ctx) } },
+  }),
+});
 
 /** Comprobantes de una venta y los que se pueden timbrar. */
 export async function saleInvoices(ctx: Ctx, saleId: string) {
@@ -409,12 +412,15 @@ export async function getSaleInvoice(ctx: Ctx, id: string) {
 }
 
 /** XML timbrado o acuse de cancelación, para descargarlo. */
+export const fileOf = (folio: string, content: string, receipt: boolean) => ({
+  name: `${folio.replaceAll("/", "-")}${receipt ? "-acuse" : ""}.xml`,
+  content,
+});
+
 export async function invoiceFile(ctx: Ctx, id: string, receipt: boolean) {
   const i = await db.saleInvoice.findFirst({
     where: { id, companyId: ctx.companyId, ...opened(ctx) },
   });
   const content = receipt ? i?.receipt : i?.xml;
-  return i && content
-    ? { name: `${i.folio.replaceAll("/", "-")}${receipt ? "-acuse" : ""}.xml`, content }
-    : null;
+  return i && content ? fileOf(i.folio, content, receipt) : null;
 }
