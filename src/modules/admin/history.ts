@@ -168,7 +168,7 @@ export function history(entries: HistoryEntry[], names: Record<string, string> =
   };
   return entries.map(({ action, data: raw }) => {
     const data = isObject(raw) ? raw : {};
-    const { status, closed, accepted, tiers, previous, percent } = data;
+    const { status, closed, received, accepted, tiers, previous, percent } = data;
     const changes: Change[] = [];
     if (Array.isArray(accepted))
       changes.push({ label: "Avisos aceptados", to: accepted.map(String).join(" ") });
@@ -208,15 +208,19 @@ export function history(entries: HistoryEntry[], names: Record<string, string> =
     const did =
       action === "create"
         ? "Creó"
-        : status === "CONFIRMED"
-          ? "Confirmó"
-          : status === "CANCELLED"
-            ? "Canceló"
-            : closed === undefined
-              ? "Modificó"
-              : closed
-                ? "Cerró"
-                : "Reabrió";
+        : received
+          ? "Recibió"
+          : status === "SENT"
+            ? "Envió"
+            : status === "CONFIRMED"
+              ? "Confirmó"
+              : status === "CANCELLED"
+                ? "Canceló"
+                : closed === undefined
+                  ? "Modificó"
+                  : closed
+                    ? "Cerró"
+                    : "Reabrió";
     return { did, changes };
   });
 }

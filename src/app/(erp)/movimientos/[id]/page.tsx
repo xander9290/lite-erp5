@@ -1,3 +1,5 @@
+import { PackageCheck } from "lucide-react";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { pageContext } from "@/core/context";
 import { can } from "@/core/permissions";
@@ -23,13 +25,26 @@ export default async function StockDocumentPage({ params }: PageProps<"/movimien
   const { id } = await params;
   const document = await getDocument(ctx, id);
   if (!document) notFound();
-  const { folio, status, automatic, branchId, values, codes, moves, sale, purchase } = document;
+  const { folio, status, automatic, branchId, toBranchId, values, codes, moves } = document;
+  const { sale, purchase, pending, receivedAt } = document;
   const isMine = ctx.branchIds.includes(branchId);
   const canWrite = isMine && can(ctx.permissions, "stock.write");
   const canConfirm = isMine && can(ctx.permissions, "stock.confirm");
   const showCost = can(ctx.permissions, "stock.cost");
   const slug = Object.entries(DOCUMENT_TYPES).find(([, t]) => t.type === values.type)![0];
   const isDraft = status === "DRAFT";
+  const isSent = status === "SENT";
+  /** A otra sucursal: sale y queda en tránsito hasta que allá lo reciben. */
+  const crosses =
+    isSent || !!receivedAt || (status !== "CONFIRMED" && !!toBranchId && toBranchId !== branchId);
+  const arrived = moves.some((m) => m.quantity.startsWith("+"));
+  const canReceive =
+    isSent && ctx.branchIds.includes(toBranchId!) && can(ctx.permissions, "stock.confirm");
+  const steps = !crosses
+    ? ["Borrador", STATUSES[isDraft ? "CONFIRMED" : status]]
+    : status !== "CANCELLED"
+      ? ["Borrador", "En tránsito", "Recibido"]
+      : ["Borrador", ...(moves.length ? ["En tránsito"] : []), "Cancelado"];
   const lineLots = values.lines.some((l) => l.lotCode);
   const hasLocations = moves.some((m) => m.location);
   const hasLots = moves.some((m) => m.lot);
@@ -37,6 +52,21 @@ export default async function StockDocumentPage({ params }: PageProps<"/movimien
     <Sheet
       below={
         <>
+          {isSent && arrived && (
+            <Sheet title="Falta por recibir">
+              <Rows
+                rows={pending.map((p) => ({ ...p, id: p.key }))}
+                columns={[
+                  { label: "Producto", render: (p) => p.name },
+                  {
+                    label: "Cantidad",
+                    render: (p) => `${p.quantity} ${p.symbol}`,
+                    numeric: true,
+                  },
+                ]}
+              />
+            </Sheet>
+          )}
           {!isDraft && moves.length > 0 && (
             <Sheet title="Lo que se registró">
               <Rows
@@ -65,8 +95,8 @@ export default async function StockDocumentPage({ params }: PageProps<"/movimien
         <>
           <Steps
             cancelled={status === "CANCELLED"}
-            steps={["Borrador", STATUSES[status === "DRAFT" ? "CONFIRMED" : status]]}
-            current={isDraft ? 0 : 1}
+            steps={steps}
+            current={isDraft ? 0 : isSent ? 1 : steps.length - 1}
           />
           <Related
             items={[
@@ -96,20 +126,34 @@ export default async function StockDocumentPage({ params }: PageProps<"/movimien
           canCost={showCost}
           canConfirm={canConfirm}
           canCancel
+          confirmLabel={crosses ? "Enviar" : undefined}
+          branches={ctx.company.branches.length > 1}
         />
       ) : (
         <>
           <SheetActions>
+            {canReceive && (
+              <Link href={`/movimientos/${id}/recibir`} className="btn btn-primary btn-sm">
+                <PackageCheck size={15} aria-hidden="true" />
+                Recibir
+              </Link>
+            )}
             <DocumentActions
               id={id}
               canConfirm={isDraft && canConfirm}
-              canCancel={!automatic && status === "CONFIRMED" && canConfirm}
+              canCancel={
+                !automatic && !receivedAt && (isSent || status === "CONFIRMED") && canConfirm
+              }
+              confirmLabel={crosses ? "Enviar" : undefined}
+              cancelLabel={isSent ? (arrived ? "Cerrar traspaso" : "Cancelar envío") : undefined}
             />
           </SheetActions>
           <Facts
             items={[
               [values.type === "TRANSFER" ? "Sale de" : "Almacén", document.warehouse],
               ["Entra a", document.toWarehouse],
+              ["Salió", crosses && document.sentAt],
+              ["Recibido", receivedAt],
               [values.type === "TRANSFER" ? "Notas" : "Motivo", values.reason],
             ]}
           />

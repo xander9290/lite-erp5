@@ -54,6 +54,8 @@ enum StockDocumentType {
 
 enum StockDocumentStatus {
   DRAFT
+  /// Traspaso a otra sucursal que ya salió y no termina de llegar.
+  SENT
   CONFIRMED
   CANCELLED
 }
@@ -73,7 +75,10 @@ model StockDocument {
   reason         String              @default("")
   /// La generó otro módulo, como Ventas, y solo se cancela desde ahí.
   automatic      Boolean             @default(false)
+  /// Cuando movió existencias; en un traspaso a otra sucursal, cuando salió.
   confirmedAt    DateTime?
+  /// En un traspaso a otra sucursal, cuando terminó de recibirse.
+  receivedAt     DateTime?
   cancelledAt    DateTime?
   createdAt      DateTime            @default(now())
   updatedAt      DateTime            @updatedAt

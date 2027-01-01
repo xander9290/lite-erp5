@@ -5,10 +5,12 @@ import { PICK_STEPS } from "@/core/shipping";
 import { ConfirmActions } from "@/ui/confirm-actions";
 import { Form, type Option } from "@/ui/form";
 import { LocationCell, type LocationOption } from "@/ui/location-cell";
+import { SearchField } from "@/ui/search-field";
 import {
   cancelDocument,
   confirmDocument,
   findGoods,
+  receiveTransfer,
   saveDocument,
   saveLocation,
   saveMinimums,
@@ -17,10 +19,12 @@ import {
 import {
   documentSchema,
   minimumsSchema,
+  receiveSchema,
   singleLocationSchema,
   warehouseSchema,
   type DocumentValues,
   type LocationValues,
+  type ReceiveValues,
   type WarehouseValues,
 } from "../schemas";
 
@@ -172,11 +176,21 @@ type DocumentActionsProps = {
   id: string;
   canConfirm?: boolean;
   canCancel?: boolean;
+  /** Lo que se dice al confirmar y al cancelar, si no es lo común. */
+  confirmLabel?: string;
+  cancelLabel?: string;
   /** Con cambios sin guardar se confirmaría algo distinto a lo que se ve. */
   disabled?: boolean;
 };
 
-export function DocumentActions({ id, canConfirm, canCancel, disabled }: DocumentActionsProps) {
+export function DocumentActions({
+  id,
+  canConfirm,
+  canCancel,
+  confirmLabel = "Confirmar",
+  cancelLabel = "Cancelar movimiento",
+  disabled,
+}: DocumentActionsProps) {
   return (
     <ConfirmActions
       disabled={disabled}
@@ -185,8 +199,8 @@ export function DocumentActions({ id, canConfirm, canCancel, disabled }: Documen
         ...(canConfirm
           ? [
               {
-                label: "Confirmar",
-                accept: "Confirmar de todos modos",
+                label: confirmLabel,
+                accept: `${confirmLabel} de todos modos`,
                 icon: <Check size={15} aria-hidden="true" />,
                 run: (confirmed: boolean) => confirmDocument({ id, confirmed }),
               },
@@ -195,8 +209,8 @@ export function DocumentActions({ id, canConfirm, canCancel, disabled }: Documen
         ...(canCancel
           ? [
               {
-                label: "Cancelar movimiento",
-                accept: "Sí, cancelar movimiento",
+                label: cancelLabel,
+                accept: `Sí, ${cancelLabel.toLowerCase()}`,
                 danger: true,
                 icon: <Ban size={15} aria-hidden="true" />,
                 run: (confirmed: boolean) => cancelDocument({ id, confirmed }),
@@ -221,6 +235,9 @@ type DocumentFormProps = {
   canCost: boolean;
   canConfirm?: boolean;
   canCancel?: boolean;
+  confirmLabel?: string;
+  /** La empresa tiene varias sucursales. */
+  branches?: boolean;
 };
 
 export function DocumentForm({
@@ -233,6 +250,8 @@ export function DocumentForm({
   canCost,
   canConfirm,
   canCancel,
+  confirmLabel,
+  branches,
 }: DocumentFormProps) {
   const emptyRow = {
     productId: "",
@@ -290,6 +309,9 @@ export function DocumentForm({
                 label: "Entra a",
                 type: "search" as const,
                 options: destinations,
+                help: branches
+                  ? "A otra sucursal queda en tránsito hasta que allá lo reciban."
+                  : undefined,
                 onChoose: clear("toLocationId"),
               },
             ]
@@ -358,6 +380,7 @@ export function DocumentForm({
             id={document.id}
             canConfirm={canConfirm}
             canCancel={canCancel}
+            confirmLabel={confirmLabel}
             disabled={isDirty}
           />
         ))
@@ -372,6 +395,85 @@ const LOCATION_HELP = {
   TRANSFER: "Para cambiar de ubicación, elige el mismo almacén en los dos campos.",
   ADJUST: "Cuenta cada ubicación en su propia línea.",
 };
+
+type ReceiveFormProps = {
+  id: string;
+  /** Las del almacén que recibe; vacío si no las usa. */
+  locations: Option[];
+  /** Lo que sigue en camino. */
+  lines: {
+    key: string;
+    name: string;
+    quantity: string;
+    symbol: string;
+    decimals: boolean;
+    locationId: string;
+  }[];
+};
+
+/** Lo que llegó de un traspaso de otra sucursal. */
+export function ReceiveForm({ id, locations, lines }: ReceiveFormProps) {
+  return (
+    <Form
+      schema={receiveSchema}
+      submitLabel="Recibir"
+      // Lo normal es que llegue todo: se puede guardar sin cambiar nada.
+      submitClean
+      defaultValues={{
+        lines: lines.map(({ key, quantity, locationId }) => ({ key, quantity, locationId })),
+      }}
+      fields={[
+        {
+          name: "lines",
+          label: "Lo que llegó",
+          type: "lines",
+          emptyRow: { key: "", quantity: "", locationId: "" },
+          columns: [
+            {
+              name: "key",
+              label: "Producto",
+              width: "min-w-56",
+              options: lines.map((l) => ({
+                value: l.key,
+                label: `${l.name} · vienen ${l.quantity} ${l.symbol}`,
+              })),
+            },
+            {
+              name: "quantity",
+              label: "Cantidad",
+              type: "quantity",
+              places: (row, form) =>
+                lines.find((l) => l.key === form.getValues(`lines.${row}.key`))?.decimals === false
+                  ? 0
+                  : 4,
+            },
+            ...(locations.length
+              ? [
+                  {
+                    name: "locationId",
+                    label: "Ubicación",
+                    width: "min-w-40",
+                    render: (row: number, form: UseFormReturn<ReceiveValues>) => (
+                      <SearchField
+                        form={form}
+                        name={`lines.${row}.locationId`}
+                        options={locations}
+                        accessibleLabel={`Ubicación, fila ${row + 1}`}
+                        invalid={false}
+                      />
+                    ),
+                  },
+                ]
+              : []),
+          ],
+          help: `Corrige la cantidad o quita lo que no llegó; lo que falte sigue en tránsito.${locations.length ? " Si un producto va en varias ubicaciones, agrega una línea por cada una." : ""}`,
+        },
+      ]}
+      onSubmit={(values, confirmed) => receiveTransfer({ id, values, confirmed })}
+      successHref={`/movimientos/${id}`}
+    />
+  );
+}
 
 type MinimumsFormProps = {
   productId: string;

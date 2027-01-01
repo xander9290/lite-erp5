@@ -4,6 +4,7 @@ import { UserError } from "@/core/errors";
 import { Decimal } from "@/core/money";
 import { allocate } from "./locations";
 import { reservedRows } from "./reserved";
+import { transitRows } from "./transit";
 
 export type NewMove = {
   productId: string;
@@ -22,6 +23,8 @@ type Place = Pick<NewMove, "productId" | "warehouseId" | "lotId">;
 type MoveOptions = {
   /** Falso cuando la mercancía solo cambia de lugar. */
   revalue?: boolean;
+  /** Sale a otra sucursal o llega de ella: en el camino sigue siendo de la empresa. */
+  transit?: boolean;
   /** Dentro del mismo almacén: no cambia su existencia ni lo disponible. */
   internal?: boolean;
   /** Registra lo contado: no compensa el faltante que hubiera sin ubicación. */
@@ -45,7 +48,7 @@ export async function openStock(
   // En orden fijo, para que dos movimientos simultáneos no se bloqueen entre sí.
   await tx.$queryRaw`SELECT 1 FROM "Warehouse" WHERE "id" = ANY(${warehouseIds}) ORDER BY "id" FOR SHARE`;
   await tx.$queryRaw`SELECT 1 FROM "Product" WHERE "id" = ANY(${productIds}) ORDER BY "id" FOR UPDATE`;
-  const [warehouses, products, sums, reserved, locations, usual] = await Promise.all([
+  const [warehouses, products, sums, reserved, onTheWay, locations, usual] = await Promise.all([
     tx.warehouse.findMany({ where: { companyId, id: { in: warehouseIds } } }),
     tx.product.findMany({
       where: { companyId, id: { in: productIds } },
@@ -57,6 +60,7 @@ export async function openStock(
       _sum: { quantity: true },
     }),
     reservedRows(tx, companyId, productIds),
+    transitRows(tx, companyId, productIds),
     tx.location.findMany({ where: { companyId, warehouseId: { in: warehouseIds } } }),
     tx.stockMinimum.findMany({
       where: { companyId, productId: { in: productIds }, location: { active: true } },
@@ -74,13 +78,16 @@ export async function openStock(
   const get = (k: string, from = balances) => from.get(k) ?? new Decimal(0);
   const place = ({ productId, warehouseId, lotId }: Place) =>
     lotId ? key(productId, warehouseId, lotId) : key(productId, warehouseId);
-  /** Cada movimiento cuenta en cuatro saldos: producto y lote, en total y por almacén. */
-  const add = (m: Place, quantity: Decimal, to = balances) => {
-    const keys = [key(m.productId), key(m.productId, m.warehouseId)];
-    if (m.lotId)
-      keys.push(key(m.productId, "lot", m.lotId), key(m.productId, m.warehouseId, m.lotId));
+  const count = (keys: string[], quantity: Decimal, to: typeof balances) => {
     for (const k of keys) to.set(k, get(k, to).plus(quantity));
   };
+  const inCompany = ({ productId, lotId }: Omit<Place, "warehouseId">) =>
+    lotId ? [key(productId), key(productId, "lot", lotId)] : [key(productId)];
+  const inWarehouse = (m: Place) =>
+    m.lotId ? [key(m.productId, m.warehouseId), place(m)] : [place(m)];
+  /** Cada movimiento cuenta en cuatro saldos: producto y lote, en total y por almacén. */
+  const add = (m: Place, quantity: Decimal, to = balances) =>
+    count([...inCompany(m), ...inWarehouse(m)], quantity, to);
   /** Lo que hay en cada ubicación (`null`, sin ubicación) por producto, almacén y lote. */
   const spots = new Map<string, Map<string | null, Decimal>>();
   const spotsOf = (m: Place) => {
@@ -94,6 +101,7 @@ export async function openStock(
     spotsOf(s).set(s.locationId, quantity);
   }
   for (const r of reserved) add(r, r.quantity, held);
+  for (const t of onTheWay) count(inCompany(t), t.quantity, balances);
 
   const find = (m: Place) => {
     const product = products.find((p) => p.id === m.productId);
@@ -197,13 +205,14 @@ export async function openStock(
     },
 
     move(m: NewMove, options: MoveOptions = {}) {
-      const { revalue = true, internal } = options;
+      const { revalue = true, internal, transit } = options;
       const { product } = find(m);
       const before = get(key(m.productId));
       const cost = costs.get(m.productId)!;
       const unitCost = m.unitCost ?? cost;
       if (m.quantity.isNegative() && !internal) check(m, m.quantity.abs());
-      add(m, m.quantity);
+      if (transit) count(inWarehouse(m), m.quantity, balances);
+      else add(m, m.quantity);
       if (product.tracking === "SERIAL" && get(key(m.productId, "lot", m.lotId)).greaterThan(1))
         throw new UserError(`${product.name}: esa serie ya está en existencia.`);
 

@@ -48,6 +48,7 @@ export const DOCUMENT_TYPES = {
 
 export const STATUSES = {
   DRAFT: "Borrador",
+  SENT: "En tránsito",
   CONFIRMED: "Confirmado",
   CANCELLED: "Cancelado",
 } as const;
@@ -132,6 +133,21 @@ export const relocateSchema = z.object({
   quantity: quantity.refine((v) => Number(v) > 0, "Escribe una cantidad mayor que cero"),
 });
 
+/** Lo que llegó de un traspaso; cada línea es un producto y lote (`lineKey`). */
+export const receiveSchema = z.object({
+  lines: z
+    .array(
+      z.object({
+        key: z.string().min(1, "Elige un producto"),
+        quantity: quantity.refine((v) => Number(v) > 0, "Escribe una cantidad mayor que cero"),
+        /** Vacía es "Sin ubicación". */
+        locationId: z.string(),
+      }),
+    )
+    .min(1, "Agrega al menos un producto")
+    .max(1000),
+});
+
 export type WarehouseValues = z.input<typeof warehouseSchema>;
 export type WarehouseInput = z.output<typeof warehouseSchema>;
 export type LocationValues = z.input<typeof singleLocationSchema>;
@@ -140,4 +156,6 @@ export type DocumentValues = z.input<typeof documentSchema>;
 export type DocumentInput = z.output<typeof documentSchema>;
 export type RelocateValues = z.input<typeof relocateSchema>;
 export type RelocateInput = z.output<typeof relocateSchema>;
+export type ReceiveValues = z.input<typeof receiveSchema>;
+export type ReceiveInput = z.output<typeof receiveSchema>;
 export type MinimumsInput = z.output<typeof minimumsSchema>;

@@ -14,7 +14,7 @@ Aprobado el 2026-12-31. Cuatro niveles: empresa → sucursal → almacén → ub
   - **Abrir o imprimir un documento** pide trabajar en su sucursal. Quien ve la facturación de clientes abre las ventas de todas, y quien ve facturas de proveedor, las compras.
   - **Traspasos:** los ven las dos sucursales.
   - **De toda la empresa:** Facturación completa, límite de crédito, existencias, viajes, catálogos y auditoría. Los documentos de otra sucursal aparecen ahí sin enlace o no se abren.
-- **Traspaso:** sale de un almacén propio y entra a cualquiera de la empresa.
+- **Traspaso:** sale de un almacén propio y entra a cualquiera de la empresa. A otra sucursal queda en tránsito hasta que allá lo reciben; ver [inventario.md](inventario.md).
 - **Facturas:** el lugar de expedición es el código postal de la sucursal de la venta o, si no tiene, el de la empresa. La factura global y los complementos de pago usan el de la empresa.
 - Clientes, productos y precios se comparten entre las sucursales de una empresa, no entre empresas del grupo.
 - Se archiva una sucursal sin almacenes activos, y siempre queda una. Quien solo trabajaba en ella pierde el acceso hasta que se le dé otra.
@@ -42,5 +42,4 @@ Al confirmar la venta se aparta la mercancía y sale al surtirse. Las reglas est
 
 ## Fuera de alcance
 - Ventas entre empresas del grupo.
-- Mercancía en tránsito entre sucursales.
 - Un diseñador libre de etapas.

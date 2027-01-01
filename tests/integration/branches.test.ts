@@ -229,7 +229,6 @@ test("los movimientos se ven por sucursal y un traspaso, en las dos", async () =
   const moves = (await listMoves(other, product, { q: "", page: 1, filters: {} })).rows;
   expect(moves.map((m) => [m.documentId, m.canOpen])).toEqual([
     [transfer.id, true],
-    [transfer.id, true],
     [entry.id, false],
   ]);
 });

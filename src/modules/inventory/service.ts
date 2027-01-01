@@ -14,10 +14,12 @@ import {
   type DocumentInput,
   type LocationInput,
   type MinimumsInput,
+  type ReceiveInput,
   type RelocateInput,
   type WarehouseInput,
 } from "./schemas";
 import { openStock } from "./stock";
+import { pendingOf } from "./transit";
 
 /** Un documento puede traer cientos de líneas. */
 const LONG = { timeout: 30_000 };
@@ -38,6 +40,9 @@ export function saveWarehouse(ctx: Ctx, id: string | null, input: WarehouseInput
       });
       if (stock.length)
         throw new UserError(`Tiene existencias de ${stock.length} productos. Traspásalas antes.`);
+      const ends = [{ warehouseId: id }, { toWarehouseId: id }];
+      if (await tx.stockDocument.count({ where: { companyId, status: "SENT", OR: ends } }))
+        throw new UserError("Tiene traspasos en tránsito. Recíbelos o cancélalos antes.");
       if (await tx.sale.count({ where: { companyId, warehouseId: id, stage: "TO_PICK" } }))
         throw new UserError("Tiene pedidos por surtir. Súrtelos o cancélalos antes.");
       if (!(await tx.warehouse.count({ where: { companyId, active: true, NOT: { id } } })))
@@ -274,8 +279,11 @@ export function confirmDocument(ctx: Ctx, id: string, confirmed = false) {
   return db.$transaction(async (tx) => {
     const doc = await lockDocument(tx, companyId, id);
     if (doc.status !== "DRAFT") throw new UserError("Este movimiento ya no es un borrador.");
-    await assertBranch(tx, ctx, doc.warehouseId);
-    const { free, loose, stock } = await register(tx, doc);
+    const branchId = await assertBranch(tx, ctx, doc.warehouseId);
+    // A otra sucursal solo sale: entra cuando allá lo reciben.
+    const away = { id: doc.toWarehouseId ?? "", companyId, NOT: { branchId } };
+    const transit = !!(await tx.warehouse.count({ where: away }));
+    const { free, loose, stock } = await register(tx, doc, { transit });
     const warnings = free ? ["Hay productos que entrarán con costo cero."] : [];
     if (doc.type === "ADJUST") {
       const products = [...new Set(doc.lines.map((l) => l.productId))];
@@ -292,15 +300,122 @@ export function confirmDocument(ctx: Ctx, id: string, confirmed = false) {
         `Sin elegir ubicación solo se cuenta lo que no tiene; lo demás no cambia: ${[...loose].join(", ")}.`,
       );
     if (warnings.length && !confirmed) throw new ConfirmError(warnings.join(" "));
-    await audit(tx, ctx, "update", "stockDocument", id, { folio: doc.folio, status: "CONFIRMED" });
+    const status = transit ? "SENT" : "CONFIRMED";
+    await audit(tx, ctx, "update", "stockDocument", id, { folio: doc.folio, status });
   }, LONG);
+}
+
+/** Da entrada a lo que llegó de otra sucursal. Lo que falte sigue en tránsito. */
+export function receiveTransfer(ctx: Ctx, id: string, { lines }: ReceiveInput, confirmed = false) {
+  const { companyId } = ctx;
+  return db.$transaction(async (tx) => {
+    const doc = await lockDocument(tx, companyId, id);
+    if (doc.status !== "SENT") throw new UserError("Este traspaso no está en tránsito.");
+    const warehouseId = doc.toWarehouseId!;
+    await assertBranch(tx, ctx, warehouseId);
+    await checkLocations(
+      tx,
+      companyId,
+      lines.map((l) => ({ warehouseId, locationId: l.locationId })),
+    );
+    const pending = pendingOf(
+      await tx.stockMove.findMany({ where: { companyId, documentId: id }, include: { lot: true } }),
+    );
+    const productIds = [...new Set([...pending.values()].map((m) => m.productId))];
+    const stock = await openStock(tx, companyId, productIds, [warehouseId]);
+    const arrived = lines.map((l) => {
+      const line = pending.get(l.key);
+      if (!line) throw new UserError("Un producto ya se recibió. Recarga la página.");
+      return {
+        ...l,
+        productId: line.productId,
+        lotId: line.lotId,
+        lotCode: line.lot?.code ?? null,
+      };
+    });
+    checkLines(arrived, stock.products, true);
+    for (const { key, productId, lotId, quantity, locationId } of arrived) {
+      const line = pending.get(key)!;
+      const amount = new Decimal(quantity);
+      const { name, unit } = stock.products.get(productId)!;
+      if (amount.greaterThan(line.quantity))
+        throw new UserError(
+          `${name}: faltan por recibir ${line.quantity.toFixed()} ${unit.symbol}. Si llegó de más, regístralo con un ajuste.`,
+        );
+      pending.set(key, { ...line, quantity: line.quantity.minus(amount) });
+      stock.move(
+        { productId, warehouseId, lotId, quantity: amount, locationId: locationId || null },
+        { revalue: false, transit: true },
+      );
+    }
+    const missing = [...pending.values()].filter((m) => m.quantity.greaterThan(0));
+    if (missing.length && !confirmed)
+      throw new ConfirmError(
+        `Falta por llegar: ${describe(missing, stock.products)}. Seguirá en tránsito hasta que llegue o la sucursal que lo envió cierre el traspaso.`,
+      );
+    await stock.save(id);
+    if (!missing.length)
+      await tx.stockDocument.update({
+        where: { id },
+        data: { status: "CONFIRMED", receivedAt: new Date() },
+      });
+    await audit(tx, ctx, "update", "stockDocument", id, {
+      folio: doc.folio,
+      received: arrived.map(({ productId, quantity, lotCode }) => ({
+        productId,
+        quantity,
+        lotCode,
+      })),
+    });
+  }, LONG);
+}
+
+/** "2 pza de Martillo, 1 pza de Taladro". */
+const describe = (
+  moves: { productId: string; quantity: Decimal }[],
+  products: Map<string, { name: string; unit: { symbol: string } }>,
+) =>
+  moves
+    .map(({ productId, quantity }) => {
+      const { name, unit } = products.get(productId)!;
+      return `${quantity.toFixed()} ${unit.symbol} de ${name}`;
+    })
+    .join(", ");
+
+/** Cierra un traspaso que llegó incompleto: lo que falta regresa al almacén de donde salió. */
+async function returnRest(tx: Tx, doc: Document, confirmed: boolean) {
+  const { id, companyId, warehouseId } = doc;
+  const pending = pendingOf(
+    await tx.stockMove.findMany({ where: { companyId, documentId: id } }),
+  ).values();
+  const rest = [...pending];
+  const productIds = [...new Set(rest.map((m) => m.productId))];
+  const stock = await openStock(tx, companyId, productIds, [warehouseId]);
+  if (!confirmed)
+    throw new ConfirmError(
+      `Regresará a la existencia de donde salió: ${describe(rest, stock.products)}. Si se perdió, después regístralo ahí con un ajuste.`,
+    );
+  for (const { productId, lotId, quantity, unitCost } of rest)
+    stock.move(
+      { productId, warehouseId, lotId, quantity, unitCost },
+      { revalue: false, transit: true },
+    );
+  await stock.save(id);
+  await tx.stockDocument.update({
+    where: { id },
+    data: { status: "CONFIRMED", receivedAt: new Date() },
+  });
 }
 
 /**
  * Registra los movimientos de un borrador ya bloqueado y lo deja confirmado.
  * Devuelve en `loose` lo contado sin ubicación que también está en alguna, y en `costs` el costo promedio de cada producto antes de moverlo.
  */
-async function register(tx: Tx, doc: Document, { picking = false, exact = false } = {}) {
+async function register(
+  tx: Tx,
+  doc: Document,
+  { picking = false, exact = false, transit = false } = {},
+) {
   const { id, companyId, type, warehouseId, toWarehouseId, lines } = doc;
   const stock = await openStock(
     tx,
@@ -360,8 +475,9 @@ async function register(tx: Tx, doc: Document, { picking = false, exact = false 
             quantity: quantity.negated(),
             locationId: internal ? line.locationId : locationId,
           },
-          { revalue: false, internal },
+          { revalue: false, internal, transit },
         );
+        if (transit) break;
         stock.move(
           {
             ...base,
@@ -397,7 +513,7 @@ async function register(tx: Tx, doc: Document, { picking = false, exact = false 
   await stock.save(id);
   await tx.stockDocument.update({
     where: { id },
-    data: { status: "CONFIRMED", confirmedAt: new Date() },
+    data: { status: transit ? "SENT" : "CONFIRMED", confirmedAt: new Date() },
   });
   return { free, loose, stock, costs: averageCosts(stock) };
 }
@@ -430,7 +546,10 @@ export async function reserveStock(
   return averageCosts(stock);
 }
 
-/** Un borrador solo se marca; un confirmado además registra los movimientos inversos. */
+/**
+ * Un borrador solo se marca; un confirmado además registra los movimientos inversos. Un traspaso
+ * que ya llegó en parte no se cancela: se cierra y regresa lo que falta.
+ */
 export function cancelDocument(ctx: Ctx, id: string, confirmed = false) {
   const { companyId } = ctx;
   return db.$transaction(async (tx) => {
@@ -440,13 +559,21 @@ export function cancelDocument(ctx: Ctx, id: string, confirmed = false) {
     await assertBranch(tx, ctx, doc.warehouseId);
     const needed = doc.status === "DRAFT" ? "stock.write" : "stock.confirm";
     if (!can(ctx.permissions, needed)) throw new UserError("No tienes permiso.");
+    if (doc.receivedAt)
+      throw new UserError("La otra sucursal ya lo recibió. Para regresarlo, pide otro traspaso.");
+    const arrived = { companyId, documentId: id, quantity: { gt: 0 } };
+    if (doc.status === "SENT" && (await tx.stockMove.count({ where: arrived }))) {
+      await returnRest(tx, doc, confirmed);
+      await audit(tx, ctx, "update", "stockDocument", id, { folio: doc.folio, closed: true });
+      return;
+    }
     if (!confirmed)
       throw new ConfirmError(
         doc.status === "DRAFT"
           ? `Se cancelará el borrador ${doc.folio}.`
           : `Se cancelará ${doc.folio} y se revertirán sus existencias.`,
       );
-    if (doc.status === "CONFIRMED") await revert(tx, doc);
+    if (doc.status !== "DRAFT") await revert(tx, doc);
     await tx.stockDocument.update({
       where: { id },
       data: { status: "CANCELLED", cancelledAt: new Date() },
@@ -456,7 +583,9 @@ export function cancelDocument(ctx: Ctx, id: string, confirmed = false) {
 }
 
 /** Registra los movimientos inversos de un documento confirmado. */
-async function revert(tx: Tx, { id, companyId, type, warehouseId, toWarehouseId }: Document) {
+async function revert(tx: Tx, doc: Document) {
+  const { id, companyId, type, warehouseId, toWarehouseId } = doc;
+  const transit = doc.status === "SENT";
   const internal = toWarehouseId === warehouseId;
   const moves = await tx.stockMove.findMany({
     where: { companyId, documentId: id },
@@ -472,7 +601,7 @@ async function revert(tx: Tx, { id, companyId, type, warehouseId, toWarehouseId 
     stock.move(
       { productId, warehouseId, lotId, locationId, quantity: quantity.negated(), unitCost },
       // Lo que entró pudo cambiar de ubicación: se toma de donde esté.
-      { revalue: type !== "TRANSFER", internal, flexible: !internal },
+      { revalue: type !== "TRANSFER", internal, flexible: !internal, transit },
     );
   await stock.save(id);
 }

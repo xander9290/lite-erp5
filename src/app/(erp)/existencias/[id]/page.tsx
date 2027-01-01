@@ -32,6 +32,7 @@ export default async function ProductStockPage(props: PageProps<"/existencias/[i
           ["Disponible", stock.total.available],
         ]
       : []),
+    ...(stock.transit ? [["En tránsito", stock.transit]] : []),
     ...(showCost
       ? [
           ["Costo promedio", stock.cost],

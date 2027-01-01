@@ -28,7 +28,13 @@ Aprobado y programado el 2026-12-29.
 - Las salidas y entradas que generan las ventas y devoluciones solo se cancelan desde Ventas.
 - **Estados:** borrador, confirmado y cancelado. Solo el confirmado mueve existencias.
 - Un confirmado no se edita; cancelarlo crea los movimientos inversos. Un borrador cancelado no mueve nada.
-- **Traspaso:** inmediato entre dos almacenes.
+- **Traspaso:** inmediato entre almacenes de la misma sucursal. A otra sucursal va en dos tiempos:
+  - **Enviar** saca la mercancía y la deja **en tránsito**. No está en ningún almacén ni se puede vender, pero sigue contando en el valor, el costo promedio y el mínimo del almacén que la espera.
+  - **Recibir** la hace la sucursal de destino, con lo que de verdad llegó, completo o por partes. No se puede recibir más de lo enviado.
+  - **Lo que falta** sigue en tránsito. La sucursal que envió puede **cerrar el traspaso** y eso regresa a su existencia; si se perdió, lo registra con un ajuste.
+  - **Cancelar el envío** solo se puede mientras no haya llegado nada. Lo ya recibido se regresa con otro traspaso.
+  - Un almacén con traspasos en tránsito no se archiva.
+  - Los que se confirmaron antes de esta regla quedaron como estaban.
 - **Ajuste:** se captura lo contado y, al confirmar, se registra la diferencia. Solo afecta a los productos anotados.
 - **Motivo:** obligatorio, salvo en traspasos.
 
@@ -57,9 +63,8 @@ Aprobado y programado el 2026-12-29.
 - Ver y capturar costos es un permiso especial.
 
 ## Permisos
-- Ver, capturar borradores y confirmar van por separado. Cancelar un confirmado usa el de confirmar.
+- Ver, capturar borradores y confirmar van por separado. Cancelar un confirmado, enviar y recibir traspasos usan el de confirmar.
 - Los almacenes tienen su propio permiso.
 
 ## Fuera por ahora
-- Mercancía en tránsito.
 - Equivalencias entre unidades (caja = 12 piezas): en el producto; ver `compras.md`.

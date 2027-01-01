@@ -4,21 +4,42 @@ import { pageContext } from "@/core/context";
 import { listParams } from "@/core/list";
 import { can } from "@/core/permissions";
 import { branchFilter } from "@/modules/admin";
-import { DOCUMENT_TYPES, listDocuments, STATUSES } from "@/modules/inventory";
+import { countIncoming, DOCUMENT_TYPES, listDocuments, STATUSES } from "@/modules/inventory";
 import { DataTable } from "@/ui/data-table";
 import { Dropdown } from "@/ui/dropdown";
+import { Related } from "@/ui/related";
 import { Sheet } from "@/ui/sheet";
 
-const BADGES = { DRAFT: "badge-ghost", CONFIRMED: "badge-success", CANCELLED: "badge-error" };
+const BADGES = {
+  DRAFT: "badge-ghost",
+  SENT: "badge-warning",
+  CONFIRMED: "badge-success",
+  CANCELLED: "badge-error",
+};
 
 export default async function StockDocumentsPage({ searchParams }: PageProps<"/movimientos">) {
   const ctx = await pageContext("stock.read");
   const params = await listParams(searchParams, ["tipo", "estado", "sucursal"]);
   const types = Object.entries(DOCUMENT_TYPES);
+  const incoming = await countIncoming(ctx);
+  const several = ctx.company.branches.length > 1 || incoming > 0;
   return (
     <Sheet
       fill
       title="Movimientos"
+      status={
+        incoming > 0 && (
+          <Related
+            items={[
+              {
+                href: "/movimientos?estado=recibir",
+                label: "Traspasos por recibir",
+                count: incoming,
+              },
+            ]}
+          />
+        )
+      }
       tools={
         can(ctx.permissions, "stock.write") && (
           <Dropdown
@@ -62,7 +83,10 @@ export default async function StockDocumentsPage({ searchParams }: PageProps<"/m
             label: "Estado",
             options: [
               { value: "", label: "Todos los estados" },
-              ...Object.entries(STATUSES).map(([value, label]) => ({ value, label })),
+              ...(several ? [{ value: "recibir", label: "Por recibir" }] : []),
+              ...Object.entries(STATUSES)
+                .filter(([value]) => several || value !== "SENT")
+                .map(([value, label]) => ({ value, label })),
             ],
           },
           ...(await branchFilter(ctx, params.filters.sucursal)),

@@ -31,6 +31,7 @@ export default async function NewStockDocumentPage({
         destinations={await warehouseOptions(ctx)}
         lots={await usesLots(ctx)}
         locations={await locationOptions(ctx)}
+        branches={ctx.company.branches.length > 1}
         canCost={can(ctx.permissions, "stock.cost")}
       />
     </Sheet>
