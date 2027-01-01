@@ -13,6 +13,7 @@ const ENTITIES: Record<string, string> = {
   company: "Empresa",
   contact: "Contacto",
   customField: "Campo personalizado",
+  location: "Ubicación",
   payment: "Cobro",
   priceList: "Lista de precios",
   product: "Producto",

@@ -9,8 +9,10 @@ import { Decimal } from "@/core/money";
 import { can } from "@/core/permissions";
 import { documentFolio } from "@/core/sequence";
 import {
+  MAX_LOCATIONS,
   typeInfo,
   type DocumentInput,
+  type LocationInput,
   type MinimumsInput,
   type RelocateInput,
   type WarehouseInput,
@@ -94,6 +96,39 @@ async function saveLocations(
     data: input
       .filter((l) => !l.id)
       .map(({ code, description, active }) => ({ ...where, code, description, active })),
+  });
+}
+
+/** Crea o cambia una sola ubicación. La que ya existe no cambia de almacén. */
+export function saveLocation(ctx: Ctx, id: string | null, input: LocationInput) {
+  const { companyId } = ctx;
+  return db.$transaction(async (tx) => {
+    const before = id && (await tx.location.findFirst({ where: { id, companyId } }));
+    if (id && !before) throw new UserError("La ubicación no existe.");
+    const warehouseId = before ? before.warehouseId : input.warehouseId;
+    await tx.$queryRaw`SELECT 1 FROM "Warehouse" WHERE "id" = ${warehouseId} FOR UPDATE`;
+    if (!(await tx.warehouse.count({ where: { id: warehouseId, companyId, usesLocations: true } })))
+      throw new UserError("El almacén no existe o no usa ubicaciones.");
+    const { code, description, active } = input;
+    const others = (await tx.location.findMany({ where: { warehouseId } })).filter(
+      (l) => l.id !== id,
+    );
+    if (others.some((l) => l.code === code))
+      throw new UserError(`Ese almacén ya tiene una ubicación ${code}.`);
+    if (others.length >= MAX_LOCATIONS)
+      throw new UserError(`Un almacén admite hasta ${MAX_LOCATIONS} ubicaciones.`);
+    await saveLocations(tx, companyId, warehouseId, [
+      ...others.map(({ id, code, description, active }) => ({ id, code, description, active })),
+      { id: id ?? "", code, description, active },
+    ]);
+    const location = await tx.location.findUniqueOrThrow({
+      where: { warehouseId_code: { warehouseId, code } },
+    });
+    await audit(tx, ctx, id ? "update" : "create", "location", location.id, {
+      ...input,
+      warehouseId,
+    });
+    return location;
   });
 }
 

@@ -9,6 +9,7 @@ Aprobado y programado el 2026-12-29.
 
 ## Ubicaciones
 - Cada almacén decide si las usa y define las suyas, como `A-01-03`. Al inicio, no.
+- Se crean y editan en el almacén o en Configuración → Ubicaciones, donde cada una muestra los productos que contiene. Una ubicación no cambia de almacén.
 - La existencia se lleva en cada una. Lo que no tiene queda **sin ubicación**: así empieza lo que ya había al encenderlas.
 - **Entradas:** sin indicarla, van a la ubicación habitual del producto en ese almacén, si tiene. Al recibir una compra ya viene propuesta; si se borra, entra sin ubicación.
 - **Devoluciones:** se puede elegir una sola ubicación para todo lo que entra o sale.

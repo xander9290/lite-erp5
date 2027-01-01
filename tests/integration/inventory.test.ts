@@ -515,6 +515,52 @@ test("catálogo de ubicaciones: no se quita la usada ni se archiva con existenci
   expect(() => warehouseSchema.parse({ ...values, locations })).toThrow("otra línea");
 });
 
+test("una ubicación se crea y se edita desde su pantalla, sin tocar las demás", async () => {
+  const p = await newProduct(a);
+  const q = await newProduct(a, "LOT");
+  const [a10] = await locate("A-10", "B-1");
+  const values = { warehouseId: main, code: "A-2", description: "Anaquel", active: true };
+  const { id } = await service.saveLocation(a, null, values);
+  const list = async (filters = {}, text = "") =>
+    (await queries.listLocations(a, { q: text, page: 1, filters })).rows.map((l) => l.code);
+  expect(await list()).toEqual(["A-2", "A-10", "B-1"]);
+  expect(await list({}, "anaq")).toEqual(["A-2"]);
+  expect(await list({ almacen: other })).toEqual([]);
+
+  await expect(service.saveLocation(a, null, values)).rejects.toThrow("ya tiene una ubicación A-2");
+  await expect(service.saveLocation(a, a10, values)).rejects.toThrow("ya tiene una ubicación A-2");
+  await expect(service.saveLocation(a, null, { ...values, warehouseId: other })).rejects.toThrow(
+    "no usa ubicaciones",
+  );
+  const b = await newCompany();
+  await expect(service.saveLocation(b, id, values)).rejects.toThrow("no existe");
+  await expect(service.saveLocation(b, null, values)).rejects.toThrow("no existe");
+  expect(await queries.getLocation(b, id)).toBeNull();
+  expect(await queries.getLocationStock(b, id)).toBeNull();
+
+  await post("IN", [
+    { productId: p, quantity: "3", unitCost: "1", locationId: id },
+    { productId: q, quantity: "2", lotCode: "L1", unitCost: "1", locationId: id },
+    { productId: q, quantity: "1", lotCode: "L2", unitCost: "1", locationId: id },
+    { productId: p, quantity: "5", unitCost: "1", locationId: a10 },
+  ]);
+  const stock = (await queries.getLocationStock(a, id))!;
+  expect(stock.products).toBe(2);
+  expect(stock.rows.map((r) => [r.productId, r.lotCode, r.quantity])).toEqual([
+    [p, "", "3"],
+    [q, "L1", "2"],
+    [q, "L2", "1"],
+  ]);
+
+  await expect(service.saveLocation(a, id, { ...values, active: false })).rejects.toThrow(
+    "tiene existencias",
+  );
+  // El almacén que llegue al editar se ignora.
+  await service.saveLocation(a, id, { ...values, code: "A-3", warehouseId: other });
+  expect(await queries.getLocation(a, id)).toMatchObject({ code: "A-3", warehouseId: main });
+  expect(await list()).toEqual(["A-3", "A-10", "B-1"]);
+});
+
 test("una empresa no toca el inventario de otra", async () => {
   const b = await newCompany();
   const theirs = await newProduct(b);

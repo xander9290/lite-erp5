@@ -142,6 +142,12 @@ const APPS: { name: string; icon: LucideIcon; items: (MenuItem & { permission: P
         { href: "/existencias", label: "Existencias", permission: "stock.read" },
         { href: "/movimientos", label: "Movimientos", permission: "stock.read" },
         { href: "/almacenes", label: "Almacenes", permission: "warehouse.read" },
+        {
+          href: "/ubicaciones",
+          label: "Ubicaciones",
+          group: "Configuración",
+          permission: "warehouse.read",
+        },
       ],
     },
     {

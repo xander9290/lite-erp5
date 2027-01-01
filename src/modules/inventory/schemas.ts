@@ -9,6 +9,13 @@ const locationSchema = z.object({
   active: z.boolean(),
 });
 
+/** Una ubicación desde su propia pantalla; el id va aparte. */
+export const singleLocationSchema = locationSchema
+  .omit({ id: true })
+  .extend({ warehouseId: z.string().min(1, "Elige un almacén") });
+
+export const MAX_LOCATIONS = 1000;
+
 export const warehouseSchema = z.object({
   name: requiredText("Escribe un nombre", 60),
   branchId: z.string().min(1, "Elige una sucursal"),
@@ -19,7 +26,7 @@ export const warehouseSchema = z.object({
   usesLocations: z.boolean(),
   locations: z
     .array(locationSchema)
-    .max(1000, "Máximo 1000 ubicaciones")
+    .max(MAX_LOCATIONS, `Máximo ${MAX_LOCATIONS} ubicaciones`)
     .superRefine((rows, ctx) => {
       const seen = new Set<string>();
       rows.forEach(({ code }, i) => {
@@ -127,6 +134,8 @@ export const relocateSchema = z.object({
 
 export type WarehouseValues = z.input<typeof warehouseSchema>;
 export type WarehouseInput = z.output<typeof warehouseSchema>;
+export type LocationValues = z.input<typeof singleLocationSchema>;
+export type LocationInput = z.output<typeof singleLocationSchema>;
 export type DocumentValues = z.input<typeof documentSchema>;
 export type DocumentInput = z.output<typeof documentSchema>;
 export type RelocateValues = z.input<typeof relocateSchema>;

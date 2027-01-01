@@ -10,14 +10,17 @@ import {
   confirmDocument,
   findGoods,
   saveDocument,
+  saveLocation,
   saveMinimums,
   saveWarehouse,
 } from "../actions";
 import {
   documentSchema,
   minimumsSchema,
+  singleLocationSchema,
   warehouseSchema,
   type DocumentValues,
+  type LocationValues,
   type WarehouseValues,
 } from "../schemas";
 
@@ -106,6 +109,61 @@ export function WarehouseForm({
       ]}
       onSubmit={(values) => saveWarehouse({ id: id ?? null, values })}
       successHref={id ? undefined : (savedId) => `/almacenes/${savedId}`}
+    />
+  );
+}
+
+type LocationFormProps = {
+  id?: string;
+  location?: LocationValues;
+  /** Los que usan ubicaciones. */
+  warehouses: Option[];
+  readOnly?: boolean;
+};
+
+export function LocationForm({ id, location, warehouses, readOnly }: LocationFormProps) {
+  return (
+    <Form
+      readOnly={readOnly}
+      schema={singleLocationSchema}
+      defaultValues={
+        location ?? {
+          warehouseId: warehouses.length === 1 ? warehouses[0].value : "",
+          code: "",
+          description: "",
+          active: true,
+        }
+      }
+      fields={[
+        {
+          name: "warehouseId",
+          label: "Almacén",
+          type: "search",
+          options: warehouses,
+          disabled: !!id,
+          help: id
+            ? "No se cambia; para llevar piezas a otro almacén, haz un traspaso."
+            : "Solo aparecen los que tienen encendido Usar ubicaciones.",
+        },
+        {
+          name: "code",
+          label: "Código",
+          help: "Como A-01-03. Se surte en el orden de los códigos: A-2 va antes que A-10.",
+        },
+        { name: "description", label: "Descripción", help: "Opcional" },
+        ...(id
+          ? [
+              {
+                name: "active" as const,
+                label: "Activa",
+                type: "checkbox" as const,
+                help: "Desactívala para archivarla. Debe quedar sin existencias.",
+              },
+            ]
+          : []),
+      ]}
+      onSubmit={(values) => saveLocation({ id: id ?? null, values })}
+      successHref={id ? undefined : (savedId) => `/ubicaciones/${savedId}`}
     />
   );
 }

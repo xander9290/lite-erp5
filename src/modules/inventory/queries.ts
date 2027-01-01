@@ -8,7 +8,13 @@ import { decimalText, formatMoney, type Decimal } from "@/core/money";
 import { can } from "@/core/permissions";
 import { allocate, byCode } from "./locations";
 import { reserved, reservedRows } from "./reserved";
-import { DOCUMENT_TYPES, typeInfo, type DocumentValues, type WarehouseValues } from "./schemas";
+import {
+  DOCUMENT_TYPES,
+  typeInfo,
+  type DocumentValues,
+  type LocationValues,
+  type WarehouseValues,
+} from "./schemas";
 
 const canCost = (ctx: Ctx) => can(ctx.permissions, "stock.cost");
 
@@ -58,10 +64,14 @@ export async function getWarehouse(
 /** Almacenes activos para elegir, más los que `current` ya usa; de toda la empresa o de `branchId`. */
 export async function warehouseOptions(
   { companyId }: Ctx,
-  { branchId, current = [] }: { branchId?: string; current?: string[] } = {},
+  {
+    branchId,
+    usesLocations,
+    current = [],
+  }: { branchId?: string; usesLocations?: boolean; current?: string[] } = {},
 ) {
   const rows = await db.warehouse.findMany({
-    where: { companyId, branchId, OR: [{ active: true }, { id: { in: current } }] },
+    where: { companyId, branchId, usesLocations, OR: [{ active: true }, { id: { in: current } }] },
     include: { branch: true },
     orderBy: { name: "asc" },
   });
@@ -88,6 +98,75 @@ export async function locationOptions({ companyId }: Ctx) {
       label: [l.code, l.description].filter(Boolean).join(" · "),
       warehouseId: l.warehouseId,
     }));
+}
+
+/** Ubicaciones de los almacenes que las usan, en el orden en que se recorren. */
+export async function listLocations({ companyId }: Ctx, params: ListParams) {
+  const found = await db.location.findMany({
+    where: {
+      companyId,
+      active: params.filters.estado !== "archivadas",
+      warehouseId: params.filters.almacen || undefined,
+      warehouse: { usesLocations: true },
+      OR: [{ code: contains(params.q) }, { description: contains(params.q) }],
+    },
+    include: { warehouse: true },
+  });
+  // La base pondría A-10 antes que A-2.
+  found.sort((a, b) => byCode(a.warehouse.name, b.warehouse.name) || byCode(a.code, b.code));
+  const { skip, take } = pageArgs(params);
+  return { rows: found.slice(skip, skip + take), total: found.length };
+}
+
+export const getLocation = ({ companyId }: Ctx, id: string): Promise<LocationValues | null> =>
+  db.location.findFirst({
+    where: { id, companyId, warehouse: { usesLocations: true } },
+    select: { warehouseId: true, code: true, description: true, active: true },
+  });
+
+/** Lo que hay en una ubicación, por producto y lote. */
+export async function getLocationStock(ctx: Ctx, id: string) {
+  const { companyId } = ctx;
+  const location = await db.location.findFirst({
+    where: { id, companyId, warehouse: { usesLocations: true } },
+    include: { warehouse: true, usualFor: true },
+  });
+  if (!location) return null;
+  const { warehouse } = location;
+  const sums = await db.stockMove.groupBy({
+    by: ["productId", "lotId"],
+    where: { companyId, locationId: id },
+    _sum: { quantity: true },
+    having: { quantity: { _sum: { not: 0 } } },
+  });
+  const [products, lots] = await Promise.all([
+    db.product.findMany({
+      where: { companyId, id: { in: sums.map((s) => s.productId) } },
+      include: { unit: true },
+    }),
+    db.lot.findMany({ where: { companyId, id: { in: sums.flatMap((s) => s.lotId ?? []) } } }),
+  ]);
+  const movable = warehouse.active && ctx.branchIds.includes(warehouse.branchId);
+  return {
+    code: location.code,
+    warehouseId: warehouse.id,
+    products: products.length,
+    rows: sums
+      .map(({ productId, lotId, _sum }) => {
+        const product = products.find((p) => p.id === productId)!;
+        return {
+          productId,
+          name: product.name,
+          sku: product.sku,
+          unit: product.unit.symbol,
+          usual: location.usualFor.some((m) => m.productId === productId),
+          lotCode: lots.find((l) => l.id === lotId)?.code ?? "",
+          quantity: _sum.quantity!.toFixed(),
+          movable,
+        };
+      })
+      .sort((a, b) => byCode(a.name, b.name) || byCode(a.lotCode, b.lotCode)),
+  };
 }
 
 /** Ubicación habitual de cada producto en cada almacén que las usa. */

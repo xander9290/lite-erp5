@@ -4,7 +4,13 @@ import { action } from "@/core/action";
 import { getContext } from "@/core/context";
 import { can } from "@/core/permissions";
 import { searchGoods } from "./queries";
-import { documentSchema, minimumsSchema, relocateSchema, warehouseSchema } from "./schemas";
+import {
+  documentSchema,
+  minimumsSchema,
+  relocateSchema,
+  singleLocationSchema,
+  warehouseSchema,
+} from "./schemas";
 import * as service from "./service";
 
 const id = z.string().min(1);
@@ -14,6 +20,12 @@ export const saveWarehouse = action(
   "warehouse.write",
   z.object({ id: id.nullable(), values: warehouseSchema }),
   (ctx, { id, values }) => service.saveWarehouse(ctx, id, values),
+);
+
+export const saveLocation = action(
+  "warehouse.write",
+  z.object({ id: id.nullable(), values: singleLocationSchema }),
+  (ctx, { id, values }) => service.saveLocation(ctx, id, values),
 );
 
 export const saveDocument = action(
