@@ -40,6 +40,30 @@ export function DataTable<T extends { id: string }>({
   rowHref,
 }: Props<T>) {
   const { q, page, filters: active, sort, from, to } = params;
+  // Solo los datos: `ExportButton` los lee de aquí.
+  if (params.all)
+    return (
+      <table data-export={total}>
+        <thead>
+          <tr>
+            {columns.map((c) => (
+              <th key={c.label} data-numeric={c.numeric}>
+                {c.label}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.id}>
+              {columns.map((c) => (
+                <td key={c.label}>{c.render(row)}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    );
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const href = (n: number) => listHref(path, { ...params, page: n });
   const first = (page - 1) * PAGE_SIZE + 1;
@@ -84,7 +108,7 @@ export function DataTable<T extends { id: string }>({
     );
   return (
     <>
-      <ListFilters path={path} params={params} filters={filters} dates={dates} />
+      <ListFilters path={path} params={params} filters={filters} dates={dates} total={total} />
       <div
         role="region"
         aria-label="Resultados"

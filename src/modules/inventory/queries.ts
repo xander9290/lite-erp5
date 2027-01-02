@@ -4,7 +4,7 @@ import { listedBranch, openedBranch, seesBranch } from "@/core/branch";
 import type { Ctx } from "@/core/context";
 import { dateText, formatDateTime } from "@/core/dates";
 import { db } from "@/core/db";
-import { contains, inDays, PAGE_SIZE, pageArgs, sortBy, type ListParams } from "@/core/list";
+import { contains, inDays, pageArgs, sortBy, type ListParams } from "@/core/list";
 import { decimalText, formatMoney, type Decimal } from "@/core/money";
 import { can } from "@/core/permissions";
 import { allocate, byCode } from "./locations";
@@ -431,7 +431,7 @@ const freeText = (quantity: Decimal, held: Decimal, symbol: string) => ({
 
 /** Una fila por producto y almacén. */
 export async function listStock(ctx: Ctx, params: ListParams) {
-  const { q, page, filters } = params;
+  const { q, filters } = params;
   const like = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
   const free = Prisma.sql`COALESCE(s.quantity, 0) - COALESCE(t.quantity, 0)`;
   const location = Prisma.sql`CASE WHEN w."usesLocations" THEN COALESCE(k.codes, '') ELSE '' END`;
@@ -514,6 +514,7 @@ export async function listStock(ctx: Ctx, params: ListParams) {
     },
     [Prisma.raw('p."name", p."id", w."name"')],
   );
+  const { skip, take } = pageArgs(params);
   const [rows, [{ total }]] = await Promise.all([
     db.$queryRaw<Row[]>`
       SELECT p."id" AS "productId", w."id" AS "warehouseId", p."name", p."sku", u."symbol",
@@ -521,7 +522,7 @@ export async function listStock(ctx: Ctx, params: ListParams) {
         COALESCE(t.quantity, 0) AS reserved, COALESCE(e.quantity, 0) AS transit, m."minimum", ${location} AS location
       ${from}
       ORDER BY ${Prisma.join(order)}
-      LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}`,
+      LIMIT ${take} OFFSET ${skip}`,
     db.$queryRaw<{ total: number }[]>`SELECT COUNT(*)::int AS total ${from}`,
   ]);
   return {

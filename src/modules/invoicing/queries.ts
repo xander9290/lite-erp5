@@ -2,7 +2,7 @@ import "server-only";
 import type { Ctx } from "@/core/context";
 import { dateLabel, dateText, formatDateTime, today } from "@/core/dates";
 import { db } from "@/core/db";
-import { contains, inDates, PAGE_SIZE, pageArgs, sortBy, type ListParams } from "@/core/list";
+import { contains, inDates, pageArgs, sortBy, type ListParams } from "@/core/list";
 import { Decimal, decimalText, formatMoney } from "@/core/money";
 import { PAYMENT_METHODS } from "@/core/payment-methods";
 import { Prisma } from "@/generated/prisma/client";
@@ -125,13 +125,15 @@ const unbilled = (companyId: string) => Prisma.sql`
     )`;
 
 /** Lo recibido que el proveedor aún no factura, de lo más antiguo a lo más reciente. */
-export async function listUnbilled({ companyId }: Ctx, { q, page }: ListParams) {
+export async function listUnbilled({ companyId }: Ctx, params: ListParams) {
+  const { q } = params;
+  const { skip, take } = pageArgs(params);
   const like = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
   const from = Prisma.sql`${unbilled(companyId)} AND (r."folio" ILIKE ${like}
     OR r."reference" ILIKE ${like} OR p."folio" ILIKE ${like} OR p."supplierName" ILIKE ${like})`;
   const [ids, [{ total }]] = await Promise.all([
     db.$queryRaw<{ id: string }[]>`SELECT r."id" ${from}
-      ORDER BY r."createdAt", r."id" LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}`,
+      ORDER BY r."createdAt", r."id" LIMIT ${take} OFFSET ${skip}`,
     db.$queryRaw<{ total: number }[]>`SELECT COUNT(*)::int AS total ${from}`,
   ]);
   const receipts = await db.receipt.findMany({

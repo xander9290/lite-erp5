@@ -1,6 +1,8 @@
 import { isIsoDate } from "./dates";
 
 export const PAGE_SIZE = 25;
+/** Lo más que se exporta de una vez. */
+export const EXPORT_LIMIT = 5000;
 
 export type ListParams = {
   q: string;
@@ -11,6 +13,8 @@ export type ListParams = {
   /** Rango de fechas, como "2026-12-31". */
   from?: string;
   to?: string;
+  /** Todo lo filtrado en vez de una página, para exportarlo. */
+  all?: boolean;
 };
 
 /** Lee búsqueda, página, orden, fechas y los filtros indicados de la URL. */
@@ -31,11 +35,12 @@ export async function listParams(
     sort: text("orden"),
     from: date("desde"),
     to: date("hasta"),
+    all: text("exportar") === "1",
   };
 }
 
 /** Lo contrario de `listParams`: la dirección de la lista, solo con lo que tiene valor. */
-export function listHref(path: string, { q, page, filters, sort, from, to }: ListParams) {
+export function listHref(path: string, { q, page, filters, sort, from, to, all: full }: ListParams) {
   const all = {
     ...filters,
     q,
@@ -43,16 +48,15 @@ export function listHref(path: string, { q, page, filters, sort, from, to }: Lis
     hasta: to,
     orden: sort,
     page: page > 1 ? String(page) : "",
+    exportar: full ? "1" : "",
   };
   const query = new URLSearchParams();
   for (const [name, value] of Object.entries(all)) if (value) query.set(name, value);
   return query.size ? `${path}?${query}` : path;
 }
 
-export const pageArgs = ({ page }: ListParams) => ({
-  skip: (page - 1) * PAGE_SIZE,
-  take: PAGE_SIZE,
-});
+export const pageArgs = ({ page, all }: ListParams) =>
+  all ? { skip: 0, take: EXPORT_LIMIT } : { skip: (page - 1) * PAGE_SIZE, take: PAGE_SIZE };
 
 /** Condición de Prisma para buscar sin distinguir mayúsculas. */
 export const contains = (q: string) => ({ contains: q, mode: "insensitive" as const });

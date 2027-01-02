@@ -13,10 +13,11 @@ Al 2027-01-01, commit `f1c3986`. Las reglas de cada módulo están en [política
 - **Punto de venta:** cajas, turnos, corte, cobro, ticket, devoluciones, clave de supervisor y monitor de ventas.
 - **Restaurante:** mesas, cuentas, comandas, áreas de preparación, recetas, propinas, domicilios y repartidores.
 - **Puente de dispositivos:** impresoras, cajón y báscula.
+- **Exportar a Excel:** cualquier lista, con sus filtros, hasta 5,000 registros.
 
 ## Sigue
 
-1. Exportar las listas a Excel. Sin empezar; proponer primero cómo, porque quizá pida una dependencia.
+Sin definir.
 
 ## Falta probar
 

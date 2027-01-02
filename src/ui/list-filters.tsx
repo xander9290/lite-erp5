@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { listHref, type ListParams } from "@/core/list";
 import { DateRange } from "./date-range";
+import { ExportButton } from "./export-button";
 
 export type Filter = {
   name: string;
@@ -12,10 +13,16 @@ export type Filter = {
   options: { value: string; label: string }[];
 };
 
-type Props = { path: string; params: ListParams; filters: Filter[]; dates?: boolean };
+type Props = {
+  path: string;
+  params: ListParams;
+  filters: Filter[];
+  dates?: boolean;
+  total: number;
+};
 
 /** Búsqueda y filtros de una lista: se aplican al escribir, sin recargar la página. */
-export function ListFilters({ path, params, filters, dates }: Props) {
+export function ListFilters({ path, params, filters, dates, total }: Props) {
   const { q, filters: active } = params;
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -99,6 +106,7 @@ export function ListFilters({ path, params, filters, dates }: Props) {
       {pending && (
         <span role="status" aria-label="Buscando" className="loading loading-xs loading-spinner" />
       )}
+      <ExportButton path={path} params={params} total={total} />
     </search>
   );
 }
