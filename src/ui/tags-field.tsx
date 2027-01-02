@@ -1,6 +1,7 @@
 "use client";
 import { X } from "lucide-react";
 import {
+  useForm,
   useWatch,
   type FieldValues,
   type Path,
@@ -8,6 +9,7 @@ import {
   type UseFormReturn,
 } from "react-hook-form";
 import type { Option } from "./form";
+import { SearchField } from "./search-field";
 
 type Props<T extends FieldValues> = {
   form: UseFormReturn<T>;
@@ -17,14 +19,23 @@ type Props<T extends FieldValues> = {
   readOnly?: boolean;
 };
 
-/** Relación m2m: etiquetas que se agregan y se quitan. */
+/** Relación m2m: escribe para buscar y agregar etiquetas; Retroceso quita la última. */
 export function TagsField<T extends FieldValues>({ form, name, id, options, readOnly }: Props<T>) {
   const value = useWatch({ control: form.control, name }) as string[];
+  /** Lo que se está buscando, aparte de lo que guarda el formulario. */
+  const adding = useForm({ defaultValues: { add: "" } });
   const change = (next: string[]) =>
     form.setValue(name, next as PathValue<T, Path<T>>, { shouldDirty: true });
   const available = options.filter((o) => !value.includes(o.value));
   return (
-    <div className="input h-auto min-h-8 w-full flex-wrap gap-1.5 px-2 py-1 input-sm">
+    <div
+      className="input h-auto min-h-8 w-full flex-wrap gap-1.5 px-2 py-1 input-sm"
+      onKeyDown={(e) => {
+        const { target } = e;
+        if (e.key !== "Backspace" || e.repeat || !value.length) return;
+        if (target instanceof HTMLInputElement && !target.value) change(value.slice(0, -1));
+      }}
+    >
       {value
         .flatMap((v) => options.find((o) => o.value === v) ?? [])
         .map((o) => (
@@ -42,20 +53,20 @@ export function TagsField<T extends FieldValues>({ form, name, id, options, read
             )}
           </span>
         ))}
-      <select
-        id={id}
-        className="min-w-24 flex-1 cursor-pointer bg-base-100 outline-none disabled:bg-transparent"
-        value=""
-        disabled={readOnly || !available.length}
-        onChange={(e) => change([...value, e.target.value])}
-      >
-        <option value="">{available.length ? "Agregar…" : ""}</option>
-        {available.map((o) => (
-          <option key={o.value} value={o.value}>
-            {o.label}
-          </option>
-        ))}
-      </select>
+      {!readOnly && (
+        <SearchField
+          form={adding}
+          name="add"
+          id={id}
+          tags
+          options={available}
+          onChoose={(v) => {
+            adding.reset();
+            change([...value, v]);
+          }}
+          invalid={false}
+        />
+      )}
     </div>
   );
 }

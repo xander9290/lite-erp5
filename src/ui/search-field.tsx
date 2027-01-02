@@ -25,6 +25,8 @@ type Props<T extends FieldValues> = {
   id?: string;
   accessibleLabel?: string;
   onChoose?: (value: string) => void;
+  /** Dentro de `TagsField`: sin recuadro propio, y al elegir se queda para agregar otro. */
+  tags?: boolean;
   invalid: boolean;
   disabled?: boolean;
   describedBy?: string;
@@ -46,6 +48,7 @@ export function SearchField<T extends FieldValues>({
   id = name,
   accessibleLabel,
   onChoose,
+  tags,
   invalid,
   disabled,
   describedBy,
@@ -139,7 +142,7 @@ export function SearchField<T extends FieldValues>({
   /** Elige y avanza, ya con los campos que dependan de lo elegido. */
   function pick(option: Option) {
     flushSync(() => choose(option));
-    if (input.current) focusNext(input.current);
+    if (input.current && !tags) focusNext(input.current);
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLInputElement>) {
@@ -170,7 +173,7 @@ export function SearchField<T extends FieldValues>({
 
   const optionId = (i: number) => `${id}-option-${i}`;
   return (
-    <div className="relative">
+    <div className={`relative ${tags ? "min-w-24 flex-1" : ""}`}>
       <input
         ref={input}
         id={id}
@@ -184,8 +187,8 @@ export function SearchField<T extends FieldValues>({
         aria-activedescendant={options?.[active] ? optionId(active) : undefined}
         aria-invalid={invalid}
         aria-describedby={describedBy}
-        placeholder="Escribe para buscar"
-        className="input input-sm w-full pr-7"
+        placeholder={tags ? "Agregar…" : "Escribe para buscar"}
+        className={tags ? "w-full pr-5" : "input input-sm w-full pr-7"}
         disabled={disabled}
         value={(local && value && local.find((o) => o.value === value)?.label) || text}
         onChange={(e) => type(e.target.value)}
@@ -200,7 +203,7 @@ export function SearchField<T extends FieldValues>({
       <ChevronDown
         size={14}
         aria-hidden="true"
-        className="pointer-events-none absolute top-2 right-2 z-1 opacity-50"
+        className={`pointer-events-none absolute top-1/2 z-1 -translate-y-1/2 ${tags ? "right-0" : "right-2"} opacity-50`}
       />
       {options && (
         <ul
