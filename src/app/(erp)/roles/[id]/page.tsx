@@ -12,10 +12,10 @@ export default async function RolePage({ params }: PageProps<"/roles/[id]">) {
   return (
     <Sheet
       create="/roles/nuevo"
+      duplicate={`/roles/nuevo?desde=${role.id}`}
       trail={[{ href: "/roles", label: "Roles" }]}
-      tools={can(ctx.permissions, "audit.read") && <HistoryButton entity="role" id={role.id} />}
+      more={can(ctx.permissions, "audit.read") && <HistoryButton entity="role" id={role.id} />}
       title={role.name}
-      action={{ href: `/roles/nuevo?desde=${role.id}`, label: "Duplicar" }}
     >
       {role.permissions.includes("*") ? (
         <p className="p-4 text-sm">Este rol tiene todos los permisos y no se puede editar.</p>

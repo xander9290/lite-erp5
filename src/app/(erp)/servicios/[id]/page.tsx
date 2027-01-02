@@ -19,9 +19,7 @@ export default async function ServicePage({ params }: PageProps<"/servicios/[id]
     <Sheet
       create={canWrite && `/servicios/nuevo?vehiculo=${vehicleId}`}
       trail={[{ href: "/servicios", label: "Servicios" }]}
-      tools={
-        can(ctx.permissions, "audit.read") && <HistoryButton entity="vehicleService" id={id} />
-      }
+      more={can(ctx.permissions, "audit.read") && <HistoryButton entity="vehicleService" id={id} />}
       title={`${vehicles.find((v) => v.value === vehicleId)?.label} · ${showDate(service.date)}`}
       status={<Related items={[{ href: `/vehiculos/${vehicleId}`, label: "Vehículo" }]} />}
     >

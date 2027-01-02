@@ -138,6 +138,11 @@
     --input-color: var(--color-base-300);
     box-shadow: var(--shadow-control);
   }
+  .select {
+    /* Una opción larga se corta antes de la flecha. */
+    overflow: clip;
+    overflow-clip-margin: content-box;
+  }
   .input:is(:focus, :focus-within),
   .select:is(:focus, :focus-within) {
     --input-color: var(--color-primary);

@@ -138,7 +138,7 @@ export function ProductForm({ id, product, options, customFields, canPrice, read
         },
         { name: "isSold", label: "Se vende", type: "checkbox" },
         { name: "isPurchased", label: "Se compra", type: "checkbox" },
-        ...(product
+        ...(id
           ? [
               {
                 name: "active" as const,

@@ -17,12 +17,8 @@ export default async function DevicePage({ params }: PageProps<"/equipos/[id]">)
       create="/equipos/nuevo"
       trail={[{ href: "/equipos", label: "Impresoras y básculas" }]}
       title={values.name}
-      tools={
-        <>
-          {values.active && <TestDevice id={id} />}
-          {can(ctx.permissions, "audit.read") && <HistoryButton entity="device" id={id} />}
-        </>
-      }
+      more={can(ctx.permissions, "audit.read") && <HistoryButton entity="device" id={id} />}
+      tools={values.active && <TestDevice id={id} />}
     >
       <DeviceForm
         id={id}

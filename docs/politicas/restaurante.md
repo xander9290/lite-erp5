@@ -26,6 +26,9 @@ Es la misma [caja](punto-de-venta.md), con otra pantalla: turnos, corte, cobro, 
 - El mesero levanta pedidos sin turno; solo cobrar lo pide. Permiso "Tomar pedidos", que ya trae quien usa la caja. El mesero es quien la abrió, y sigue en el ticket aunque cobre otro.
 - Una cuenta por mesa, y la mesa es de una sucursal. Una mesa con cuenta abierta no se archiva.
 - Cambiar a una mesa ocupada junta las cuentas: queda la que ya estaba ahí, con su cliente; los precios ya puestos no cambian.
+- **Cambiar de servicio:** una cuenta abierta pasa entre mesa, para llevar y a domicilio, con los datos que pida el nuevo. Su mesa queda libre y lo enviado a la cocina sigue igual. Si un repartidor ya la lleva, primero se marca como no entregada.
+- **Número de orden:** cada cuenta o venta directa lleva el suyo: Orden 1, 2, 3… Es uno por sucursal, compartido por sus cajas de restaurante, y vuelve a 1 al abrir turno sin otro abierto. El de una cuenta que siga abierta no se repite. Sale en la cocina, la comanda, la cuenta y el ticket; el folio de la venta no cambia.
+- **Avance:** cada cuenta muestra cuánto de lo enviado ya está listo, como "2 de 4 listos · 50 %", contando piezas.
 - Si dos equipos cambian la misma cuenta, el segundo debe abrirla de nuevo: no se pisa lo del primero.
 - Al cerrar un turno se avisa cuántas quedan abiertas; las cobra el siguiente.
 - La cuenta se puede imprimir antes de cobrar.

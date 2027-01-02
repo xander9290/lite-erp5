@@ -1,8 +1,9 @@
 "use client";
-import { ChevronRight, Plus } from "lucide-react";
+import { ChevronRight, Copy, Plus, Settings } from "lucide-react";
 import Link from "next/link";
 import { createContext, useContext, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { Dropdown } from "./dropdown";
 
 type LinkTo = { href: string; label: string };
 
@@ -14,6 +15,10 @@ type Props = {
   /** En un registro ya creado: la pantalla para crear otro. */
   create?: string | false;
   tools?: ReactNode;
+  /** La pantalla para crear una copia de este registro. */
+  duplicate?: string | false;
+  /** Acciones ocasionales, en el menú del engrane. */
+  more?: ReactNode;
   /** Para listas: el contenido se encarga de su propio desplazamiento. */
   fill?: boolean;
   /** Etapas del documento y enlaces a lo relacionado, bajo el encabezado. */
@@ -49,6 +54,8 @@ export function Sheet({
   action,
   create,
   tools,
+  duplicate,
+  more,
   fill,
   status,
   children,
@@ -63,7 +70,7 @@ export function Sheet({
     >
       {/* React lo lleva al <head>: es el nombre de la pestaña. */}
       {!nested && <title>{`${title} · Lite ERP`}</title>}
-      <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-2 rounded-t-box border-b border-base-300 bg-base-100 px-4 py-2">
+      <header className="flex min-h-14 shrink-0 flex-wrap items-center justify-end gap-2 rounded-t-box border-b border-base-300 bg-base-100 px-4 py-2">
         <nav aria-label="Ruta de navegación" className="mr-auto min-w-0">
           <ol className="flex flex-wrap items-center gap-1.5 rounded-field border border-base-300 px-3 py-1.5 text-xs font-medium shadow-control">
             {trail.map((t) => (
@@ -96,6 +103,23 @@ export function Sheet({
           </Link>
         )}
         <div ref={setHeader} className="contents" />
+        {(duplicate || more) && (
+          <Dropdown
+            end
+            accessibleLabel="Más acciones"
+            label={<Settings size={16} aria-hidden="true" />}
+          >
+            <div className="flex flex-col *:[.btn]:justify-start">
+              {duplicate && (
+                <Link href={duplicate} className="btn btn-ghost btn-sm">
+                  <Copy size={15} aria-hidden="true" />
+                  Duplicar
+                </Link>
+              )}
+              {more}
+            </div>
+          </Dropdown>
+        )}
       </header>
       {status && (
         <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-base-300 px-4 py-2">

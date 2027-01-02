@@ -18,7 +18,7 @@ export default async function BridgePage({ params }: PageProps<"/puentes/[id]">)
       create="/puentes/nuevo"
       trail={[{ href: "/puentes", label: "Puentes" }]}
       title={values.name}
-      tools={can(ctx.permissions, "audit.read") && <HistoryButton entity="bridge" id={id} />}
+      more={can(ctx.permissions, "audit.read") && <HistoryButton entity="bridge" id={id} />}
       below={
         <Sheet
           title="Instalación"

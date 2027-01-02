@@ -56,8 +56,12 @@ export function KitchenBoard({ pending, done }: Props) {
               }`}
             >
               <div className="flex items-baseline justify-between gap-2">
-                <h2 className="text-lg font-semibold">{o.label}</h2>
-                <span className="font-semibold tabular-nums">{o.minutes} min</span>
+                <h2 className="text-lg font-semibold">
+                  {[o.order, o.label].filter(Boolean).join(" · ")}
+                </h2>
+                <span className="font-semibold whitespace-nowrap tabular-nums">
+                  {o.minutes} min
+                </span>
               </div>
               <p className="text-sm opacity-70">{o.waiter}</p>
               <ul className="flex flex-col gap-1">
@@ -117,7 +121,7 @@ export function KitchenBoard({ pending, done }: Props) {
                   onClick={() => run(() => setOrderDone({ id: o.id, done: false }))}
                 >
                   <Undo2 size={14} aria-hidden="true" />
-                  {o.label}
+                  {[o.order, o.label].filter(Boolean).join(" · ")}
                 </button>
               </li>
             ))}

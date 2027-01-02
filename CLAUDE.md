@@ -25,7 +25,8 @@ La API de Next cambió: consulta `node_modules/next/dist/docs/` antes de usar al
 - Campos con tipo: `money`, `quantity`, `percent`, `integer` y `number` (`NumberField`, con `places` según la unidad), `date` (`DateField`), `pin` (clave corta) y `phone` (`PhoneField`; se guarda como `+523312345678` con `optionalPhone` y se muestra con `formatPhone`). `textarea` para texto largo. `select` solo para opciones fijas; un registro se elige con `search`, con `options` si la página ya los trae o con una consulta si son muchos. Nunca `inputMode` ni `type="date"` sueltos.
 - `Form` avisa al salir con cambios sin guardar; lo que navega sin un enlace pasa por `leave` (`src/ui/leave-warning.tsx`).
 - Un documento confirmado o cancelado no se pinta como formulario: `Facts`, `Rows` y `Amounts` (`src/ui/document-view.tsx`).
-- Cada registro lleva `HistoryButton` en `tools`, para quien tenga `audit.read`. Un dato nuevo que se audite necesita su etiqueta en `src/modules/admin/history.ts`.
+- Acciones ocasionales de un registro: en `more` de su `Sheet` (menú del engrane), con `duplicate` para Duplicar. Las de uso diario, en `tools`.
+- Cada registro lleva `HistoryButton` en `more`, para quien tenga `audit.read`. Un dato nuevo que se audite necesita su etiqueta en `src/modules/admin/history.ts`.
 - Un registro ya creado lleva `create` en su `Sheet` (botón Nuevo), para quien pueda crearlos.
 - La `Sheet` pone el título de la pestaña; una pantalla sin hoja lleva su `<title>`.
 - Guardar no saca del registro; en una ventana (`FormWindow`) usa `onSaved`.

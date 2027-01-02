@@ -14,7 +14,7 @@ export default async function WarehousePage({ params }: PageProps<"/almacenes/[i
     <Sheet
       create={can(ctx.permissions, "warehouse.write") && "/almacenes/nuevo"}
       trail={[{ href: "/almacenes", label: "Almacenes" }]}
-      tools={can(ctx.permissions, "audit.read") && <HistoryButton entity="warehouse" id={id} />}
+      more={can(ctx.permissions, "audit.read") && <HistoryButton entity="warehouse" id={id} />}
       title={warehouse.name}
     >
       <WarehouseForm

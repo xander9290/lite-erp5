@@ -92,7 +92,7 @@ export default async function StockDocumentPage({ params }: PageProps<"/movimien
         `/movimientos/nuevo?tipo=${slug}`
       }
       trail={[{ href: "/movimientos", label: "Movimientos" }]}
-      tools={can(ctx.permissions, "audit.read") && <HistoryButton entity="stockDocument" id={id} />}
+      more={can(ctx.permissions, "audit.read") && <HistoryButton entity="stockDocument" id={id} />}
       title={`${typeInfo(values.type).label} ${folio}`}
       status={
         <>

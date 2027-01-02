@@ -53,7 +53,9 @@ Programado el 2027-01-01; probado con equipos simulados, falta con reales. Sirve
 
 ## Monitor de ventas
 - Por día o turno, de la sucursal activa: total vendido, por forma de pago, por servicio (mostrador, comedor, para llevar y a domicilio) y por repartidor, con pedidos e importe.
-- Solo ventas de caja ya cobradas; las de Ventas y las cuentas abiertas no cuentan. Sin canceladas, y con lo devuelto descontado del día de la venta. Las propinas van aparte.
+- **Pendiente por cobrar:** aparte del total, lo que suman ahora las cuentas abiertas y las ventas pendientes de la sucursal, por servicio. Solo al ver hoy o un turno abierto.
+- **Retiros de caja:** cada uno con hora, caja, motivo, quién e importe, sin los anulados. Incluye las propinas entregadas.
+- El total es solo de ventas de caja ya cobradas; las de Ventas y las cuentas abiertas no cuentan. Sin canceladas, y con lo devuelto descontado del día de la venta. Las propinas van aparte.
 - Pide su propio permiso, que incluye supervisar, y la clave de quien consulta cada vez, porque revela lo que el corte a ciegas esconde. Se oculta solo a los 5 minutos.
 
 ## Permisos

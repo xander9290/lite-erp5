@@ -24,8 +24,10 @@ export default async function ProductPage({ params }: PageProps<"/productos/[id]
   return (
     <Sheet
       create={can(ctx.permissions, "product.write") && "/productos/nuevo"}
+      duplicate={can(ctx.permissions, "product.write") && `/productos/nuevo?desde=${id}`}
       trail={[{ href: "/productos", label: "Productos" }]}
       title={product.name}
+      more={can(ctx.permissions, "audit.read") && <HistoryButton entity="product" id={id} />}
       tools={
         <>
           {product.type === "GOOD" &&
@@ -40,7 +42,6 @@ export default async function ProductPage({ params }: PageProps<"/productos/[id]
                 Preparar
               </Link>
             )}
-          {can(ctx.permissions, "audit.read") && <HistoryButton entity="product" id={id} />}
           {can(ctx.permissions, "priceList.read") && (
             <ProductPricesButton
               productId={id}

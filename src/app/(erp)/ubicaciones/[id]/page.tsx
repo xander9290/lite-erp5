@@ -16,7 +16,7 @@ export default async function LocationPage({ params }: PageProps<"/ubicaciones/[
     <Sheet
       create={can(ctx.permissions, "warehouse.write") && "/ubicaciones/nueva"}
       trail={[{ href: "/ubicaciones", label: "Ubicaciones" }]}
-      tools={can(ctx.permissions, "audit.read") && <HistoryButton entity="location" id={id} />}
+      more={can(ctx.permissions, "audit.read") && <HistoryButton entity="location" id={id} />}
       title={location.code}
       status={
         <Related

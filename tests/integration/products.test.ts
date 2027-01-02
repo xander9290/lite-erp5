@@ -3,6 +3,7 @@ import type { Ctx } from "@/core/context";
 import { db } from "@/core/db";
 import { priceWithTaxes } from "@/modules/products/pricing";
 import {
+  copyProduct,
   getProduct,
   listProducts,
   parentCategories,
@@ -244,4 +245,33 @@ test("guarda el peso y el material especial, pero no en un servicio", async () =
     undefined,
     "0.0035",
   ]);
+});
+
+test("duplicar copia el producto sin sus claves ni lo archivado", async () => {
+  const flour = await save(a, null, { name: "Harina" });
+  const { id: categoryId } = await saveCatalog(a, null, {
+    kind: "categorias",
+    values: { name: "Panes", active: true },
+  });
+  const source = await save(a, null, {
+    ...{ name: "Pan", type: "SERVICE", sku: "PAN", barcode: "750", categoryId },
+    ingredients: [{ ingredientId: flour.id, quantity: "2" }],
+    units: [{ name: "Caja", factor: "12" }],
+  });
+  await saveCatalog(a, categoryId, {
+    kind: "categorias",
+    values: { name: "Panes", active: false },
+  });
+  const copy = async (canPrice = true) =>
+    copyProduct((await getProduct(a, source.id))!, await productOptions(a), canPrice);
+  expect((await copy(false)).price).toBe("0.00");
+  const { id } = await service.saveProduct(a, null, productSchema.parse(await copy()));
+  const saved = (await getProduct(a, id))!;
+  expect(saved).toMatchObject({
+    ...{ name: "Copia de Pan", barcode: "", categoryId: "", price: "100.00", active: true },
+    ...{ taxIds: values.taxIds, units: [{ name: "Caja", factor: "12" }] },
+    ingredients: [{ ingredientId: flour.id, quantity: "2" }],
+  });
+  expect(saved.sku).not.toBe("PAN");
+  expect(await getProduct(a, source.id)).toMatchObject({ sku: "PAN", barcode: "750" });
 });

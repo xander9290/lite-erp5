@@ -15,7 +15,7 @@ export default async function TablePage({ params }: PageProps<"/mesas/[id]">) {
       create="/mesas/nuevo"
       trail={[{ href: "/mesas", label: "Mesas" }]}
       title={values.name}
-      tools={can(ctx.permissions, "audit.read") && <HistoryButton entity="diningTable" id={id} />}
+      more={can(ctx.permissions, "audit.read") && <HistoryButton entity="diningTable" id={id} />}
     >
       <TableForm id={id} table={values} />
     </Sheet>

@@ -66,6 +66,11 @@ export function SalesMonitor({ today, shifts }: Props) {
   const groups = [
     { title: "Por servicio", label: "Servicio", rows: report.services },
     { title: "Por repartidor", label: "Repartidor", rows: report.couriers },
+    {
+      title: "Pendiente por cobrar, ahora",
+      label: "Servicio",
+      rows: report.open ? report.open.services : [],
+    },
   ].filter((g) => g.rows.length);
   return (
     <>
@@ -89,6 +94,8 @@ export function SalesMonitor({ today, shifts }: Props) {
             </span>,
           ],
           ["Ventas", String(report.count)],
+          ["Pendiente por cobrar, aparte", report.open && report.open.total],
+          ["Retiros de caja", report.withdrawals.total],
           ["Devuelto, ya descontado", report.returned],
           ["Propinas, aparte", report.tips],
           ["Consulta", `${report.title}, vista ${report.at}`],
@@ -120,6 +127,21 @@ export function SalesMonitor({ today, shifts }: Props) {
             />
           </section>
         ))}
+        {report.withdrawals.rows.length > 0 && (
+          <section className="surface lg:col-span-2">
+            <h2 className="px-4 pt-3 font-semibold">Retiros de caja</h2>
+            <Rows
+              rows={report.withdrawals.rows}
+              columns={[
+                { label: "Hora", render: (r) => r.at },
+                { label: "Caja", render: (r) => r.register },
+                { label: "Motivo", render: (r) => r.reason },
+                { label: "Registró", render: (r) => r.by },
+                { label: "Importe", render: (r) => r.amount, numeric: true },
+              ]}
+            />
+          </section>
+        )}
         {!report.count && <p className="p-3 opacity-70">No hay ventas de caja.</p>}
       </div>
     </>

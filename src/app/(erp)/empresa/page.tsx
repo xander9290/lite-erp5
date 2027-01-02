@@ -8,7 +8,7 @@ export default async function CompanyPage() {
   return (
     <Sheet
       title="Empresa"
-      tools={can(permissions, "audit.read") && <HistoryButton entity="company" id={company.id} />}
+      more={can(permissions, "audit.read") && <HistoryButton entity="company" id={company.id} />}
       action={user.isAdmin && { href: "/empresa/nueva", label: "Nueva empresa" }}
     >
       <CompanyForm

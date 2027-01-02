@@ -24,6 +24,7 @@ import {
   cancelItemsSchema,
   chargeSchema,
   monitorSchema,
+  moveSchema,
 } from "@/modules/sales/schemas";
 import * as receipts from "@/modules/sales/receipts";
 import * as sales from "@/modules/sales/service";
@@ -728,9 +729,25 @@ test("el monitor suma las ventas de caja por pago, servicio y repartidor, y pide
     ],
     couriers: [{ name: "Chuy", count: 2, total: "$35.00" }],
   };
+  // Un retiro anulado no cuenta, ni una entrada.
+  const move = (amount: string, type: "IN" | "OUT", reason: string) =>
+    pos.addCashMove(a, shift.id, { type, amount, reason });
+  await move("30", "OUT", "Hielo");
+  await move("5", "IN", "Cambio");
+  const undone = await move("7", "OUT", "Error");
+  await pos.cancelCashMove(a, undone.id, true);
+  Object.assign(expected, {
+    open: { total: "$15.00", services: [{ name: "Comedor", count: 1, total: "$15.00" }] },
+    withdrawals: {
+      total: "$30.00",
+      rows: [{ reason: "Hielo", register: "Caja", amount: "$30.00" }],
+    },
+  });
   expect(await look()).toMatchObject(expected);
   expect(await look({ shiftId: shift.id })).toMatchObject(expected);
-  expect(await look({ day: addDays(today(), -1) })).toMatchObject({ count: 0 });
+  expect(await look({ day: addDays(today(), -1) })).toMatchObject({
+    ...{ count: 0, open: false, withdrawals: { total: "$0.00", rows: [] } },
+  });
   expect(await look({ shiftId: "otro" })).toMatchObject({ count: 0 });
   // Cada quien ve la sucursal donde está.
   const branch = await db.branch.create({
@@ -787,4 +804,117 @@ test("un área nueva recibe lo suyo, y lo que no tiene área va a la primera", a
   await db.category.updateMany({ where: { companyId: a.companyId }, data: { areaId: null } });
   await expect(archive(dessertsId, "Postres")).rejects.toThrow("al menos un área");
   await expect(category("Ajena", { areaId: "otra" })).rejects.toThrow("El área no existe");
+});
+
+test("las órdenes se numeran por sucursal y se reinician con el primer turno", async () => {
+  const number = async (id: string) =>
+    (await db.sale.findUniqueOrThrow({ where: { id } })).orderNumber;
+  const open = (tableId: string, ctx = waiter) =>
+    save(ctx, values([line({ productId: taco })], { tableId }));
+  const first = await pos.openShift(a, { registerId, openingCash: "0" });
+  const one = await open(table);
+  const two = await open(other);
+  expect([await number(one.id), await number(two.id)]).toEqual([1, 2]);
+  // Guardarla de nuevo no le cambia el número, y una venta directa lleva el siguiente.
+  await save(waiter, await reopen(one.id, [line({ productId: beer })]));
+  expect(await number(one.id)).toBe(1);
+  const direct = { id: randomUUID(), customerId, lines: [line({ productId: taco })] };
+  await charge(a, direct, "20.00");
+  expect(await number(direct.id)).toBe(3);
+  expect((await counter.getTicket(a, direct.id))!.order).toBe("Orden 3");
+  expect((await pendingIn("Cocina")).map((o) => o.order)).toEqual([
+    "Orden 1",
+    "Orden 2",
+    "Orden 3",
+  ]);
+
+  // Otra caja abierta comparte la cuenta; una miscelánea no la reinicia.
+  const warehouseId = (await db.warehouse.findFirstOrThrow({ where: { companyId: a.companyId } }))
+    .id;
+  const register = async (name: string, mode: "RESTAURANT" | "STORE") =>
+    (await pos.saveRegister(a, null, { name, warehouseId, mode, active: true })).id;
+  const cashier: Ctx = { ...a, userId: waiter.userId };
+  const second = await pos.openShift(cashier, {
+    registerId: await register("Caja 2", "RESTAURANT"),
+    openingCash: "0",
+  });
+  const [takeout, later] = [
+    await save(
+      waiter,
+      values([line({ productId: taco })], { type: "TAKEOUT", tableId: null, name: "Ana" }),
+    ),
+    await save(
+      waiter,
+      values([line({ productId: taco })], { type: "TAKEOUT", tableId: null, name: "Eva" }),
+    ),
+  ];
+  expect([await number(takeout.id), await number(later.id)]).toEqual([4, 5]);
+
+  await pos.closeShift(a, first.id, "20.00", true);
+  await pos.closeShift(cashier, second.id, "0", true);
+  await pos.openShift(a, { registerId, openingCash: "0" });
+  // Vuelve a empezar, sin repetir las que siguen abiertas: 1, 2, 4 y 5.
+  const next = await save(
+    waiter,
+    values([line({ productId: taco })], { type: "TAKEOUT", tableId: null, name: "Leo" }),
+  );
+  expect(await number(next.id)).toBe(3);
+});
+
+test("una cuenta cambia entre mesa, para llevar y a domicilio", async () => {
+  const change = (id: string, to: object) =>
+    bills.changeService(
+      waiter,
+      id,
+      moveSchema.parse({ ...{ tableId: "", guests: "", name: "", phone: "", address: "" }, ...to }),
+    );
+  const { id } = await save(waiter, values([line({ productId: taco, quantity: "3" })]));
+  const bill = () => db.bill.findUniqueOrThrow({ where: { saleId: id } });
+  await change(id, { type: "TAKEOUT", name: "Ana", phone: "3312345678" });
+  expect(await bill()).toMatchObject({ type: "TAKEOUT", tableId: null, guests: null, name: "Ana" });
+  // La mesa queda libre y la cocina ve el cambio, sin otra comanda.
+  expect((await bills.getTable(a, table))!.billId).toBeUndefined();
+  expect((await pendingIn("Cocina")).map((o) => o.label)).toEqual(["Para llevar · Ana"]);
+  await expect(change(id, { type: "TAKEOUT", name: "Ana" })).rejects.toThrow("ya es para llevar");
+
+  expect(() =>
+    moveSchema.parse({
+      type: "DELIVERY",
+      tableId: "",
+      guests: "",
+      name: "Ana",
+      phone: "",
+      address: "",
+    }),
+  ).toThrow("dirección");
+  await change(id, { type: "DELIVERY", name: "Ana", address: "Roble 5" });
+  expect((await couriers.deliveryBoard(a)).waiting).toMatchObject([
+    { name: "Ana", address: "Roble 5" },
+  ]);
+  const driverId = await newDriver("Chuy");
+  await couriers.sendOut(a, { driverId, ids: [id] }, true);
+  await expect(change(id, { type: "TAKEOUT", name: "Ana" })).rejects.toThrow("repartidor");
+  await couriers.undoSendOut(a, id, true);
+
+  await change(id, { type: "TABLE", tableId: other, guests: "4" });
+  expect(await bill()).toMatchObject({ type: "TABLE", tableId: other, guests: 4 });
+});
+
+test("la cuenta muestra cuánto de lo enviado ya está listo", async () => {
+  const { id } = await save(
+    waiter,
+    values([
+      line({ productId: taco, quantity: "3" }),
+      line({ productId: beer }),
+      line({ productId: water }),
+    ]),
+  );
+  const progress = async () => (await bills.getBill(a, id))!.progress;
+  expect(await progress()).toEqual({ ready: "0", total: "4", percent: 0 });
+  await kitchen.setOrderDone(a, (await pendingIn("Cocina"))[0].id, true);
+  expect(await progress()).toEqual({ ready: "3", total: "4", percent: 75 });
+  await kitchen.setOrderDone(a, (await pendingIn("Barra"))[0].id, true);
+  expect((await progress())!.percent).toBe(100);
+  const unsent = await save(a, values([line({ productId: taco })], { tableId: other }), false);
+  expect((await bills.getBill(a, unsent.id))!.progress).toBeNull();
 });

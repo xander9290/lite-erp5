@@ -74,14 +74,14 @@ export default async function SalePage({ params }: PageProps<"/ventas/[id]">) {
       />
     </>
   );
-  const tools = can(ctx.permissions, "audit.read") && <HistoryButton entity="sale" id={id} />;
+  const more = can(ctx.permissions, "audit.read") && <HistoryButton entity="sale" id={id} />;
   const canWrite = isMine && !sale.openBill && can(ctx.permissions, "sale.write");
   const canConfirm = isMine && !sale.openBill && can(ctx.permissions, "sale.confirm");
 
   if (sale.status === "DRAFT" && canWrite) {
     const values = (await getSaleValues(ctx, id))!;
     return (
-      <Sheet create="/ventas/nuevo" trail={trail} title={sale.folio} status={status} tools={tools}>
+      <Sheet create="/ventas/nuevo" trail={trail} title={sale.folio} status={status} more={more}>
         <SaleForm
           sale={{ id, folio: sale.folio, values }}
           customer={await saleCustomer(ctx, values.customerId)}
@@ -227,7 +227,7 @@ export default async function SalePage({ params }: PageProps<"/ventas/[id]">) {
       trail={trail}
       title={sale.folio}
       status={status}
-      tools={tools}
+      more={more}
     >
       <SheetActions>
         {canCollect && sale.balanceSign !== 0 && (

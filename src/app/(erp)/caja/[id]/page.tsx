@@ -176,6 +176,7 @@ export default async function TicketPage({ params }: PageProps<"/caja/[id]">) {
       )}
       <Facts
         items={[
+          ["Orden", sale.order.replace("Orden ", "")],
           ["Cliente", sale.customer],
           ["Caja", sale.register],
           ["Cuenta", sale.bill],

@@ -12,7 +12,7 @@ export default async function UserPage({ params }: PageProps<"/usuarios/[id]">) 
     <Sheet
       create={can(ctx.permissions, "user.write") && "/usuarios/nuevo"}
       trail={[{ href: "/usuarios", label: "Usuarios" }]}
-      tools={
+      more={
         can(ctx.permissions, "audit.read") && <HistoryButton entity="user" id={member.userId} />
       }
       title={member.user.name}

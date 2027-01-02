@@ -7,7 +7,7 @@ import { db, type Tx } from "@/core/db";
 import { ConfirmError, UserError } from "@/core/errors";
 import { Decimal, formatMoney } from "@/core/money";
 import { can } from "@/core/permissions";
-import { documentFolio } from "@/core/sequence";
+import { documentFolio, restartOrders } from "@/core/sequence";
 import { openDrawer } from "@/modules/devices";
 import type { CashMoveInput, OpenInput, RegisterInput, TableInput } from "./schemas";
 import { authorize } from "./supervisor";
@@ -114,6 +114,17 @@ export function openShift(ctx: Ctx, { registerId, openingCash }: OpenInput) {
         folio: await documentFolio(tx, companyId, "shift", "TUR/", warehouseId),
       },
     });
+    if (register.mode === "RESTAURANT") {
+      // Las cajas de la sucursal comparten la numeración: se reinicia con el primer turno.
+      const { branchId } = await tx.warehouse.findUniqueOrThrow({ where: { id: warehouseId } });
+      const others = await tx.shift.count({
+        where: {
+          ...{ companyId, closedAt: null, id: { not: shift.id } },
+          ...{ register: { mode: "RESTAURANT" }, warehouse: { branchId } },
+        },
+      });
+      if (!others) await restartOrders(tx, companyId, branchId);
+    }
     await audit(tx, ctx, "create", "shift", shift.id, {
       folio: shift.folio,
       registerId,

@@ -29,7 +29,7 @@ export default async function SupplierInvoicePage({
   const header = {
     trail: [{ href: "/facturas-proveedor", label: "Facturas de proveedor" }],
     title: invoice.folio,
-    tools: can(ctx.permissions, "audit.read") && <HistoryButton entity="supplierInvoice" id={id} />,
+    more: can(ctx.permissions, "audit.read") && <HistoryButton entity="supplierInvoice" id={id} />,
     status: (
       <>
         {invoice.status === "CANCELLED" ? (

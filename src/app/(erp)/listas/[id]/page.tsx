@@ -52,7 +52,7 @@ export default async function PriceListPage(props: PageProps<"/listas/[id]">) {
       }
       create={can(ctx.permissions, "product.price") && "/listas/nuevo"}
       title={list.values.name}
-      tools={can(ctx.permissions, "audit.read") && <HistoryButton entity="priceList" id={id} />}
+      more={can(ctx.permissions, "audit.read") && <HistoryButton entity="priceList" id={id} />}
       trail={[{ href: "/listas", label: "Listas de precios" }]}
     >
       <PriceListForm

@@ -51,7 +51,7 @@ export default async function SaleInvoicePage({ params }: PageProps<"/facturas/[
           : [{ href: "/ventas", label: "Ventas" }]
       }
       title={invoice.folio}
-      tools={can(ctx.permissions, "audit.read") && <HistoryButton entity="saleInvoice" id={id} />}
+      more={can(ctx.permissions, "audit.read") && <HistoryButton entity="saleInvoice" id={id} />}
       status={
         <>
           <Steps {...STEPS[status]} />

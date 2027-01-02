@@ -117,7 +117,25 @@ export const sendOutSchema = z.object({
 /** `total`, el que vio quien recibe el dinero. */
 export const settleSchema = z.object({ driverId: z.string().min(1), total: money });
 
-export const moveSchema = z.object({ tableId: z.string().min(1, "Elige una mesa") });
+/** A dónde pasa una cuenta: otra mesa, para llevar o a domicilio. */
+export const moveSchema = z
+  .object({
+    type: z.enum(["TABLE", "TAKEOUT", "DELIVERY"], "Elige un servicio"),
+    tableId: z.string(),
+    guests: billSchema.shape.guests,
+    name: billSchema.shape.name,
+    phone: optionalPhone,
+    address: billSchema.shape.address,
+  })
+  .refine((b) => b.type !== "TABLE" || b.tableId, { message: "Elige una mesa", path: ["tableId"] })
+  .refine((b) => b.type === "TABLE" || b.name, {
+    message: "Escribe a nombre de quién",
+    path: ["name"],
+  })
+  .refine((b) => b.type !== "DELIVERY" || b.address, {
+    message: "Escribe la dirección de entrega",
+    path: ["address"],
+  });
 
 /** Pagos de una venta; también en cuántas partes iguales se divide. */
 export const MAX_PAYMENTS = 30;
@@ -185,6 +203,7 @@ export type SaleInput = z.output<typeof saleSchema>;
 export type BillValues = z.input<typeof billSchema>;
 export type BillTicketInput = z.output<typeof billTicketSchema>;
 export type CancelItemsInput = z.output<typeof cancelItemsSchema>;
+export type MoveInput = z.output<typeof moveSchema>;
 export type SplitInput = z.output<typeof splitSchema>;
 export type TicketInput = z.output<typeof ticketSchema>;
 export type ChargeValues = z.input<typeof chargeSchema>;

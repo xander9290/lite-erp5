@@ -25,16 +25,15 @@ export default async function VehiclePage({ params }: PageProps<"/vehiculos/[id]
     <Sheet
       create={canWrite && "/vehiculos/nuevo"}
       trail={[{ href: "/vehiculos", label: "Vehículos" }]}
+      more={can(ctx.permissions, "audit.read") && <HistoryButton entity="vehicle" id={id} />}
       tools={
-        <>
-          {canWrite && vehicle.active && (
-            <Link href={`/servicios/nuevo?vehiculo=${id}`} className="btn btn-secondary btn-sm">
-              <Wrench size={15} aria-hidden="true" />
-              Registrar servicio
-            </Link>
-          )}
-          {can(ctx.permissions, "audit.read") && <HistoryButton entity="vehicle" id={id} />}
-        </>
+        canWrite &&
+        vehicle.active && (
+          <Link href={`/servicios/nuevo?vehiculo=${id}`} className="btn btn-secondary btn-sm">
+            <Wrench size={15} aria-hidden="true" />
+            Registrar servicio
+          </Link>
+        )
       }
       status={
         <>

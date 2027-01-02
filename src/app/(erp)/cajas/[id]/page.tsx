@@ -17,7 +17,7 @@ export default async function RegisterPage({ params }: PageProps<"/cajas/[id]">)
     <Sheet
       create="/cajas/nuevo"
       trail={[{ href: "/cajas", label: "Cajas" }]}
-      tools={can(ctx.permissions, "audit.read") && <HistoryButton entity="register" id={id} />}
+      more={can(ctx.permissions, "audit.read") && <HistoryButton entity="register" id={id} />}
       title={values.name}
     >
       <RegisterForm

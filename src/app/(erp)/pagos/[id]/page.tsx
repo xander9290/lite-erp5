@@ -19,7 +19,7 @@ export default async function PaymentPage({ params }: PageProps<"/pagos/[id]">) 
       create={can(ctx.permissions, "supplierInvoice.pay") && "/pagos/nuevo"}
       trail={[{ href: "/pagos", label: "Pagos" }]}
       title={payment.folio}
-      tools={
+      more={
         can(ctx.permissions, "audit.read") && <HistoryButton entity="supplierPayment" id={id} />
       }
       status={

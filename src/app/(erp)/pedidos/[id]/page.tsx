@@ -50,7 +50,7 @@ export default async function OrderPage({ params }: PageProps<"/pedidos/[id]">) 
           />
         </>
       }
-      tools={can(ctx.permissions, "audit.read") && <HistoryButton entity="sale" id={id} />}
+      more={can(ctx.permissions, "audit.read") && <HistoryButton entity="sale" id={id} />}
     >
       <SheetActions>
         {canWrite && order.needsPicking && stage !== "ON_ROUTE" && (

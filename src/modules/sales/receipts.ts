@@ -3,7 +3,7 @@ import { UserError } from "@/core/errors";
 import type { Ctx } from "@/core/context";
 import { formatDateTime } from "@/core/dates";
 import { db, type Tx } from "@/core/db";
-import { billLabel } from "@/core/menu";
+import { billLabel, orderLabel } from "@/core/menu";
 import { formatPhone } from "@/core/phone";
 import { printersFor, queuePrint, registerPrinter, type PrintLine } from "@/modules/devices";
 import { getBill } from "./bills";
@@ -53,6 +53,7 @@ export async function ticketReceipt(
     branch: sale.branch,
     marks: [...(isCopy ? ["COPIA"] : []), ...(sale.cancelled ? ["CANCELADA"] : [])],
     facts: [
+      ...(sale.order ? [["Orden", sale.order.replace("Orden ", "")] as const] : []),
       ["Folio", sale.folio],
       ["Fecha", sale.at],
       ["Caja", sale.register],
@@ -85,6 +86,7 @@ export async function billReceipt(ctx: Ctx, id: string): Promise<ReceiptData | n
     branch: bill.branch,
     marks: ["CUENTA POR PAGAR"],
     facts: [
+      ...(bill.order ? [["Orden", bill.order.replace("Orden ", "")] as const] : []),
       ["Folio", bill.folio],
       ["Abierta", bill.openedAt],
       ["Cuenta", bill.label],
@@ -182,6 +184,9 @@ export async function queueKitchen(
       ...(cancelled === undefined
         ? []
         : [{ text: "CANCELADO", center: true, bold: true, big: true }]),
+      ...(sale.orderNumber
+        ? [{ text: orderLabel(sale.orderNumber), center: true, bold: true, big: true }]
+        : []),
       { text: label, center: true, bold: true, big: true },
       { text: `${sale.attendedBy.user.name} · ${formatDateTime(new Date())}`, center: true },
       ...(sale.bill?.guests ? [{ text: `${sale.bill.guests} personas`, center: true }] : []),

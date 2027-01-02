@@ -16,7 +16,7 @@ export default async function DriverPage({ params }: PageProps<"/choferes/[id]">
     <Sheet
       create={canWrite && "/choferes/nuevo"}
       trail={[{ href: "/choferes", label: "Choferes" }]}
-      tools={can(ctx.permissions, "audit.read") && <HistoryButton entity="driver" id={id} />}
+      more={can(ctx.permissions, "audit.read") && <HistoryButton entity="driver" id={id} />}
       title={driver.name}
       status={
         can(ctx.permissions, "delivery.read") && (

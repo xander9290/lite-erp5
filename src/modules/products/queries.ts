@@ -533,3 +533,24 @@ export async function menuButtons({ companyId }: Ctx, branchId: string) {
 }
 
 export type Menu = Awaited<ReturnType<typeof menuButtons>>;
+
+/** Valores para dar de alta una copia: sin claves, ni nada archivado que ya no se puede elegir. */
+export function copyProduct(
+  product: ProductValues,
+  { units, categories, taxes, modifierGroups }: ProductOptions,
+  canPrice: boolean,
+): ProductValues {
+  const has = (options: { value: string }[]) => (id: string) => options.some((o) => o.value === id);
+  return {
+    ...product,
+    name: `Copia de ${product.name}`,
+    sku: "",
+    barcode: "",
+    unitId: has(units)(product.unitId) ? product.unitId : "",
+    categoryId: has(categories)(product.categoryId) ? product.categoryId : "",
+    taxIds: product.taxIds.filter(has(taxes)),
+    modifierGroupIds: product.modifierGroupIds?.filter(has(modifierGroups)),
+    price: canPrice ? product.price : "0.00",
+    active: true,
+  };
+}

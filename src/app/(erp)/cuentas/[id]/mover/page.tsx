@@ -14,9 +14,13 @@ export default async function MoveBillPage({ params }: PageProps<"/cuentas/[id]/
         { href: "/cuentas", label: "Cuentas" },
         { href: `/cuentas/${id}`, label: found.label },
       ]}
-      title="Cambiar de mesa"
+      title="Cambiar mesa o servicio"
     >
-      <MoveBillForm id={id} tables={await tableOptions(ctx, found.branch.id, id)} />
+      <MoveBillForm
+        id={id}
+        bill={found.bill}
+        tables={await tableOptions(ctx, found.branch.id, id)}
+      />
     </Sheet>
   );
 }

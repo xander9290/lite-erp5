@@ -2,6 +2,7 @@
 import { MapPinPlus } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { useWatch, type UseFormReturn } from "react-hook-form";
+import { BILL_TYPES, type BillType } from "@/core/menu";
 import { deliverySchema } from "@/core/shipping";
 import { Form, type Option } from "@/ui/form";
 import { FormWindow } from "@/ui/form-window";
@@ -159,12 +160,57 @@ export function DeliveryDialog({ customer, typed, onSaved, onClose }: DeliveryDi
   );
 }
 
-export function MoveBillForm({ id, tables }: { id: string; tables: Option[] }) {
+type MoveBillFormProps = { id: string; bill: BillValues; tables: Option[] };
+
+/** Cambia la cuenta de mesa o de servicio, con los datos que ese servicio pide. */
+export function MoveBillForm({ id, bill, tables }: MoveBillFormProps) {
+  const isTable = bill.type === "TABLE";
   return (
     <Form
       schema={moveSchema}
-      defaultValues={{ tableId: "" }}
-      fields={[{ name: "tableId", label: "Mesa", type: "search", options: tables }]}
+      defaultValues={{
+        type: "TABLE" as BillType,
+        ...{ tableId: "", guests: bill.guests },
+        ...{ name: bill.name, phone: bill.phone, address: bill.address },
+      }}
+      fields={[
+        {
+          name: "type",
+          label: "Pasa a",
+          type: "select",
+          options: (Object.keys(BILL_TYPES) as BillType[])
+            .filter((type) => type === "TABLE" || type !== bill.type)
+            .map((value) => ({
+              value,
+              label: value === "TABLE" && isTable ? "Otra mesa" : BILL_TYPES[value],
+            })),
+        },
+        {
+          name: "tableId",
+          label: "Mesa",
+          type: "search",
+          options: tables,
+          when: (form) => form.watch("type") === "TABLE",
+        },
+        {
+          name: "guests",
+          label: "Personas",
+          type: "integer",
+          when: (form) => !isTable && form.watch("type") === "TABLE",
+        },
+        { name: "name", label: "A nombre de", when: (form) => form.watch("type") !== "TABLE" },
+        {
+          name: "phone",
+          label: "Teléfono",
+          type: "phone",
+          when: (form) => form.watch("type") !== "TABLE",
+        },
+        {
+          name: "address",
+          label: "Domicilio",
+          when: (form) => form.watch("type") === "DELIVERY",
+        },
+      ]}
       submitLabel="Cambiar"
       acceptLabel="Sí, juntar"
       onSubmit={(values, confirmed) => moveBill({ id, values, confirmed })}

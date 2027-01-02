@@ -75,7 +75,7 @@ export default async function PurchasePage({ params }: PageProps<"/compras/[id]"
       />
     </>
   );
-  const tools = can(ctx.permissions, "audit.read") && <HistoryButton entity="purchase" id={id} />;
+  const more = can(ctx.permissions, "audit.read") && <HistoryButton entity="purchase" id={id} />;
   const isMine = ctx.branchIds.includes(branchId);
   const canWrite = isMine && can(ctx.permissions, "purchase.write");
   const canConfirm = isMine && can(ctx.permissions, "purchase.confirm");
@@ -88,7 +88,7 @@ export default async function PurchasePage({ params }: PageProps<"/compras/[id]"
         trail={trail}
         title={purchase.folio}
         status={status}
-        tools={tools}
+        more={more}
       >
         <PurchaseForm
           purchase={{ id, folio: purchase.folio, values }}
@@ -190,7 +190,7 @@ export default async function PurchasePage({ params }: PageProps<"/compras/[id]"
       trail={trail}
       title={purchase.folio}
       status={status}
-      tools={tools}
+      more={more}
     >
       <SheetActions>
         {canReceive && purchase.pending && (

@@ -2,7 +2,7 @@ import "server-only";
 import type { Ctx } from "@/core/context";
 import { db, type Tx } from "@/core/db";
 import { UserError } from "@/core/errors";
-import { billLabel } from "@/core/menu";
+import { billLabel, orderLabel } from "@/core/menu";
 import type { Prisma } from "@/generated/prisma/client";
 import { kitchenAreas, prepAreas } from "@/modules/products";
 import { queueKitchen } from "./receipts";
@@ -78,6 +78,7 @@ export async function kitchenOrders({ companyId, branchId }: Ctx, areaId: string
   ]);
   const show = (o: (typeof pending)[number]) => ({
     id: o.id,
+    order: orderLabel(o.sale.orderNumber),
     label: o.sale.bill ? billLabel(o.sale.bill) : o.sale.folio,
     waiter: o.sale.attendedBy.user.name,
     minutes: minutesSince(o.sentAt),

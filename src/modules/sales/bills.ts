@@ -5,17 +5,23 @@ import type { Ctx } from "@/core/context";
 import { dateText, formatDateTime } from "@/core/dates";
 import { db, type Tx } from "@/core/db";
 import { ConfirmError, UserError } from "@/core/errors";
-import { billLabel } from "@/core/menu";
+import { BILL_TYPES, billLabel, orderLabel } from "@/core/menu";
 import { Decimal, formatMoney } from "@/core/money";
 import { formatPhone } from "@/core/phone";
-import { documentFolio } from "@/core/sequence";
+import { documentFolio, nextOrder } from "@/core/sequence";
 import type { Prisma } from "@/generated/prisma/client";
 import { postStock } from "@/modules/inventory";
 import { kitchenAreas, recipesOf } from "@/modules/products";
 import { billWarehouse, lockTable, receiptLine, writeTicket } from "./counter";
 import { minutesSince, sendNew } from "./kitchen";
 import { getSaleValues, saleProducts } from "./queries";
-import type { BillTicketInput, BillValues, CancelItemsInput, SplitInput } from "./schemas";
+import type {
+  BillTicketInput,
+  BillValues,
+  CancelItemsInput,
+  MoveInput,
+  SplitInput,
+} from "./schemas";
 import { queueKitchen } from "./receipts";
 import { inputLines, lockSale, LONG, modifierIds, writeSale } from "./service";
 
@@ -55,7 +61,13 @@ const bump = (tx: Tx, saleId: string, data: object = {}) =>
  * Pasa la cuenta a otra mesa. Si está ocupada se juntan, y queda la que ya estaba ahí.
  * Así también se vuelve a juntar una cuenta dividida, con su misma mesa.
  */
-export function moveBill(ctx: Ctx, id: string, tableId: string, confirmed = false) {
+export function moveBill(
+  ctx: Ctx,
+  id: string,
+  tableId: string,
+  confirmed = false,
+  people: number | null = null,
+) {
   const { companyId } = ctx;
   return db.$transaction(async (tx) => {
     // Un cambio de mesa a la vez por sucursal: dos cruzados se esperarían uno al otro.
@@ -71,7 +83,10 @@ export function moveBill(ctx: Ctx, id: string, tableId: string, confirmed = fals
     const other = table.bills.find((b) => b.saleId !== id);
     if (!other) {
       if (bill.tableId === tableId) throw new UserError(`La cuenta ya está en ${table.name}.`);
-      await bump(tx, id, { type: "TABLE", tableId, part: 1, driverId: null, leftAt: null });
+      await bump(tx, id, {
+        ...{ type: "TABLE", tableId, part: 1, driverId: null, leftAt: null },
+        guests: bill.guests ?? people,
+      });
       await audit(tx, ctx, "update", "sale", id, { tableId: table.name });
       return { id };
     }
@@ -93,7 +108,7 @@ export function moveBill(ctx: Ctx, id: string, tableId: string, confirmed = fals
       where: { id: target.id },
       data: { subtotal: target.subtotal.plus(subtotal), total: sum },
     });
-    const guests = (target.bill.guests ?? 0) + (bill.guests ?? 0);
+    const guests = (target.bill.guests ?? 0) + (bill.guests ?? people ?? 0);
     await bump(tx, target.id, { guests: guests || null });
     await audit(tx, ctx, "update", "sale", target.id, {
       joined: `${from.folio}, ${lines.length} ${lines.length === 1 ? "producto" : "productos"}`,
@@ -101,6 +116,32 @@ export function moveBill(ctx: Ctx, id: string, tableId: string, confirmed = fals
     });
     await closeEmpty(tx, ctx, id, { joinedTo: target.folio });
     return { id: target.id };
+  }, LONG);
+}
+
+/** Cambia una cuenta abierta de mesa o de servicio. Lo enviado a la cocina sigue igual. */
+export function changeService(
+  ctx: Ctx,
+  id: string,
+  { type, tableId, guests, ...to }: MoveInput,
+  confirmed = false,
+) {
+  if (type === "TABLE") return moveBill(ctx, id, tableId, confirmed, guests);
+  return db.$transaction(async (tx) => {
+    const { bill } = await lockBill(tx, ctx, id);
+    if (bill.type === type)
+      throw new UserError(`La cuenta ya es ${BILL_TYPES[type].toLowerCase()}.`);
+    if (bill.leftAt)
+      throw new UserError("Un repartidor ya la lleva. Márcala como no entregada en Domicilios.");
+    const address = type === "DELIVERY" ? to.address : "";
+    await bump(tx, id, {
+      ...{ type, tableId: null, guests: null, part: 1 },
+      ...{ name: to.name, phone: to.phone, address },
+    });
+    await audit(tx, ctx, "update", "sale", id, {
+      service: [BILL_TYPES[type], to.name, address].filter(Boolean).join(" · "),
+    });
+    return { id };
   }, LONG);
 }
 
@@ -160,6 +201,7 @@ export function splitBill(ctx: Ctx, id: string, { quantities }: SplitInput) {
       data: {
         companyId,
         folio: await documentFolio(tx, companyId, "sale", "VTA/", sale.warehouseId),
+        orderNumber: await nextOrder(tx, companyId, branchId),
         customerId: sale.customerId,
         customerName: sale.customerName,
         customerTaxId: sale.customerTaxId,
@@ -333,6 +375,23 @@ export function kitchenState(
   return sent.length ? ("READY" as const) : null;
 }
 
+/** Cuánto de lo enviado a la cocina ya está listo; nada, si no se ha enviado algo. */
+function kitchenProgress(lines: { quantity: Decimal; sent: { readyAt: Date | null } | null }[]) {
+  const sum = (rows: typeof lines) => rows.reduce((all, l) => all.plus(l.quantity), new Decimal(0));
+  const sent = lines.filter((l) => l.sent);
+  const total = sum(sent);
+  if (total.isZero()) return null;
+  const ready = sum(sent.filter((l) => l.sent!.readyAt));
+  return {
+    ready: ready.toFixed(),
+    total: total.toFixed(),
+    // Hacia abajo: 100 % es solo cuando está todo.
+    percent: ready.times(100).div(total).floor().toNumber(),
+  };
+}
+
+export type KitchenProgress = NonNullable<ReturnType<typeof kitchenProgress>>;
+
 /** Mesas de la sucursal activa, y las cuentas para llevar y a domicilio. */
 export async function billBoard({ companyId, branchId }: Ctx) {
   const [tables, bills, areaOf] = await Promise.all([
@@ -357,12 +416,17 @@ export async function billBoard({ companyId, branchId }: Ctx) {
     return {
       id: sale.id,
       tableId: b.tableId,
+      order: orderLabel(sale.orderNumber),
       label: billLabel(b),
+      /** En su tarjeta: el servicio va aparte del nombre. */
+      title: billLabel({ ...b, table: b.table ?? { name: b.name } }),
+      service: b.table ? "" : BILL_TYPES[b.type],
       waiter: sale.attendedBy.user.name,
       guests: b.guests,
       total: formatMoney(sale.total),
       minutes: minutesSince(sale.createdAt),
       state: b.leftAt ? ("ON_ROUTE" as const) : kitchenState(sale.lines, areaOf),
+      progress: kitchenProgress(sale.lines),
       isSent: sale.lines.some((l) => l.sentId),
       items: sale.lines.map((l) => ({
         ...receiptLine(l),
@@ -446,7 +510,7 @@ export async function getBill(ctx: Ctx, id: string) {
       bill: { include: { table: true } },
       warehouse: { include: { branch: true } },
       attendedBy: { include: { user: true } },
-      lines: { orderBy: { position: "asc" } },
+      lines: { orderBy: { position: "asc" }, include: { sent: true } },
     },
   });
   if (!sale) return null;
@@ -461,6 +525,8 @@ export async function getBill(ctx: Ctx, id: string) {
     isOpen: sale.status === "DRAFT",
     isCharged: sale.status === "CONFIRMED",
     folio: sale.folio,
+    order: orderLabel(sale.orderNumber),
+    progress: kitchenProgress(sale.lines),
     label: billLabel({ type, name, table, part }),
     waiter: sale.attendedBy.user.name,
     branch: sale.warehouse.branch,

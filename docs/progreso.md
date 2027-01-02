@@ -10,15 +10,17 @@ Al 2027-01-01, commit `f1c3986`. Las reglas de cada módulo están en [política
 - **Compras y Ventas:** con devoluciones, surtido por etapas y cobros.
 - **Facturación:** de clientes y proveedores, global, notas de crédito, pagos y Carta Porte.
 - **Flota y Distribución:** vehículos, servicios, viajes, entregas con foto y firma.
-- **Punto de venta:** cajas, turnos, corte, cobro, ticket, devoluciones, clave de supervisor y monitor de ventas.
-- **Restaurante:** mesas, cuentas, comandas, áreas de preparación, recetas, propinas, domicilios y repartidores.
+- **Punto de venta:** cajas, turnos, corte, cobro, ticket, devoluciones, clave de supervisor y monitor de ventas, con lo pendiente por cobrar y los retiros.
+- **Restaurante:** mesas, cuentas, cambio de servicio, número de orden, comandas con su avance, áreas de preparación, recetas, propinas, domicilios y repartidores.
 - **Puente de dispositivos:** impresoras, cajón y báscula.
 - **Importar desde Excel:** productos.
+- **Duplicar:** productos y roles, desde el engrane de su hoja.
 - **Exportar a Excel:** cualquier lista, con sus filtros, hasta 5,000 registros.
 
 ## Sigue
 
 1. Importar contactos y, después, existencias iniciales como un ajuste en borrador. Seguir el ejemplo de productos (`src/modules/products/import.ts`) y sacar lo común al hacer el tercero.
+2. Decidir cómo duplicar ventas y compras.
 
 ## Falta probar
 

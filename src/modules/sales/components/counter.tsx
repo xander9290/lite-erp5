@@ -135,6 +135,7 @@ export function Counter({
   const table = useRef<HTMLTableSectionElement>(null);
   const scanner = useRef<HTMLInputElement>(null);
   const charge = useRef<HTMLFormElement>(null);
+  const order = useRef<HTMLElement>(null);
   /** En una cuenta: enviar o, si no hay nada nuevo, cobrar. */
   const next = useRef<HTMLButtonElement>(null);
   const { lines, amounts } = usePricedLines(form, products);
@@ -212,6 +213,11 @@ export function Counter({
       form.setValue(
         `lines.${same}.quantity`,
         typedNumber(now[same].quantity).plus(quantity).toFixed(),
+      );
+    // Lo recién agregado, el total y los botones quedan a la vista.
+    if (menu)
+      setTimeout(() =>
+        order.current?.scrollTo({ top: order.current.scrollHeight, behavior: "smooth" }),
       );
   }
 
@@ -554,7 +560,10 @@ export function Counter({
         )}
       </div>
 
-      <aside className="flex shrink-0 flex-col gap-4 border-base-300 bg-base-200/65 p-4 max-lg:border-t lg:w-96 lg:overflow-y-auto lg:border-l">
+      <aside
+        ref={order}
+        className="flex shrink-0 flex-col gap-4 border-base-300 bg-base-200/65 p-4 max-lg:border-t lg:w-96 lg:overflow-y-auto lg:border-l"
+      >
         {isDelivery && customerField}
         {bill && (
           <BillFields

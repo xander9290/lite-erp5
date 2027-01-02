@@ -15,7 +15,8 @@ import { readLabel } from "@/core/devices";
 import { openDrawer } from "@/modules/devices";
 import { lockOpen, shiftCash } from "@/modules/pos";
 import { modifierGroups } from "@/modules/products";
-import { billLabel, modifierProblem } from "@/core/menu";
+import { billLabel, modifierProblem, orderLabel } from "@/core/menu";
+import { nextOrder } from "@/core/sequence";
 import { sendNew } from "./kitchen";
 import { getSaleValues, lineDetail, saleProducts } from "./queries";
 import { queueTicket } from "./receipts";
@@ -158,6 +159,11 @@ export async function writeTicket(
     },
     { id, shiftId: shiftId || null },
   );
+  if (isRestaurant && !current?.orderNumber)
+    await tx.sale.update({
+      where: { id },
+      data: { orderNumber: await nextOrder(tx, companyId, warehouse.branchId) },
+    });
   if (bill) {
     const { type, tableId, version, ...details } = bill;
     await tx.bill.upsert({
@@ -541,6 +547,7 @@ export async function getTicket(ctx: Ctx, id: string, tx: Tx = db) {
   const tip = sumOf(s.tips.map((t) => t.amount));
   return {
     folio: s.folio,
+    order: orderLabel(s.orderNumber),
     cancelled: s.status === "CANCELLED",
     paid: !s.balance.greaterThan(0),
     at: formatDateTime(s.confirmedAt!),

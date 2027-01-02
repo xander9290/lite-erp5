@@ -138,6 +138,7 @@ const LABELS: Record<string, string> = {
   supplierId: "Proveedor",
   symbol: "Símbolo",
   tableId: "Mesa",
+  service: "Cambió a",
   taxId: "RFC",
   taxRegime: "Régimen fiscal",
   taxIds: "Impuestos",

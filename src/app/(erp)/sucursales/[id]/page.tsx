@@ -14,7 +14,7 @@ export default async function BranchPage({ params }: PageProps<"/sucursales/[id]
     <Sheet
       create="/sucursales/nuevo"
       trail={[{ href: "/sucursales", label: "Sucursales" }]}
-      tools={can(ctx.permissions, "audit.read") && <HistoryButton entity="branch" id={id} />}
+      more={can(ctx.permissions, "audit.read") && <HistoryButton entity="branch" id={id} />}
       title={branch.name}
       status={
         <Related

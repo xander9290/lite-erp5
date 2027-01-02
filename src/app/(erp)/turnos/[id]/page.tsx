@@ -28,7 +28,7 @@ export default async function ShiftPage({ params }: PageProps<"/turnos/[id]">) {
     <Sheet
       trail={[{ href: "/turnos", label: "Turnos" }]}
       title={shift.folio}
-      tools={can(ctx.permissions, "audit.read") && <HistoryButton entity="shift" id={id} />}
+      more={can(ctx.permissions, "audit.read") && <HistoryButton entity="shift" id={id} />}
       status={<Steps steps={["Abierto", "Cerrado"]} current={isOpen ? 0 : 1} />}
       below={
         <>

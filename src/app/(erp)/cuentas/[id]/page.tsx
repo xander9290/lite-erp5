@@ -1,10 +1,18 @@
+import { ArrowLeftRight, Ban } from "lucide-react";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { pageContext } from "@/core/context";
 import { can } from "@/core/permissions";
 import { HistoryButton } from "@/modules/admin";
 import { setSoldOut } from "@/modules/products";
-import { Counter, getBill, hasBillPrinter, PrintBillButton, saleCustomer } from "@/modules/sales";
+import {
+  Counter,
+  getBill,
+  hasBillPrinter,
+  KitchenBar,
+  PrintBillButton,
+  saleCustomer,
+} from "@/modules/sales";
 import { PrintLink } from "@/ui/print-link";
 import { Sheet } from "@/ui/sheet";
 import { restaurantMenu } from "../../caja/menu";
@@ -18,6 +26,7 @@ export default async function BillPage({ params }: PageProps<"/cuentas/[id]">) {
   if (!found.isOpen)
     redirect(found.isCharged && can(ctx.permissions, "pos.use") ? `/caja/${id}` : "/cuentas");
   const menu = await restaurantMenu(ctx, found.branch.id);
+  const canCancel = can(ctx.permissions, "pos.supervise") && values.lines.some((l) => l.sent);
   return (
     <Sheet
       fill
@@ -26,21 +35,28 @@ export default async function BillPage({ params }: PageProps<"/cuentas/[id]">) {
       tools={
         <>
           <span className="text-sm opacity-70">
-            {found.waiter} · {folio}
+            {[found.order, found.waiter, folio].filter(Boolean).join(" · ")}
           </span>
+          {found.progress && <KitchenBar progress={found.progress} />}
           {(await hasBillPrinter(ctx, found.branch.id)) ? (
             <PrintBillButton id={id} />
           ) : (
             <PrintLink href={`/imprimir/cuentas/${id}`} name={`Cuenta ${folio}`} />
           )}
-          <Link href={`/cuentas/${id}/mover`} className="btn btn-ghost btn-sm">
-            Cambiar de mesa
-          </Link>
           <Link href={`/cuentas/${id}/dividir`} className="btn btn-ghost btn-sm">
             Dividir
           </Link>
-          {can(ctx.permissions, "pos.supervise") && values.lines.some((l) => l.sent) && (
+        </>
+      }
+      more={
+        <>
+          <Link href={`/cuentas/${id}/mover`} className="btn btn-ghost btn-sm">
+            <ArrowLeftRight size={15} aria-hidden="true" />
+            Cambiar mesa o servicio
+          </Link>
+          {canCancel && (
             <Link href={`/cuentas/${id}/cancelar`} className="btn btn-ghost btn-sm">
+              <Ban size={15} aria-hidden="true" />
               Cancelar lo enviado
             </Link>
           )}

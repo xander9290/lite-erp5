@@ -34,6 +34,7 @@ const CardBody = ({ card: c }: { card: Card }) => (
       <span className="font-semibold">{c.name}</span>
       <span className="font-semibold whitespace-nowrap tabular-nums">{c.minutes} min</span>
     </span>
+    {c.order && <span className="text-sm font-medium">{c.order}</span>}
     <span className="text-sm">{c.address}</span>
     {c.phone && <span className="text-sm opacity-70">{c.phone}</span>}
     <span className="flex items-center justify-between gap-2 pt-1">

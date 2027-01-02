@@ -141,8 +141,11 @@ export function Form<T extends FieldValues>({
   const element = useRef<HTMLFormElement>(null);
   const creating = inSheet && !!successHref && !readOnly;
   useEffect(() => {
-    if (creating)
-      element.current?.querySelector<HTMLElement>("input:enabled, select:enabled")?.focus();
+    if (!creating) return;
+    const first = element.current?.querySelector<HTMLElement>("input:enabled, select:enabled");
+    first?.focus();
+    // En una copia, escribir reemplaza el nombre propuesto.
+    if (first instanceof HTMLInputElement) first.select();
   }, [creating]);
   // Tras un intento fallido, el foco va al primer error o regresa al botón.
   const { submitCount } = formState;

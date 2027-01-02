@@ -3,39 +3,47 @@ import Link from "next/link";
 import { pageContext } from "@/core/context";
 import { can } from "@/core/permissions";
 import { countWaiting } from "@/modules/devices";
-import { billBoard, BillPeek } from "@/modules/sales";
+import { billBoard, BillPeek, KitchenBar } from "@/modules/sales";
 import { AutoRefresh } from "@/ui/auto-refresh";
 import { Related } from "@/ui/related";
 import { Sheet, SheetActions } from "@/ui/sheet";
 
 type Bill = Awaited<ReturnType<typeof billBoard>>["others"][number];
 
+/** Lo demás lo dice el avance de la cocina. */
 const STATES = {
   UNSENT: { label: "Por enviar", badge: "badge-warning" },
-  COOKING: { label: "En preparación", badge: "badge-info" },
-  READY: { label: "Todo listo", badge: "badge-success" },
   ON_ROUTE: { label: "En camino", badge: "badge-primary" },
 };
 
-const GRID = "grid grid-cols-[repeat(auto-fill,minmax(8rem,1fr))] gap-3";
-const card = "flex h-full min-h-28 flex-col gap-1 rounded-box border-2 p-3";
+const GRID = "grid grid-cols-[repeat(auto-fill,minmax(12rem,1fr))] gap-3";
+const card = "flex h-full min-h-24 flex-col gap-1 rounded-box border-2 px-3 py-2";
 
-const BillCard = ({ bill }: { bill: Bill }) => (
-  <BillPeek bill={bill} className={`${card} w-full border-primary bg-primary/10`}>
-    <span className="font-semibold">{bill.label}</span>
-    <span className="text-sm">
-      {[bill.waiter, bill.guests && `${bill.guests} pers.`].filter(Boolean).join(" · ")}
-    </span>
-    <span className="text-sm tabular-nums">
-      {bill.total} · {bill.minutes} min
-    </span>
-    {bill.state && (
-      <span className={`mt-auto badge badge-soft badge-sm ${STATES[bill.state].badge}`}>
-        {STATES[bill.state].label}
+const BillCard = ({ bill }: { bill: Bill }) => {
+  const state = bill.state === "UNSENT" || bill.state === "ON_ROUTE" ? STATES[bill.state] : null;
+  return (
+    <BillPeek bill={bill} className={`${card} w-full border-primary bg-primary/10`}>
+      <span className="flex items-baseline justify-between gap-2">
+        <span className="truncate font-semibold">{bill.title}</span>
+        <span className="text-sm font-medium whitespace-nowrap">{bill.order}</span>
       </span>
-    )}
-  </BillPeek>
-);
+      <span className="truncate text-xs opacity-70">
+        {[bill.service, bill.guests && `${bill.guests} pers.`, bill.waiter]
+          .filter(Boolean)
+          .join(" · ")}
+      </span>
+      <span className="mt-auto flex items-baseline justify-between gap-2 tabular-nums">
+        <span className="font-semibold">{bill.total}</span>
+        <span className="text-sm">{bill.minutes} min</span>
+      </span>
+      {state ? (
+        <span className={`badge badge-soft badge-sm ${state.badge}`}>{state.label}</span>
+      ) : (
+        bill.progress && <KitchenBar progress={bill.progress} />
+      )}
+    </BillPeek>
+  );
+};
 
 export default async function BillsPage() {
   const ctx = await pageContext("pos.order");

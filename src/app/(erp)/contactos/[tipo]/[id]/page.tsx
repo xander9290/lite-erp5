@@ -54,7 +54,7 @@ export default async function ContactPage({ params }: PageProps<"/contactos/[tip
     <Sheet
       create={can(ctx.permissions, "contact.write") && `/contactos/${tipo}/nuevo`}
       trail={[{ href: `/contactos/${tipo}`, label: CONTACT_LISTS[tipo].title }]}
-      tools={can(ctx.permissions, "audit.read") && <HistoryButton entity="contact" id={id} />}
+      more={can(ctx.permissions, "audit.read") && <HistoryButton entity="contact" id={id} />}
       title={contact.name}
       status={related}
     >

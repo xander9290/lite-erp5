@@ -18,6 +18,9 @@ export const billLabel = ({ type, name, table, part }: Labeled) =>
     .filter(Boolean)
     .join(" · ");
 
+/** "Orden 5"; nada en lo que no es de restaurante. */
+export const orderLabel = (number: number | null) => (number ? `Orden ${number}` : "");
+
 /** Colores del tema que puede llevar un botón de la caja. */
 export const BUTTON_COLORS = {
   primary: "Azul",

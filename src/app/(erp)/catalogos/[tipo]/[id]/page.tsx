@@ -22,7 +22,7 @@ export default async function CatalogRowPage({ params }: PageProps<"/catalogos/[
     <Sheet
       create={can(ctx.permissions, "catalog.write") && `/catalogos/${tipo}/nuevo`}
       trail={[{ href: `/catalogos/${tipo}`, label: CATALOGS[row.kind].title }]}
-      tools={
+      more={
         can(ctx.permissions, "audit.read") && (
           <HistoryButton entity={CATALOGS[row.kind].entity} id={id} />
         )

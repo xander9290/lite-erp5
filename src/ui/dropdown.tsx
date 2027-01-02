@@ -28,8 +28,18 @@ export function Dropdown({
     const outside = (e: PointerEvent) => {
       if (!root.current?.contains(e.target as Node)) close();
     };
+    // Al cerrar una ventana abierta desde el menú, el foco vuelve a su botón.
+    const details = root.current;
+    const closed = () => {
+      close();
+      details?.querySelector("summary")?.focus();
+    };
     document.addEventListener("pointerdown", outside);
-    return () => document.removeEventListener("pointerdown", outside);
+    details?.addEventListener("close", closed, true);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      details?.removeEventListener("close", closed, true);
+    };
   }, []);
   return (
     <details

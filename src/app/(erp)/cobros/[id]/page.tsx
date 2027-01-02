@@ -25,7 +25,7 @@ export default async function CollectionPage({ params }: PageProps<"/cobros/[id]
       create={can(ctx.permissions, "sale.collect") && "/cobros/nuevo"}
       trail={[{ href: "/cobros", label: "Cobros" }]}
       title={payment.folio}
-      tools={can(ctx.permissions, "audit.read") && <HistoryButton entity="payment" id={id} />}
+      more={can(ctx.permissions, "audit.read") && <HistoryButton entity="payment" id={id} />}
       status={
         <>
           <Steps

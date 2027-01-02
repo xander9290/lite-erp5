@@ -113,7 +113,7 @@ export const printBill = action("pos.order", id, receipts.printBill);
 export const moveBill = action(
   "pos.order",
   z.object({ id, values: moveSchema, confirmed: z.boolean() }),
-  (ctx, { id, values, confirmed }) => bills.moveBill(ctx, id, values.tableId, confirmed),
+  (ctx, { id, values, confirmed }) => bills.changeService(ctx, id, values, confirmed),
 );
 
 export const splitBill = action(

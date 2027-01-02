@@ -25,6 +25,8 @@ model Sale {
   companyId         String
   company           Company             @relation(fields: [companyId], references: [id])
   folio             String
+  /// De restaurante: vuelve a 1 con los turnos de la sucursal.
+  orderNumber       Int?
   status            SaleStatus          @default(DRAFT)
   customerId        String
   customer          Contact             @relation(fields: [customerId, companyId], references: [id, companyId])

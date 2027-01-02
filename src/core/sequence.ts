@@ -34,3 +34,28 @@ export async function documentFolio(
   // La numeración es del código y no de la sucursal: si cambia, no se repite ningún folio.
   return `${branch.code}/${await nextFolio(tx, companyId, `${branch.code}.${key}`, prefix)}`;
 }
+
+const orders = (companyId: string, branchId: string) => ({
+  companyId_key: { companyId, key: `${branchId}.order` },
+});
+
+/** Número de la siguiente orden de restaurante de una sucursal: 1, 2, 3… */
+export async function nextOrder(tx: Tx, companyId: string, branchId: string) {
+  const where = orders(companyId, branchId);
+  for (;;) {
+    const { next } = await tx.sequence.upsert({
+      where,
+      create: { ...where.companyId_key, prefix: "", next: 2 },
+      update: { next: { increment: 1 } },
+    });
+    // Una cuenta que quedó abierta de otro turno conserva el suyo: no se repite.
+    const taken = await tx.sale.count({
+      where: { companyId, status: "DRAFT", orderNumber: next - 1, warehouse: { branchId } },
+    });
+    if (!taken) return next - 1;
+  }
+}
+
+/** La siguiente orden vuelve a ser la 1. */
+export const restartOrders = (tx: Tx, companyId: string, branchId: string) =>
+  tx.sequence.updateMany({ where: orders(companyId, branchId).companyId_key, data: { next: 1 } });

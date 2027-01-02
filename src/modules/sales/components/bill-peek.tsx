@@ -2,13 +2,30 @@
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { FormWindow } from "@/ui/form-window";
-import type { BillCard } from "../bills";
+import type { BillCard, KitchenProgress } from "../bills";
 
 const STATES = {
   UNSENT: { label: "Por enviar", badge: "badge-warning" },
   COOKING: { label: "En preparación", badge: "badge-info" },
   READY: { label: "Listo", badge: "badge-success" },
 };
+
+/** Avance de la cocina con lo enviado: "2 de 4 listos · 50 %". */
+export const KitchenBar = ({
+  progress: { ready, total, percent },
+}: {
+  progress: KitchenProgress;
+}) => (
+  <span className="flex items-center gap-2 text-xs whitespace-nowrap tabular-nums">
+    {ready} de {total} listos · {percent} %
+    <progress
+      aria-hidden="true"
+      className={`progress h-1.5 min-w-10 flex-1 ${percent === 100 ? "progress-success" : "progress-info"}`}
+      value={percent}
+      max={100}
+    />
+  </span>
+);
 
 type Props = {
   bill: Omit<BillCard, "delivery">;
@@ -42,8 +59,9 @@ export function BillPeek({ bill, className, label, children }: Props) {
           {() => (
             <div className="flex flex-col gap-3">
               <p className="text-sm opacity-70">
-                {bill.waiter} · {bill.minutes} min
+                {[bill.order, bill.waiter].filter(Boolean).join(" · ")} · {bill.minutes} min
               </p>
+              {bill.progress && <KitchenBar progress={bill.progress} />}
               <ul className="divide-y divide-base-300">
                 {bill.items.map((i) => (
                   <li key={i.id} className="flex items-start gap-3 py-2">

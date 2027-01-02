@@ -47,7 +47,7 @@ export default async function TripPage({ params }: PageProps<"/viajes/[id]">) {
       create={canWrite && "/viajes/nuevo"}
       trail={[{ href: "/viajes", label: "Viajes" }]}
       title={trip.folio}
-      tools={can(ctx.permissions, "audit.read") && <HistoryButton entity="trip" id={id} />}
+      more={can(ctx.permissions, "audit.read") && <HistoryButton entity="trip" id={id} />}
       status={
         <>
           {status === "CANCELLED" ? (
