@@ -4,25 +4,23 @@ import { db } from "@/core/db";
 import { formatPhone, phoneContains } from "@/core/phone";
 import type { Prisma } from "@/generated/prisma/client";
 import type { CustomValues } from "@/ui/custom-fields";
-import { contains, pageArgs, sortBy, type ListParams } from "@/core/list";
+import { contains, matching, pageArgs, sortBy, type ListParams } from "@/core/list";
 import type { ContactValues } from "./schemas";
 
 export async function listContacts({ companyId }: Ctx, params: ListParams) {
-  const { q, filters } = params;
+  const { filters } = params;
   const where = {
     companyId,
     active: filters.estado !== "archivados",
     ...(filters.tipo === "clientes" && { isCustomer: true }),
     ...(filters.tipo === "proveedores" && { isSupplier: true }),
-    ...(q && {
-      OR: [
-        { name: contains(q) },
-        { legalName: contains(q) },
-        { taxId: contains(q) },
-        { email: contains(q) },
-        ...phoneContains(q),
-      ],
-    }),
+    ...matching(params, (q) => [
+      { name: contains(q) },
+      { legalName: contains(q) },
+      { taxId: contains(q) },
+      { email: contains(q) },
+      ...phoneContains(q),
+    ]),
   };
   const [rows, total] = await Promise.all([
     db.contact.findMany({

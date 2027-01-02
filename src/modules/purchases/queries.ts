@@ -5,7 +5,7 @@ import type { Ctx } from "@/core/context";
 import { dateLabel, dateText, formatDateTime, today } from "@/core/dates";
 import { db } from "@/core/db";
 import type { Prisma } from "@/generated/prisma/client";
-import { contains, inDates, pageArgs, sortBy, type ListParams } from "@/core/list";
+import { contains, inDates, matching, pageArgs, sortBy, type ListParams } from "@/core/list";
 import { Decimal, decimalText, formatMoney } from "@/core/money";
 import { belowMinimum } from "@/modules/inventory";
 import { proposedCost, type PurchasedProduct } from "./pricing";
@@ -16,7 +16,7 @@ const zero = new Decimal(0);
 const person = { include: { user: { select: { name: true } } } };
 
 export async function listPurchases(ctx: Ctx, params: ListParams) {
-  const { q, filters } = params;
+  const { filters } = params;
   const status = {
     borrador: { status: "DRAFT" as const },
     confirmada: { status: "CONFIRMED" as const },
@@ -33,15 +33,13 @@ export async function listPurchases(ctx: Ctx, params: ListParams) {
     ...(filters.producto && {
       lines: { some: { productId: filters.producto } },
     }),
-    ...(q && {
-      OR: [
-        { folio: contains(q) },
-        { supplierName: contains(q) },
-        { supplier: { name: contains(q) } },
-        { buyer: { user: { name: contains(q) } } },
-        { receipts: { some: { reference: contains(q) } } },
-      ],
-    }),
+    ...matching(params, (q) => [
+      { folio: contains(q) },
+      { supplierName: contains(q) },
+      { supplier: { name: contains(q) } },
+      { buyer: { user: { name: contains(q) } } },
+      { receipts: { some: { reference: contains(q) } } },
+    ]),
   };
   const [rows, total] = await Promise.all([
     db.purchase.findMany({

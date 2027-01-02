@@ -5,7 +5,7 @@ import type { Ctx } from "@/core/context";
 import { formatDateTime, today } from "@/core/dates";
 import { db, type Tx } from "@/core/db";
 import { ConfirmError, UserError } from "@/core/errors";
-import { contains, pageArgs, type ListParams } from "@/core/list";
+import { contains, matching, pageArgs, type ListParams } from "@/core/list";
 import { Decimal, formatMoney } from "@/core/money";
 import { PAYMENT_METHODS } from "@/core/payment-methods";
 import { can } from "@/core/permissions";
@@ -446,10 +446,9 @@ const pending = (ctx: Ctx): Prisma.SaleWhereInput => ({
 export const countPending = (ctx: Ctx) => db.sale.count({ where: pending(ctx) });
 
 export async function listPending(ctx: Ctx, params: ListParams) {
-  const { q } = params;
   const where: Prisma.SaleWhereInput = {
     ...pending(ctx),
-    ...(q && { OR: [{ folio: contains(q) }, { customerName: contains(q) }] }),
+    ...matching(params, (q) => [{ folio: contains(q) }, { customerName: contains(q) }]),
   };
   const [rows, total] = await Promise.all([
     db.sale.findMany({

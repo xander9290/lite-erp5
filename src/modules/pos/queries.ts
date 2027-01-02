@@ -3,7 +3,7 @@ import { listedBranch, openedBranch } from "@/core/branch";
 import type { Ctx } from "@/core/context";
 import { formatDateTime } from "@/core/dates";
 import { db } from "@/core/db";
-import { contains, inDays, pageArgs, sortBy, type ListParams } from "@/core/list";
+import { contains, inDays, matching, pageArgs, sortBy, type ListParams } from "@/core/list";
 import { Decimal, formatMoney } from "@/core/money";
 import { REGISTER_MODES } from "@/core/menu";
 import { can } from "@/core/permissions";
@@ -22,12 +22,12 @@ const lacksReason = (s: { difference: Decimal | null; differenceReason: string |
   !!s.difference && !s.difference.isZero() && !s.differenceReason;
 
 export async function listRegisters(ctx: Ctx, params: ListParams) {
-  const { q, filters } = params;
+  const { filters } = params;
   const where = {
     companyId: ctx.companyId,
     active: filters.estado !== "archivadas",
     warehouse: listedBranch(ctx, filters.sucursal),
-    ...(q && { OR: [{ name: contains(q) }, { warehouse: { name: contains(q) } }] }),
+    ...matching(params, (q) => [{ name: contains(q) }, { warehouse: { name: contains(q) } }]),
   };
   const [rows, total] = await Promise.all([
     db.register.findMany({
@@ -73,12 +73,12 @@ export async function getRegister(ctx: Ctx, id: string) {
 }
 
 export async function listTables(ctx: Ctx, params: ListParams) {
-  const { q, filters } = params;
+  const { filters } = params;
   const where = {
     companyId: ctx.companyId,
     branchId: ctx.branchId,
     active: filters.estado !== "archivadas",
-    ...(q && { OR: [{ name: contains(q) }, { zone: contains(q) }] }),
+    ...matching(params, (q) => [{ name: contains(q) }, { zone: contains(q) }]),
   };
   const [rows, total] = await Promise.all([
     db.diningTable.findMany({
@@ -156,7 +156,7 @@ export const recentShifts = async ({ companyId, branchId }: Ctx) =>
 
 /** Quien supervisa ve los de la sucursal; los demás, solo los suyos. */
 export async function listShifts(ctx: Ctx, params: ListParams) {
-  const { q, filters } = params;
+  const { filters } = params;
   const where: Prisma.ShiftWhereInput = {
     companyId: ctx.companyId,
     openedAt: inDays(params),
@@ -165,13 +165,11 @@ export async function listShifts(ctx: Ctx, params: ListParams) {
       : { cashierId: ctx.userId }),
     ...(filters.estado === "abiertos" && { closedAt: null }),
     ...(filters.estado === "con-diferencia" && { difference: { not: 0 } }),
-    ...(q && {
-      OR: [
-        { folio: contains(q) },
-        { register: { name: contains(q) } },
-        { cashier: { name: contains(q) } },
-      ],
-    }),
+    ...matching(params, (q) => [
+      { folio: contains(q) },
+      { register: { name: contains(q) } },
+      { cashier: { name: contains(q) } },
+    ]),
   };
   const [rows, total] = await Promise.all([
     db.shift.findMany({

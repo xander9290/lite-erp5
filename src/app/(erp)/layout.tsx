@@ -22,6 +22,7 @@ export default async function ErpLayout({ children }: LayoutProps<"/">) {
           Lite ERP
         </Link>
         <AppNav
+          key={`${companyId} ${branchId}`}
           apps={allowedApps(permissions, restaurant).map(({ name, items }) => ({ name, items }))}
         />
         <div className="ml-auto flex items-center gap-2">

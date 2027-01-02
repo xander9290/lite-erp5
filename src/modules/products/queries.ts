@@ -2,7 +2,7 @@ import "server-only";
 import type { Ctx } from "@/core/context";
 import { db, type Tx } from "@/core/db";
 import type { Prisma } from "@/generated/prisma/client";
-import { contains, pageArgs, sortBy, type ListParams } from "@/core/list";
+import { contains, matching, pageArgs, searches, sortBy, type ListParams } from "@/core/list";
 import { hasRestaurant } from "@/core/restaurant";
 import { Decimal, decimalText, formatMoney } from "@/core/money";
 import { can } from "@/core/permissions";
@@ -14,7 +14,7 @@ import { groupRule, type ButtonColor, type ModifierGroup } from "@/core/menu";
 import type { CatalogKind, CatalogValues, ProductValues } from "./schemas";
 
 export async function listProducts({ companyId }: Ctx, params: ListParams) {
-  const { q, filters } = params;
+  const { filters } = params;
   const tree = categoryTree(await db.category.findMany({ where: { companyId } }));
   const chosen = tree.find((c) => c.id === filters.categoria);
   const where = {
@@ -24,7 +24,11 @@ export async function listProducts({ companyId }: Ctx, params: ListParams) {
     ...(filters.categoria && {
       categoryId: { in: [filters.categoria, ...(chosen?.below ?? [])] },
     }),
-    ...(q && { OR: [{ name: contains(q) }, { sku: contains(q) }, { barcode: contains(q) }] }),
+    ...matching(params, (q) => [
+      { name: contains(q) },
+      { sku: contains(q) },
+      { barcode: contains(q) },
+    ]),
   };
   const [rows, total] = await Promise.all([
     db.product.findMany({
@@ -269,7 +273,7 @@ export async function listCatalog({ companyId }: Ctx, kind: CatalogKind, params:
   const where = {
     companyId,
     active: params.filters.estado !== "archivados",
-    name: contains(params.q),
+    ...matching(params, (q) => [{ name: contains(q) }]),
   };
   const args = { where, orderBy: { name: "asc" as const }, ...pageArgs(params) };
   switch (kind) {
@@ -280,13 +284,17 @@ export async function listCatalog({ companyId }: Ctx, kind: CatalogKind, params:
       return { rows: rows.map((u) => ({ id: u.id, name: u.name, detail: detail(u) })), total };
     }
     case "categorias": {
+      const texts = searches(params);
       // Se ordenan y buscan por su ruta completa, que no está en la base.
       const found = categoryTree(
         await db.category.findMany({
           where: { companyId },
           include: { _count: { select: { products: true } } },
         }),
-      ).filter((c) => c.active === where.active && matches(c.path, params.q));
+      ).filter(
+        (c) =>
+          c.active === where.active && (!texts.length || texts.some((q) => matches(c.path, q))),
+      );
       const { skip, take } = pageArgs(params);
       const detail = (n: number) => `${n} ${n === 1 ? "producto" : "productos"}`;
       return {

@@ -154,6 +154,8 @@ test("la deuda nace al confirmar y vence según el plazo del proveedor", async (
   expect((await queries.listUnbilled(a, all)).rows).toMatchObject([
     { id: receiptId, total: "$116.00" },
   ]);
+  const kept = async (...tags: string[]) => (await queries.listUnbilled(a, { ...all, tags })).total;
+  expect([await kept("nada"), await kept("nada", "COM/")]).toEqual([0, 1]);
   const { id, folio } = await save(purchaseId, [receiptId]);
   expect(folio).toMatch(/\bFPR\/00001$/);
   expect(await balance(id)).toBe(0);

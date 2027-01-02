@@ -4,7 +4,16 @@ import { listedBranch, openedBranch, seesBranch } from "@/core/branch";
 import type { Ctx } from "@/core/context";
 import { dateText, formatDateTime } from "@/core/dates";
 import { db } from "@/core/db";
-import { contains, inDays, pageArgs, sortBy, type ListParams } from "@/core/list";
+import {
+  contains,
+  inDays,
+  likePattern,
+  matching,
+  pageArgs,
+  searches,
+  sortBy,
+  type ListParams,
+} from "@/core/list";
 import { decimalText, formatMoney, type Decimal } from "@/core/money";
 import { can } from "@/core/permissions";
 import { allocate, byCode } from "./locations";
@@ -25,7 +34,7 @@ export async function listWarehouses({ companyId }: Ctx, params: ListParams) {
   const where = {
     companyId,
     active: params.filters.estado !== "archivados",
-    name: contains(params.q),
+    ...matching(params, (q) => [{ name: contains(q) }]),
   };
   const [rows, total] = await Promise.all([
     db.warehouse.findMany({
@@ -111,7 +120,7 @@ export async function listLocations({ companyId }: Ctx, params: ListParams) {
       active: params.filters.estado !== "archivadas",
       warehouseId: params.filters.almacen || undefined,
       warehouse: { usesLocations: true },
-      OR: [{ code: contains(params.q) }, { description: contains(params.q) }],
+      ...matching(params, (q) => [{ code: contains(q) }, { description: contains(q) }]),
     },
     include: { warehouse: true },
   });
@@ -431,8 +440,7 @@ const freeText = (quantity: Decimal, held: Decimal, symbol: string) => ({
 
 /** Una fila por producto y almacén. */
 export async function listStock(ctx: Ctx, params: ListParams) {
-  const { q, filters } = params;
-  const like = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
+  const { filters } = params;
   const free = Prisma.sql`COALESCE(s.quantity, 0) - COALESCE(t.quantity, 0)`;
   const location = Prisma.sql`CASE WHEN w."usesLocations" THEN COALESCE(k.codes, '') ELSE '' END`;
   const conditions = [
@@ -440,10 +448,11 @@ export async function listStock(ctx: Ctx, params: ListParams) {
     // Lo archivado solo aparece si aún tiene existencias.
     Prisma.sql`((p."active" AND w."active") OR COALESCE(s.quantity, 0) <> 0 OR t.quantity > 0 OR e.quantity > 0)`,
   ];
-  if (q)
-    conditions.push(
-      Prisma.sql`(p."name" ILIKE ${like} OR p."sku" ILIKE ${like} OR p."barcode" ILIKE ${like} OR ${location} ILIKE ${like})`,
-    );
+  const found = searches(params).map((q) => {
+    const like = likePattern(q);
+    return Prisma.sql`p."name" ILIKE ${like} OR p."sku" ILIKE ${like} OR p."barcode" ILIKE ${like} OR ${location} ILIKE ${like}`;
+  });
+  if (found.length) conditions.push(Prisma.sql`(${Prisma.join(found, " OR ")})`);
   if (filters.almacen) conditions.push(Prisma.sql`w."id" = ${filters.almacen}`);
   if (filters.estado === "con") conditions.push(Prisma.sql`s.quantity > 0`);
   if (filters.estado === "bajo") conditions.push(Prisma.sql`${free} < m."minimum"`);
@@ -642,7 +651,7 @@ export async function listMoves(ctx: Ctx, productId: string, params: ListParams)
     companyId: ctx.companyId,
     productId,
     createdAt: inDays(params),
-    document: { folio: contains(params.q) },
+    document: matching(params, (q) => [{ folio: contains(q) }]),
     ...(params.filters.almacen && { warehouseId: params.filters.almacen }),
   };
   const [rows, total] = await Promise.all([
@@ -684,7 +693,7 @@ const ofBranch = (warehouse: Prisma.WarehouseWhereInput): Prisma.StockDocumentWh
 
 export async function listDocuments(ctx: Ctx, params: ListParams) {
   const { companyId } = ctx;
-  const { q, filters } = params;
+  const { filters } = params;
   const type = Object.entries(DOCUMENT_TYPES).find(([slug]) => slug === filters.tipo)?.[1].type;
   const status = (["DRAFT", "SENT", "CONFIRMED", "CANCELLED"] as const).find(
     (s) => s === filters.estado,
@@ -699,7 +708,7 @@ export async function listDocuments(ctx: Ctx, params: ListParams) {
       ? { status: "SENT" as const, toWarehouse: branch }
       : ofBranch(branch)),
     AND: [
-      { OR: [{ folio: contains(q) }, { reason: contains(q) }] },
+      matching(params, (q) => [{ folio: contains(q) }, { reason: contains(q) }]),
       // La fecha que se muestra: cuando se confirmó o, si es borrador, cuando se creó.
       ...(days ? [{ OR: [{ confirmedAt: days }, { confirmedAt: null, createdAt: days }] }] : []),
     ],

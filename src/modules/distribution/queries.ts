@@ -3,7 +3,7 @@ import { listedBranch, openedBranch, seesBranch } from "@/core/branch";
 import type { Ctx } from "@/core/context";
 import { dateLabel, dateText, formatDateTime } from "@/core/dates";
 import { db } from "@/core/db";
-import { contains, inDates, pageArgs, sortBy, type ListParams } from "@/core/list";
+import { contains, inDates, matching, pageArgs, sortBy, type ListParams } from "@/core/list";
 import { readImage } from "@/core/cloudinary";
 import { can } from "@/core/permissions";
 import { formatPhone } from "@/core/phone";
@@ -46,7 +46,7 @@ const kept = (lines: OrderLine[]) =>
 
 export async function listOrders(ctx: Ctx, params: ListParams) {
   const { companyId } = ctx;
-  const { q, filters } = params;
+  const { filters } = params;
   const returned = await fullyReturned(companyId);
   // Lo devuelto por completo ya no hay que surtirlo ni entregarlo.
   const open = { id: { notIn: returned } };
@@ -70,7 +70,7 @@ export async function listOrders(ctx: Ctx, params: ListParams) {
     }),
     ...(filters.envio && { shippingMethodId: filters.envio }),
     date: inDates(params),
-    ...(q && { AND: matches(q) }),
+    AND: matching(params, (q) => [matches(q)]),
   };
   const [rows, total] = await Promise.all([
     db.sale.findMany({
@@ -267,7 +267,7 @@ const distance = (t: { departOdometer: number | null; returnOdometer: number | n
     : `${(t.returnOdometer - t.departOdometer).toLocaleString("es-MX")} km`;
 
 export async function listTrips({ companyId }: Ctx, params: ListParams) {
-  const { q, filters } = params;
+  const { filters } = params;
   const statuses = {
     borrador: "DRAFT",
     "en-ruta": "ON_ROUTE",
@@ -282,14 +282,12 @@ export async function listTrips({ companyId }: Ctx, params: ListParams) {
     }),
     ...(filters.chofer && { driverId: filters.chofer }),
     ...(filters.vehiculo && { vehicleId: filters.vehiculo }),
-    ...(q && {
-      OR: [
-        { folio: contains(q) },
-        { driver: { name: contains(q) } },
-        { vehicle: { name: contains(q) } },
-        { stops: { some: { OR: [{ sale: matches(q) }, { transfer: transferMatches(q) }] } } },
-      ],
-    }),
+    ...matching(params, (q) => [
+      { folio: contains(q) },
+      { driver: { name: contains(q) } },
+      { vehicle: { name: contains(q) } },
+      { stops: { some: { OR: [{ sale: matches(q) }, { transfer: transferMatches(q) }] } } },
+    ]),
   };
   const [rows, total] = await Promise.all([
     db.trip.findMany({
@@ -503,7 +501,7 @@ export async function readEvidence(ctx: Ctx, stopId: string, kind: "foto" | "fir
 
 /** Bitácora: cada pedido que llevó un chofer y qué pasó con él. */
 export async function listVisits({ companyId }: Ctx, params: ListParams) {
-  const { q, filters } = params;
+  const { filters } = params;
   const where = {
     companyId,
     trip: {
@@ -516,13 +514,11 @@ export async function listVisits({ companyId }: Ctx, params: ListParams) {
       "no-entregados": { delivered: false },
       pendientes: { delivered: null },
     }[filters.resultado] ?? {}),
-    ...(q && {
-      OR: [
-        { sale: matches(q) },
-        { transfer: transferMatches(q) },
-        { trip: { folio: contains(q) } },
-      ],
-    }),
+    ...matching(params, (q) => [
+      { sale: matches(q) },
+      { transfer: transferMatches(q) },
+      { trip: { folio: contains(q) } },
+    ]),
   };
   const [rows, total] = await Promise.all([
     db.tripStop.findMany({

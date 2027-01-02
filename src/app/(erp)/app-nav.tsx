@@ -2,7 +2,9 @@
 import { Menu } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect } from "react";
 import { Dropdown } from "@/ui/dropdown";
+import { forgetLists, recallList } from "@/ui/list-memory";
 import type { App, MenuItem } from "./apps";
 
 /** Menús de la aplicación abierta. */
@@ -18,6 +20,8 @@ export function AppNav({ apps }: { apps: App[] }) {
     );
   const isActive = (i: MenuItem) => i === current;
   const app = apps.find((a) => a.items.some(isActive));
+  // Lo buscado se conserva hasta salir de la aplicación.
+  useEffect(() => forgetLists, [app?.name]);
   if (!app) return null;
   const groups = [...new Set(app.items.flatMap((i) => i.group ?? []))];
   const links = (items: MenuItem[]) => (
@@ -25,7 +29,7 @@ export function AppNav({ apps }: { apps: App[] }) {
       {items.map((i) => (
         <li key={i.href}>
           <Link
-            href={i.href}
+            href={recallList(i.href, pathname)}
             aria-current={isActive(i) ? "page" : undefined}
             className={`block rounded-field px-3 py-2 text-sm font-medium hover:bg-primary hover:text-primary-content ${isActive(i) ? "bg-primary/10 text-primary" : ""}`}
           >
@@ -65,7 +69,7 @@ export function AppNav({ apps }: { apps: App[] }) {
           .map((i) => (
             <li key={i.href}>
               <Link
-                href={i.href}
+                href={recallList(i.href, pathname)}
                 aria-current={isActive(i) ? "page" : undefined}
                 className="btn btn-ghost btn-sm"
               >

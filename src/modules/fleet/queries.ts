@@ -3,7 +3,7 @@ import type { Ctx } from "@/core/context";
 import { dateLabel, dateText, today } from "@/core/dates";
 import { db } from "@/core/db";
 import { SERVICE_TYPES, type ServiceType } from "@/core/fleet";
-import { contains, inDates, pageArgs, sortBy, type ListParams } from "@/core/list";
+import { contains, inDates, matching, pageArgs, sortBy, type ListParams } from "@/core/list";
 import { decimalText, formatMoney } from "@/core/money";
 import { phoneContains } from "@/core/phone";
 import type { Prisma } from "@/generated/prisma/client";
@@ -29,20 +29,18 @@ async function nextServices(companyId: string, vehicles: VehicleKm[]) {
 }
 
 export async function listVehicles({ companyId }: Ctx, params: ListParams) {
-  const { q, filters } = params;
+  const { filters } = params;
   const where = {
     companyId,
     active: filters.estado !== "archivados",
-    ...(q && {
-      OR: [
-        { name: contains(q) },
-        // Se guardan sin guiones ni espacios.
-        { plates: contains(q.replace(/[\s-]/g, "") || q) },
-        { brand: contains(q) },
-        { model: contains(q) },
-        { driver: { name: contains(q) } },
-      ],
-    }),
+    ...matching(params, (q) => [
+      { name: contains(q) },
+      // Se guardan sin guiones ni espacios.
+      { plates: contains(q.replace(/[\s-]/g, "") || q) },
+      { brand: contains(q) },
+      { model: contains(q) },
+      { driver: { name: contains(q) } },
+    ]),
   };
   const [rows, total] = await Promise.all([
     db.vehicle.findMany({
@@ -92,18 +90,16 @@ export async function getVehicle({ companyId }: Ctx, id: string): Promise<Vehicl
 }
 
 export async function listDrivers({ companyId }: Ctx, params: ListParams) {
-  const { q, filters } = params;
+  const { filters } = params;
   const where = {
     companyId,
     active: filters.estado !== "archivados",
-    ...(q && {
-      OR: [
-        { name: contains(q) },
-        ...phoneContains(q),
-        { taxId: contains(q) },
-        { licenseNumber: contains(q) },
-      ],
-    }),
+    ...matching(params, (q) => [
+      { name: contains(q) },
+      ...phoneContains(q),
+      { taxId: contains(q) },
+      { licenseNumber: contains(q) },
+    ]),
   };
   const [rows, total] = await Promise.all([
     db.driver.findMany({
@@ -178,22 +174,20 @@ export async function vehicleServices({ companyId }: Ctx, vehicleId: string) {
 }
 
 export async function listServices({ companyId }: Ctx, params: ListParams) {
-  const { q, filters } = params;
+  const { filters } = params;
   const where = {
     companyId,
     cancelled: filters.estado === "anulados",
     date: inDates(params),
     ...(filters.vehiculo && { vehicleId: filters.vehiculo }),
     ...(Object.hasOwn(SERVICE_TYPES, filters.tipo) && { type: filters.tipo as ServiceType }),
-    ...(q && {
-      OR: [
-        { description: contains(q) },
-        { reference: contains(q) },
-        { vehicle: { name: contains(q) } },
-        { vehicle: { plates: contains(q.replace(/[\s-]/g, "") || q) } },
-        { supplier: { name: contains(q) } },
-      ],
-    }),
+    ...matching(params, (q) => [
+      { description: contains(q) },
+      { reference: contains(q) },
+      { vehicle: { name: contains(q) } },
+      { vehicle: { plates: contains(q.replace(/[\s-]/g, "") || q) } },
+      { supplier: { name: contains(q) } },
+    ]),
   };
   const [rows, total] = await Promise.all([
     db.vehicleService.findMany({

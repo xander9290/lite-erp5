@@ -3,7 +3,7 @@ import type { Ctx } from "@/core/context";
 import { formatDateTime } from "@/core/dates";
 import { db } from "@/core/db";
 import { DEVICE_TYPES } from "@/core/devices";
-import { contains, pageArgs, type ListParams } from "@/core/list";
+import { contains, matching, pageArgs, type ListParams } from "@/core/list";
 import type { DeviceType } from "@/generated/prisma/client";
 import type { BridgeValues, DeviceValues } from "./schemas";
 import { isConnected } from "./service";
@@ -19,10 +19,10 @@ const bridgeStatus = (b: { keyHash: string | null; seenAt: Date | null }) =>
 
 /** Los de la sucursal activa. */
 export async function listBridges({ companyId, branchId }: Ctx, params: ListParams) {
-  const { q, filters } = params;
+  const { filters } = params;
   const where = {
     ...{ companyId, branchId, active: filters.estado !== "archivados" },
-    ...(q && { name: contains(q) }),
+    ...matching(params, (q) => [{ name: contains(q) }]),
   };
   const [rows, total] = await Promise.all([
     db.bridge.findMany({
@@ -85,10 +85,10 @@ export const deviceOptions = async (
   ).map((d) => ({ value: d.id, label: d.name }));
 
 export async function listDevices({ companyId, branchId }: Ctx, params: ListParams) {
-  const { q, filters } = params;
+  const { filters } = params;
   const where = {
     ...{ companyId, bridge: { branchId }, active: filters.estado !== "archivados" },
-    ...(q && { OR: [{ name: contains(q) }, { address: contains(q) }] }),
+    ...matching(params, (q) => [{ name: contains(q) }, { address: contains(q) }]),
   };
   const [rows, total] = await Promise.all([
     db.device.findMany({

@@ -3,7 +3,7 @@ import { openedBranch } from "@/core/branch";
 import type { Ctx } from "@/core/context";
 import { dateLabel, formatDateTime, showDate, today } from "@/core/dates";
 import { db } from "@/core/db";
-import { contains, inDays, pageArgs, sortBy, type ListParams } from "@/core/list";
+import { contains, inDays, matching, pageArgs, sortBy, type ListParams } from "@/core/list";
 import { UserError } from "@/core/errors";
 import { formatMoney } from "@/core/money";
 import { can } from "@/core/permissions";
@@ -29,7 +29,7 @@ import { tooOld } from "./stamping";
 import type { Stamp } from "./sw";
 
 export async function listSaleInvoices({ companyId }: Ctx, params: ListParams) {
-  const { q, filters } = params;
+  const { filters } = params;
   const status = {
     timbrada: { status: "STAMPED" as const },
     pendiente: { status: { in: ["PENDING" as const, "CANCELLING" as const] } },
@@ -48,18 +48,16 @@ export async function listSaleInvoices({ companyId }: Ctx, params: ListParams) {
     // Los traslados se ven en su viaje.
     kind: kind ?? { not: "WAYBILL" as const },
     sentAt: inDays(params),
-    ...(q && {
-      OR: [
-        { folio: contains(q) },
-        { customerName: contains(q) },
-        { customerTaxId: contains(q) },
-        { uuid: contains(q) },
-        { sale: { folio: contains(q) } },
-        { sales: { some: { sale: { folio: contains(q) } } } },
-        { payment: { folio: contains(q) } },
-        { payment: { lines: { some: { sale: { folio: contains(q) } } } } },
-      ],
-    }),
+    ...matching(params, (q) => [
+      { folio: contains(q) },
+      { customerName: contains(q) },
+      { customerTaxId: contains(q) },
+      { uuid: contains(q) },
+      { sale: { folio: contains(q) } },
+      { sales: { some: { sale: { folio: contains(q) } } } },
+      { payment: { folio: contains(q) } },
+      { payment: { lines: { some: { sale: { folio: contains(q) } } } } },
+    ]),
   };
   const [rows, total] = await Promise.all([
     db.saleInvoice.findMany({

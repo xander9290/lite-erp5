@@ -5,7 +5,7 @@ import type { Ctx } from "@/core/context";
 import { addMonths, dateLabel, dateText, formatDateTime, showDate, today } from "@/core/dates";
 import { db } from "@/core/db";
 import type { Prisma } from "@/generated/prisma/client";
-import { contains, inDates, pageArgs, sortBy, type ListParams } from "@/core/list";
+import { contains, inDates, matching, pageArgs, sortBy, type ListParams } from "@/core/list";
 import { decimalText, Decimal, formatMoney } from "@/core/money";
 import { can } from "@/core/permissions";
 import { CFDI_USES } from "@/core/sat";
@@ -69,7 +69,7 @@ const person = { include: { user: { select: { name: true } } } };
 /** `open` deja lo que deben o está a favor en toda la empresa, primero lo que vence antes. */
 export async function listSales(ctx: Ctx, params: ListParams, open = false) {
   const { companyId } = ctx;
-  const { q, filters } = params;
+  const { filters } = params;
   const returned = await fullyReturned(companyId);
   const pending = { status: "CONFIRMED" as const, balance: { gt: 0 } };
   const status = {
@@ -98,15 +98,13 @@ export async function listSales(ctx: Ctx, params: ListParams, open = false) {
     ...(filters.producto && {
       lines: { some: { productId: filters.producto } },
     }),
-    ...(q && {
-      OR: [
-        { folio: contains(q) },
-        { customerName: contains(q) },
-        { customer: { name: contains(q) } },
-        { salesperson: { user: { name: contains(q) } } },
-        { attendedBy: { user: { name: contains(q) } } },
-      ],
-    }),
+    ...matching(params, (q) => [
+      { folio: contains(q) },
+      { customerName: contains(q) },
+      { customer: { name: contains(q) } },
+      { salesperson: { user: { name: contains(q) } } },
+      { attendedBy: { user: { name: contains(q) } } },
+    ]),
   };
   const [rows, total] = await Promise.all([
     db.sale.findMany({
@@ -231,21 +229,19 @@ export async function listCollections(
   params: ListParams,
   missing: Set<string>,
 ) {
-  const { q, filters } = params;
+  const { filters } = params;
   const where = {
     companyId,
     ...(filters.estado === "anulados" ? { NOT: { cancelledAt: null } } : { cancelledAt: null }),
     ...(filters.estado === "sin-complemento" && { id: { in: [...missing] } }),
     date: inDates(params),
-    ...(q && {
-      OR: [
-        { folio: contains(q) },
-        { customerName: contains(q) },
-        { customer: { name: contains(q) } },
-        { reference: contains(q) },
-        { lines: { some: { sale: { folio: contains(q) } } } },
-      ],
-    }),
+    ...matching(params, (q) => [
+      { folio: contains(q) },
+      { customerName: contains(q) },
+      { customer: { name: contains(q) } },
+      { reference: contains(q) },
+      { lines: { some: { sale: { folio: contains(q) } } } },
+    ]),
   };
   const [rows, total] = await Promise.all([
     db.payment.findMany({

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { createContext, useContext, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Dropdown } from "./dropdown";
+import { recallList } from "./list-memory";
 
 type LinkTo = { href: string; label: string };
 
@@ -75,7 +76,7 @@ export function Sheet({
           <ol className="flex flex-wrap items-center gap-1.5 rounded-field border border-base-300 px-3 py-1.5 text-xs font-medium shadow-control">
             {trail.map((t) => (
               <li key={t.href} className="flex items-center gap-1.5">
-                <Link href={t.href} className="hover:text-primary">
+                <Link href={recallList(t.href)} className="hover:text-primary">
                   {t.label}
                 </Link>
                 <ChevronRight size={13} aria-hidden="true" />

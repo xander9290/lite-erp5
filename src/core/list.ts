@@ -5,7 +5,10 @@ export const PAGE_SIZE = 25;
 export const EXPORT_LIMIT = 5000;
 
 export type ListParams = {
+  /** Lo que se está escribiendo en el buscador. */
   q: string;
+  /** Búsquedas fijadas con Enter: la lista junta lo que encuentra cada una. */
+  tags?: string[];
   page: number;
   filters: Record<string, string>;
   /** Columna por la que se ordena; con "-" delante, de mayor a menor. */
@@ -30,6 +33,7 @@ export async function listParams(
   const date = (name: string) => (isIsoDate(text(name)) ? text(name) : "");
   return {
     q: text("q"),
+    tags: [params.fija ?? []].flat().flatMap((tag) => tag.trim() || []),
     page: Math.min(Math.max(1, Math.trunc(Number(text("page"))) || 1), 100_000),
     filters: Object.fromEntries(filterNames.map((name) => [name, text(name)])),
     sort: text("orden"),
@@ -40,7 +44,10 @@ export async function listParams(
 }
 
 /** Lo contrario de `listParams`: la dirección de la lista, solo con lo que tiene valor. */
-export function listHref(path: string, { q, page, filters, sort, from, to, all: full }: ListParams) {
+export function listHref(
+  path: string,
+  { q, tags = [], page, filters, sort, from, to, all: full }: ListParams,
+) {
   const all = {
     ...filters,
     q,
@@ -52,6 +59,7 @@ export function listHref(path: string, { q, page, filters, sort, from, to, all: 
   };
   const query = new URLSearchParams();
   for (const [name, value] of Object.entries(all)) if (value) query.set(name, value);
+  for (const tag of tags) query.append("fija", tag);
   return query.size ? `${path}?${query}` : path;
 }
 
@@ -60,6 +68,18 @@ export const pageArgs = ({ page, all }: ListParams) =>
 
 /** Condición de Prisma para buscar sin distinguir mayúsculas. */
 export const contains = (q: string) => ({ contains: q, mode: "insensitive" as const });
+
+/** Lo mismo que `contains`, para `ILIKE` en SQL. */
+export const likePattern = (q: string) => `%${q.replace(/[\\%_]/g, "\\$&")}%`;
+
+/** Lo que se busca: lo que se escribe o, sin nada escrito, cada búsqueda fijada. */
+export const searches = ({ q, tags = [] }: ListParams) => (q ? [q] : tags);
+
+/** Condición de Prisma para lo que coincida con cualquiera de las búsquedas. */
+export function matching<T>(params: ListParams, conditions: (q: string) => T[]): { OR?: T[] } {
+  const all = searches(params);
+  return all.length ? { OR: all.flatMap(conditions) } : {};
+}
 
 /** El orden que se eligió, si está entre `options`, seguido del orden normal de la lista. */
 export function sortBy<T>(

@@ -2,7 +2,7 @@ import "server-only";
 import type { Ctx } from "@/core/context";
 import { db, type Tx } from "@/core/db";
 import type { Prisma } from "@/generated/prisma/client";
-import { contains, pageArgs, sortBy, type ListParams } from "@/core/list";
+import { contains, matching, pageArgs, sortBy, type ListParams } from "@/core/list";
 import { decimalText, formatMoney, type Decimal } from "@/core/money";
 import { adjustPrice, listPrice } from "./pricing";
 import type { PriceListValues, ProductTiersValues } from "./schemas";
@@ -11,7 +11,7 @@ export async function listPriceLists({ companyId }: Ctx, params: ListParams) {
   const where = {
     companyId,
     active: params.filters.estado !== "archivados",
-    name: contains(params.q),
+    ...matching(params, (q) => [{ name: contains(q) }]),
   };
   const [rows, total] = await Promise.all([
     db.priceList.findMany({
@@ -80,7 +80,7 @@ export async function listItems(
   const where = {
     companyId,
     priceListId,
-    product: { OR: [{ name: contains(params.q) }, { sku: contains(params.q) }] },
+    product: matching(params, (q) => [{ name: contains(q) }, { sku: contains(q) }]),
   };
   const [rows, total] = await Promise.all([
     db.priceListItem.findMany({

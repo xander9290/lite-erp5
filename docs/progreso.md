@@ -15,6 +15,7 @@ Al 2027-01-01, commit `f1c3986`. Las reglas de cada módulo están en [política
 - **Puente de dispositivos:** impresoras, cajón y báscula.
 - **Importar desde Excel:** productos.
 - **Duplicar:** productos y roles, desde el engrane de su hoja.
+- **Buscar en las listas:** Enter fija una búsqueda como etiqueta y la siguiente suma sus registros.
 - **Exportar a Excel:** cualquier lista, con sus filtros, hasta 5,000 registros.
 
 ## Sigue

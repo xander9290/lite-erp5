@@ -2,7 +2,16 @@ import "server-only";
 import type { Ctx } from "@/core/context";
 import { dateLabel, dateText, formatDateTime, today } from "@/core/dates";
 import { db } from "@/core/db";
-import { contains, inDates, pageArgs, sortBy, type ListParams } from "@/core/list";
+import {
+  contains,
+  inDates,
+  likePattern,
+  matching,
+  pageArgs,
+  searches,
+  sortBy,
+  type ListParams,
+} from "@/core/list";
 import { Decimal, decimalText, formatMoney } from "@/core/money";
 import { PAYMENT_METHODS } from "@/core/payment-methods";
 import { Prisma } from "@/generated/prisma/client";
@@ -14,7 +23,7 @@ const zero = new Decimal(0);
 
 /** `pending` deja solo lo que se debe o está a favor, primero lo que vence antes. */
 export async function listInvoices({ companyId }: Ctx, params: ListParams, pending = false) {
-  const { q, filters } = params;
+  const { filters } = params;
   const confirmed = { status: "CONFIRMED" as const };
   const status = {
     borrador: { status: "DRAFT" as const },
@@ -30,15 +39,13 @@ export async function listInvoices({ companyId }: Ctx, params: ListParams, pendi
     date: inDates(params),
     ...(filters.proveedor && { supplierId: filters.proveedor }),
     ...(filters.compra && { purchaseId: filters.compra }),
-    ...(q && {
-      OR: [
-        { folio: contains(q) },
-        { reference: contains(q) },
-        { uuid: contains(q) },
-        { supplierName: contains(q) },
-        { purchase: { folio: contains(q) } },
-      ],
-    }),
+    ...matching(params, (q) => [
+      { folio: contains(q) },
+      { reference: contains(q) },
+      { uuid: contains(q) },
+      { supplierName: contains(q) },
+      { purchase: { folio: contains(q) } },
+    ]),
   };
   const [rows, total] = await Promise.all([
     db.supplierInvoice.findMany({
@@ -126,11 +133,15 @@ const unbilled = (companyId: string) => Prisma.sql`
 
 /** Lo recibido que el proveedor aún no factura, de lo más antiguo a lo más reciente. */
 export async function listUnbilled({ companyId }: Ctx, params: ListParams) {
-  const { q } = params;
   const { skip, take } = pageArgs(params);
-  const like = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
-  const from = Prisma.sql`${unbilled(companyId)} AND (r."folio" ILIKE ${like}
-    OR r."reference" ILIKE ${like} OR p."folio" ILIKE ${like} OR p."supplierName" ILIKE ${like})`;
+  const found = searches(params).map((q) => {
+    const like = likePattern(q);
+    return Prisma.sql`r."folio" ILIKE ${like} OR r."reference" ILIKE ${like}
+      OR p."folio" ILIKE ${like} OR p."supplierName" ILIKE ${like}`;
+  });
+  const from = Prisma.sql`${unbilled(companyId)} ${
+    found.length ? Prisma.sql`AND (${Prisma.join(found, " OR ")})` : Prisma.empty
+  }`;
   const [ids, [{ total }]] = await Promise.all([
     db.$queryRaw<{ id: string }[]>`SELECT r."id" ${from}
       ORDER BY r."createdAt", r."id" LIMIT ${take} OFFSET ${skip}`,
@@ -325,24 +336,22 @@ const paymentKind = (amount: Decimal) =>
   amount.isZero() ? "Compensación" : amount.isNegative() ? "Reembolso" : "Pago";
 
 export async function listPayments({ companyId }: Ctx, params: ListParams) {
-  const { q, filters } = params;
+  const { filters } = params;
   const where = {
     companyId,
     ...(filters.estado === "anulados" ? { NOT: { cancelledAt: null } } : { cancelledAt: null }),
     date: inDates(params),
     ...(filters.proveedor && { supplierId: filters.proveedor }),
-    ...(q && {
-      OR: [
-        { folio: contains(q) },
-        { supplierName: contains(q) },
-        { reference: contains(q) },
-        {
-          lines: {
-            some: { invoice: { OR: [{ folio: contains(q) }, { reference: contains(q) }] } },
-          },
+    ...matching(params, (q) => [
+      { folio: contains(q) },
+      { supplierName: contains(q) },
+      { reference: contains(q) },
+      {
+        lines: {
+          some: { invoice: { OR: [{ folio: contains(q) }, { reference: contains(q) }] } },
         },
-      ],
-    }),
+      },
+    ]),
   };
   const [rows, total] = await Promise.all([
     db.supplierPayment.findMany({

@@ -1,7 +1,7 @@
 import "server-only";
 import type { Ctx } from "@/core/context";
 import { db } from "@/core/db";
-import { contains, inDays, pageArgs, type ListParams } from "@/core/list";
+import { contains, inDays, matching, pageArgs, type ListParams } from "@/core/list";
 import { formatDateTime } from "@/core/dates";
 import { history } from "./history";
 import type { BranchValues, CustomFieldValues } from "./schemas";
@@ -9,7 +9,7 @@ import type { BranchValues, CustomFieldValues } from "./schemas";
 export async function listMembers({ companyId }: Ctx, params: ListParams) {
   const where = {
     companyId,
-    user: { OR: [{ name: contains(params.q) }, { email: contains(params.q) }] },
+    user: matching(params, (q) => [{ name: contains(q) }, { email: contains(q) }]),
   };
   const [rows, total] = await Promise.all([
     db.membership.findMany({
@@ -45,11 +45,11 @@ export const getMember = ({ companyId }: Ctx, id: string) =>
   });
 
 export async function listBranches({ companyId }: Ctx, params: ListParams) {
-  const { q, filters } = params;
+  const { filters } = params;
   const where = {
     companyId,
     active: filters.estado !== "archivadas",
-    OR: [{ name: contains(q) }, { code: contains(q) }],
+    ...matching(params, (q) => [{ name: contains(q) }, { code: contains(q) }]),
   };
   const [rows, total] = await Promise.all([
     db.branch.findMany({
@@ -101,7 +101,7 @@ export async function branchFilter(ctx: Ctx, current: string) {
 }
 
 export async function listRoles({ companyId }: Ctx, params: ListParams) {
-  const where = { companyId, name: contains(params.q) };
+  const where = { companyId, ...matching(params, (q) => [{ name: contains(q) }]) };
   const [rows, total] = await Promise.all([
     db.role.findMany({
       where,
@@ -142,7 +142,7 @@ export async function listAudit({ companyId }: Ctx, params: ListParams) {
   const where = {
     companyId,
     createdAt: inDays(params),
-    OR: [{ entity: contains(params.q) }, { user: { name: contains(params.q) } }],
+    ...matching(params, (q) => [{ entity: contains(q) }, { user: { name: contains(q) } }]),
   };
   const [rows, total] = await Promise.all([
     db.auditLog.findMany({
@@ -208,11 +208,11 @@ export async function recordHistory({ companyId }: Ctx, entity: string, entityId
 export type RecordHistory = Awaited<ReturnType<typeof recordHistory>>;
 
 export async function listCustomFields({ companyId }: Ctx, params: ListParams) {
-  const { q, filters } = params;
+  const { filters } = params;
   const where = {
     companyId,
     active: filters.estado !== "archivados",
-    label: contains(q),
+    ...matching(params, (q) => [{ label: contains(q) }]),
     ...(filters.lugar === "contactos" && { entity: "CONTACT" as const }),
     ...(filters.lugar === "productos" && { entity: "PRODUCT" as const }),
   };

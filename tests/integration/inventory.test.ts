@@ -339,6 +339,17 @@ test("existencias: mínimos, filtros y búsqueda", async () => {
   expect(await list({ estado: "bajo" })).toHaveLength(1);
   expect(await list({ almacen: other })).toHaveLength(2);
   expect(await list({}, "%")).toHaveLength(0);
+  const skus = await db.product.findMany({ where: { id: { in: [p, q] } }, select: { sku: true } });
+  const kept = async (tags: string[], filters = {}) =>
+    (await queries.listStock(a, { q: "", tags, page: 1, filters })).total;
+  expect(await kept([skus[0].sku])).toBe(2);
+  expect(await kept(skus.map((s) => s.sku))).toBe(4);
+  expect(
+    await kept(
+      skus.map((s) => s.sku),
+      { almacen: other },
+    ),
+  ).toBe(2);
   expect((await queries.listMoves(a, p, { q: "", page: 1, filters: {} })).rows).toMatchObject([
     { folio: expect.stringMatching(/ENT\/00001$/), quantity: "+5" },
   ]);
