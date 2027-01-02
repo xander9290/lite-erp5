@@ -167,182 +167,190 @@ async function nextSku(tx: Tx, companyId: string) {
   }
 }
 
-export function saveProduct(ctx: Ctx, id: string | null, input: ProductInput, confirmed = false) {
+export const saveProduct = (ctx: Ctx, id: string | null, input: ProductInput, confirmed = false) =>
+  db.$transaction((tx) => writeProduct(tx, ctx, id, input, confirmed));
+
+/** Lo que hace `saveProduct`, dentro de una transacción ya abierta. */
+export async function writeProduct(
+  tx: Tx,
+  ctx: Ctx,
+  id: string | null,
+  input: ProductInput,
+  confirmed: boolean,
+) {
   const { companyId } = ctx;
   const { taxIds, modifierGroupIds, price, units, ingredients, ...fields } = input;
-  return db.$transaction(async (tx) => {
-    // Inventario bloquea la misma fila al registrar movimientos.
-    if (id) await tx.$queryRaw`SELECT 1 FROM "Product" WHERE "id" = ${id} FOR UPDATE`;
-    const current =
-      id &&
-      (await tx.product.findFirst({
-        where: { id, companyId },
-        include: { taxes: true, modifierGroups: true },
-      }));
-    if (id && !current) throw new UserError("El producto no existe.");
-    const before = current || null;
+  // Inventario bloquea la misma fila al registrar movimientos.
+  if (id) await tx.$queryRaw`SELECT 1 FROM "Product" WHERE "id" = ${id} FOR UPDATE`;
+  const current =
+    id &&
+    (await tx.product.findFirst({
+      where: { id, companyId },
+      include: { taxes: true, modifierGroups: true },
+    }));
+  if (id && !current) throw new UserError("El producto no existe.");
+  const before = current || null;
 
-    if (
-      before &&
-      (before.type !== input.type ||
-        before.unitId !== input.unitId ||
-        before.tracking !== input.tracking) &&
-      ((await tx.stockMove.findFirst({ where: { companyId, productId: before.id } })) ||
-        (await tx.purchaseLine.findFirst({
-          where: { companyId, productId: before.id, purchase: { status: "CONFIRMED" } },
-        })) ||
-        (await tx.saleLine.findFirst({
-          where: { companyId, productId: before.id, sale: { stage: "TO_PICK" } },
-        })))
-    )
+  if (
+    before &&
+    (before.type !== input.type ||
+      before.unitId !== input.unitId ||
+      before.tracking !== input.tracking) &&
+    ((await tx.stockMove.findFirst({ where: { companyId, productId: before.id } })) ||
+      (await tx.purchaseLine.findFirst({
+        where: { companyId, productId: before.id, purchase: { status: "CONFIRMED" } },
+      })) ||
+      (await tx.saleLine.findFirst({
+        where: { companyId, productId: before.id, sale: { stage: "TO_PICK" } },
+      })))
+  )
+    throw new UserError(
+      "El producto ya tiene movimientos, compras o ventas por surtir: su tipo, unidad y seguimiento no pueden cambiar.",
+    );
+  if (
+    before &&
+    (before.type !== input.type ||
+      before.unitId !== input.unitId ||
+      before.tracking !== input.tracking ||
+      (before.active && !input.active))
+  ) {
+    const uses = { companyId, ingredientId: before.id };
+    const dish = await tx.recipeLine.findFirst({ where: uses, include: { product: true } });
+    const extra = await tx.modifier.findFirst({ where: uses });
+    if (dish || extra)
       throw new UserError(
-        "El producto ya tiene movimientos, compras o ventas por surtir: su tipo, unidad y seguimiento no pueden cambiar.",
+        `Es ingrediente de ${dish?.product.name ?? extra!.name}. Quítalo de ahí para archivarlo o cambiar su tipo, unidad o seguimiento.`,
       );
-    if (
-      before &&
-      (before.type !== input.type ||
-        before.unitId !== input.unitId ||
-        before.tracking !== input.tracking ||
-        (before.active && !input.active))
-    ) {
-      const uses = { companyId, ingredientId: before.id };
-      const dish = await tx.recipeLine.findFirst({ where: uses, include: { product: true } });
-      const extra = await tx.modifier.findFirst({ where: uses });
-      if (dish || extra)
-        throw new UserError(
-          `Es ingrediente de ${dish?.product.name ?? extra!.name}. Quítalo de ahí para archivarlo o cambiar su tipo, unidad o seguimiento.`,
-        );
-    }
+  }
 
-    // Solo se pueden elegir catálogos activos de la empresa, o conservar los que ya tenía.
-    const usable = (value: string) => ({ id: value, companyId, active: true });
-    if (input.unitId !== before?.unitId && !(await tx.unit.count({ where: usable(input.unitId) })))
-      throw new UserError("La unidad no existe o está archivada.");
-    if (
-      input.categoryId &&
-      input.categoryId !== before?.categoryId &&
-      !(await tx.category.count({ where: usable(input.categoryId) }))
-    )
-      throw new UserError("La categoría no existe o está archivada.");
-    const unit = await tx.unit.findUniqueOrThrow({ where: { id: input.unitId } });
-    for (const { name, factor } of units) {
-      if (name.toLowerCase() === unit.name.toLowerCase())
-        throw new UserError(`"${name}" ya es la unidad del producto.`);
-      if (!unit.allowsDecimals && !new Decimal(factor).isInteger())
-        throw new UserError(
-          `"${name}" debe contener un número entero: ${unit.name} no usa decimales.`,
-        );
-    }
-    const newTaxes = [...new Set(taxIds)].filter(
-      (taxId) => !before?.taxes.some((t) => t.taxId === taxId),
-    );
-    const found = await tx.tax.count({ where: { companyId, active: true, id: { in: newTaxes } } });
-    if (found !== newTaxes.length) throw new UserError("Un impuesto no existe o está archivado.");
+  // Solo se pueden elegir catálogos activos de la empresa, o conservar los que ya tenía.
+  const usable = (value: string) => ({ id: value, companyId, active: true });
+  if (input.unitId !== before?.unitId && !(await tx.unit.count({ where: usable(input.unitId) })))
+    throw new UserError("La unidad no existe o está archivada.");
+  if (
+    input.categoryId &&
+    input.categoryId !== before?.categoryId &&
+    !(await tx.category.count({ where: usable(input.categoryId) }))
+  )
+    throw new UserError("La categoría no existe o está archivada.");
+  const unit = await tx.unit.findUniqueOrThrow({ where: { id: input.unitId } });
+  for (const { name, factor } of units) {
+    if (name.toLowerCase() === unit.name.toLowerCase())
+      throw new UserError(`"${name}" ya es la unidad del producto.`);
+    if (!unit.allowsDecimals && !new Decimal(factor).isInteger())
+      throw new UserError(
+        `"${name}" debe contener un número entero: ${unit.name} no usa decimales.`,
+      );
+  }
+  const newTaxes = [...new Set(taxIds)].filter(
+    (taxId) => !before?.taxes.some((t) => t.taxId === taxId),
+  );
+  const found = await tx.tax.count({ where: { companyId, active: true, id: { in: newTaxes } } });
+  if (found !== newTaxes.length) throw new UserError("Un impuesto no existe o está archivado.");
 
-    const groupIds = [...new Set(modifierGroupIds)];
-    const newGroups = groupIds.filter(
-      (groupId) => !before?.modifierGroups.some((g) => g.groupId === groupId),
-    );
-    if (
-      (await tx.modifierGroup.count({
-        where: { companyId, active: true, id: { in: newGroups } },
-      })) !== newGroups.length
-    )
-      throw new UserError("Un grupo de modificadores no existe o está archivado.");
+  const groupIds = [...new Set(modifierGroupIds)];
+  const newGroups = groupIds.filter(
+    (groupId) => !before?.modifierGroups.some((g) => g.groupId === groupId),
+  );
+  if (
+    (await tx.modifierGroup.count({
+      where: { companyId, active: true, id: { in: newGroups } },
+    })) !== newGroups.length
+  )
+    throw new UserError("Un grupo de modificadores no existe o está archivado.");
 
-    await checkIngredients(tx, companyId, ingredients);
-    if (ingredients.some((i) => i.ingredientId === id))
-      throw new UserError(`${input.name} no puede ser su propio ingrediente.`);
-    if (
-      input.type === "GOOD" &&
-      !unit.allowsDecimals &&
-      !new Decimal(input.recipeYield).isInteger()
-    )
-      throw new UserError(`La receta debe rendir un número entero: ${unit.name} no usa decimales.`);
+  await checkIngredients(tx, companyId, ingredients);
+  if (ingredients.some((i) => i.ingredientId === id))
+    throw new UserError(`${input.name} no puede ser su propio ingrediente.`);
+  if (
+    input.type === "GOOD" &&
+    !unit.allowsDecimals &&
+    !new Decimal(input.recipeYield).isInteger()
+  )
+    throw new UserError(`La receta debe rendir un número entero: ${unit.name} no usa decimales.`);
 
-    for (const [field, label] of [
-      ["sku", "SKU"],
-      ["barcode", "código de barras"],
-    ] as const) {
-      if (!input[field]) continue;
-      const owner = await tx.product.findFirst({
-        where: { companyId, [field]: input[field], NOT: { id: id ?? "" } },
+  for (const [field, label] of [
+    ["sku", "SKU"],
+    ["barcode", "código de barras"],
+  ] as const) {
+    if (!input[field]) continue;
+    const owner = await tx.product.findFirst({
+      where: { companyId, [field]: input[field], NOT: { id: id ?? "" } },
+    });
+    if (owner)
+      throw new UserError(
+        `Ese ${label} ya lo tiene ${owner.name}${owner.active ? "" : ", que está archivado"}.`,
+      );
+  }
+
+  // Sin el permiso, el precio se queda como estaba.
+  const canPrice = can(ctx.permissions, "product.price");
+  const newPrice = canPrice ? new Decimal(price) : (before?.price ?? new Decimal(0));
+  const priceChanged = !!before && !newPrice.equals(before.price);
+
+  if (!confirmed) {
+    const warnings: string[] = [];
+    if (input.name !== before?.name) {
+      const repeated = await tx.product.findFirst({
+        where: {
+          companyId,
+          name: { equals: input.name, mode: "insensitive" },
+          NOT: { id: id ?? "" },
+        },
       });
-      if (owner)
-        throw new UserError(
-          `Ese ${label} ya lo tiene ${owner.name}${owner.active ? "" : ", que está archivado"}.`,
-        );
+      if (repeated) warnings.push(`Ya hay un producto con ese nombre: ${repeated.sku}.`);
     }
+    if (canPrice && input.isSold && newPrice.isZero() && (!before || priceChanged))
+      warnings.push("El precio está en cero.");
+    if (warnings.length) throw new ConfirmError(warnings.join(" "));
+  }
 
-    // Sin el permiso, el precio se queda como estaba.
-    const canPrice = can(ctx.permissions, "product.price");
-    const newPrice = canPrice ? new Decimal(price) : (before?.price ?? new Decimal(0));
-    const priceChanged = !!before && !newPrice.equals(before.price);
-
-    if (!confirmed) {
-      const warnings: string[] = [];
-      if (input.name !== before?.name) {
-        const repeated = await tx.product.findFirst({
-          where: {
-            companyId,
-            name: { equals: input.name, mode: "insensitive" },
-            NOT: { id: id ?? "" },
-          },
-        });
-        if (repeated) warnings.push(`Ya hay un producto con ese nombre: ${repeated.sku}.`);
-      }
-      if (canPrice && input.isSold && newPrice.isZero() && (!before || priceChanged))
-        warnings.push("El precio está en cero.");
-      if (warnings.length) throw new ConfirmError(warnings.join(" "));
-    }
-
-    const data = {
-      ...fields,
-      ...(input.type === "SERVICE" && {
-        weightKg: null,
-        specialCargo: false,
-        maybeHazardous: false,
-      }),
-      sku: input.sku || before?.sku || (await nextSku(tx, companyId)),
-      price: newPrice,
-      custom: await resolveCustom(tx, ctx, "PRODUCT", input.custom, before?.custom),
-    };
-    const taxes = [...new Set(taxIds)].map((taxId) => ({ taxId, companyId }));
-    if (id) await tx.productTax.deleteMany({ where: { productId: id, companyId } });
-    const product = id
-      ? await tx.product.update({ where: { id, companyId }, data })
-      : await tx.product.create({ data: { ...data, companyId } });
-    await tx.productUnit.deleteMany({ where: { productId: product.id, companyId } });
-    await tx.productUnit.createMany({
-      data: units.map((u) => ({ ...u, companyId, productId: product.id })),
-    });
-    await tx.productTax.createMany({ data: taxes.map((t) => ({ ...t, productId: product.id })) });
-    await tx.recipeLine.deleteMany({ where: { productId: product.id, companyId } });
-    await tx.recipeLine.createMany({
-      data: ingredients.map(({ ingredientId, quantity }, position) => ({
-        ...{ companyId, productId: product.id, ingredientId, quantity, position },
-      })),
-    });
-    await tx.productModifierGroup.deleteMany({ where: { productId: product.id, companyId } });
-    await tx.productModifierGroup.createMany({
-      data: groupIds.map((groupId, position) => ({
-        companyId,
-        productId: product.id,
-        groupId,
-        position,
-      })),
-    });
-    await audit(tx, ctx, id ? "update" : "create", "product", product.id, {
-      ...data,
-      price: newPrice.toFixed(),
-      ...(priceChanged && { previousPrice: before.price.toFixed() }),
-      taxIds,
-      modifierGroupIds: groupIds,
-      ingredients,
-      units,
-    });
-    return product;
+  const data = {
+    ...fields,
+    ...(input.type === "SERVICE" && {
+      weightKg: null,
+      specialCargo: false,
+      maybeHazardous: false,
+    }),
+    sku: input.sku || before?.sku || (await nextSku(tx, companyId)),
+    price: newPrice,
+    custom: await resolveCustom(tx, ctx, "PRODUCT", input.custom, before?.custom),
+  };
+  const taxes = [...new Set(taxIds)].map((taxId) => ({ taxId, companyId }));
+  if (id) await tx.productTax.deleteMany({ where: { productId: id, companyId } });
+  const product = id
+    ? await tx.product.update({ where: { id, companyId }, data })
+    : await tx.product.create({ data: { ...data, companyId } });
+  await tx.productUnit.deleteMany({ where: { productId: product.id, companyId } });
+  await tx.productUnit.createMany({
+    data: units.map((u) => ({ ...u, companyId, productId: product.id })),
   });
+  await tx.productTax.createMany({ data: taxes.map((t) => ({ ...t, productId: product.id })) });
+  await tx.recipeLine.deleteMany({ where: { productId: product.id, companyId } });
+  await tx.recipeLine.createMany({
+    data: ingredients.map(({ ingredientId, quantity }, position) => ({
+      ...{ companyId, productId: product.id, ingredientId, quantity, position },
+    })),
+  });
+  await tx.productModifierGroup.deleteMany({ where: { productId: product.id, companyId } });
+  await tx.productModifierGroup.createMany({
+    data: groupIds.map((groupId, position) => ({
+      companyId,
+      productId: product.id,
+      groupId,
+      position,
+    })),
+  });
+  await audit(tx, ctx, id ? "update" : "create", "product", product.id, {
+    ...data,
+    price: newPrice.toFixed(),
+    ...(priceChanged && { previousPrice: before.price.toFixed() }),
+    taxIds,
+    modifierGroupIds: groupIds,
+    ingredients,
+    units,
+  });
+  return product;
 }
 
 /** Marca un producto como agotado en la sucursal de su caja, o lo reactiva. */

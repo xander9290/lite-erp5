@@ -13,11 +13,12 @@ Al 2027-01-01, commit `f1c3986`. Las reglas de cada módulo están en [política
 - **Punto de venta:** cajas, turnos, corte, cobro, ticket, devoluciones, clave de supervisor y monitor de ventas.
 - **Restaurante:** mesas, cuentas, comandas, áreas de preparación, recetas, propinas, domicilios y repartidores.
 - **Puente de dispositivos:** impresoras, cajón y báscula.
+- **Importar desde Excel:** productos.
 - **Exportar a Excel:** cualquier lista, con sus filtros, hasta 5,000 registros.
 
 ## Sigue
 
-Sin definir.
+1. Importar contactos y, después, existencias iniciales como un ajuste en borrador. Seguir el ejemplo de productos (`src/modules/products/import.ts`) y sacar lo común al hacer el tercero.
 
 ## Falta probar
 

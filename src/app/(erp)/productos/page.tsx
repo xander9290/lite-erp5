@@ -1,3 +1,5 @@
+import { FileUp } from "lucide-react";
+import Link from "next/link";
 import { pageContext } from "@/core/context";
 import { listParams } from "@/core/list";
 import { can } from "@/core/permissions";
@@ -16,6 +18,14 @@ export default async function ProductsPage({ searchParams }: PageProps<"/product
     <Sheet
       fill
       title="Productos"
+      tools={
+        can(ctx.permissions, "product.write") && (
+          <Link href="/productos/importar" className="btn btn-ghost btn-sm">
+            <FileUp size={15} aria-hidden="true" />
+            Importar
+          </Link>
+        )
+      }
       action={
         can(ctx.permissions, "product.write") && {
           href: "/productos/nuevo",

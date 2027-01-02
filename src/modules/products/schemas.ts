@@ -248,6 +248,9 @@ export const productSchema = z
     path: ["tracking"],
   });
 
+/** Lo más que se importa de una vez: se guardan en una sola transacción. */
+export const IMPORT_LIMIT = 1000;
+
 export type CatalogInput = z.output<typeof catalogSchema>;
 export type CatalogValues = z.input<typeof catalogSchema>;
 export type ProductValues = z.input<typeof productSchema>;

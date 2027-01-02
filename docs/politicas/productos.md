@@ -22,6 +22,7 @@ Aprobado el 2026-12-29. Programado, salvo lo marcado para la fase 2.
 - **Documentos:** guardan su propia copia del nombre, precio e impuestos.
 - **Unidades, categorías e impuestos:** se archivan, no se borran. Archivados se conservan donde ya se usan, pero no se eligen de nuevo. Tienen su propio permiso de ver y editar.
 - **Modificadores, recetas, botones y agotados:** solo para cajas de restaurante. Ver [Modo restaurante](restaurante.md).
+- **Importar desde Excel:** crea y actualiza hasta 1,000 productos por archivo; el SKU dice cuál es cada uno. Una celda vacía no cambia nada. Unidad, categoría e impuestos deben existir. Se revisa antes de guardar y es todo o nada: con un error no entra ninguno. Recetas, modificadores y unidades de compra no se importan.
 - **Permisos:** ver, editar y, aparte, cambiar precios.
 
 ## Para la fase 2
