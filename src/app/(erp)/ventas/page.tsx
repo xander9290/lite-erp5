@@ -5,12 +5,19 @@ import { branchFilter } from "@/modules/admin";
 import { listSales, SALE_STATUSES } from "@/modules/sales";
 import { DataTable } from "@/ui/data-table";
 import { Sheet } from "@/ui/sheet";
+import { termsFilter } from "../balances";
 
 const BADGES = { DRAFT: "badge-ghost", CONFIRMED: "badge-success", CANCELLED: "badge-error" };
 
 export default async function SalesPage({ searchParams }: PageProps<"/ventas">) {
   const ctx = await pageContext("sale.read");
-  const params = await listParams(searchParams, ["estado", "cliente", "producto", "sucursal"]);
+  const params = await listParams(searchParams, [
+    "estado",
+    "condicion",
+    "cliente",
+    "producto",
+    "sucursal",
+  ]);
   return (
     <Sheet
       fill
@@ -35,6 +42,7 @@ export default async function SalesPage({ searchParams }: PageProps<"/ventas">) 
               { value: "cancelada", label: "Canceladas" },
             ],
           },
+          termsFilter,
           ...(await branchFilter(ctx, params.filters.sucursal)),
         ]}
         {...await listSales(ctx, params)}

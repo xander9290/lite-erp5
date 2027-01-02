@@ -19,6 +19,7 @@ import {
   invoiceFile,
   globalPreview,
   invoicePreview,
+  listSaleInvoices,
   missingComplements,
   saleInvoices,
 } from "@/modules/invoicing/sale-queries";
@@ -607,6 +608,11 @@ test("cada cobro de una factura a crédito lleva su complemento, en orden", asyn
     Receptor: { UsoCFDI: "CP01" },
   });
   expect(last()).not.toHaveProperty("MetodoPago");
+  const listed = await listSaleInvoices(a, { q: "", page: 1, filters: {} });
+  expect(listed.rows.map((i) => [i.kind, i.method])).toEqual([
+    ["PAYMENT", undefined],
+    ["SALE", "PPD"],
+  ]);
   expect(paymentOf(last())).toMatchObject({
     FormaDePagoP: "03",
     Monto: "100.00",

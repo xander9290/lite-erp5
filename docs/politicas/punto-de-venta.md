@@ -66,7 +66,7 @@ Programado el 2027-01-01; probado con equipos simulados, falta con reales. Sirve
 ## Orden
 1. Cajas, turnos, movimientos de efectivo y corte. Programado.
 2. Pantalla de venta, cobro y ticket. Programado.
-3. Devoluciones en caja, factura desde la caja y cambio de cliente. Programado; sin probar en SW desde la caja.
+3. Devoluciones en caja, factura desde la caja y cambio de cliente. Programado; la factura de una venta de caja, probada en SW.
 4. Clave de supervisor para el cajón. Programado.
 5. Monitor de ventas. Programado.
 

@@ -86,12 +86,76 @@ export async function listInvoices({ companyId }: Ctx, params: ListParams, pendi
   };
 }
 
-/** Totales de lo que se debe, lo vencido y lo que hay a favor. */
-export async function payableSummary({ companyId }: Ctx) {
+/** Lo que se le debe a cada proveedor según los días que lleva vencido, primero al que más. */
+export async function listPayables({ companyId }: Ctx, params: ListParams) {
+  const { estado } = params.filters;
+  const late = Prisma.sql`COALESCE(${today()}::date - i."dueDate", 0)`;
+  const sum = (where: Prisma.Sql) =>
+    Prisma.sql`COALESCE(SUM(i."balance") FILTER (WHERE ${where}), 0)`;
+  const owed = (from: number, to: number) =>
+    sum(Prisma.sql`i."balance" > 0 AND ${late} BETWEEN ${from}::int AND ${to}::int`);
+  const names = searches(params).map((q) => Prisma.sql`c."name" ILIKE ${likePattern(q)}`);
+  const grouped = Prisma.sql`
+    SELECT c."id", c."name", SUM(i."balance") AS balance,
+      ${owed(-1e6, 0)} AS current, ${owed(1, 30)} AS d30, ${owed(31, 60)} AS d60,
+      ${owed(61, 90)} AS d90, ${owed(91, 1e6)} AS older, ${sum(Prisma.sql`i."balance" < 0`)} AS credit
+    FROM "SupplierInvoice" i JOIN "Contact" c ON c."id" = i."supplierId"
+    WHERE i."companyId" = ${companyId} AND i."status" = 'CONFIRMED' AND i."balance" <> 0
+      ${names.length ? Prisma.sql`AND (${Prisma.join(names, " OR ")})` : Prisma.empty}
+    GROUP BY c."id", c."name"
+    ${
+      estado === "vencida"
+        ? Prisma.sql`HAVING ${owed(1, 1e6)} > 0`
+        : estado === "a-favor"
+          ? Prisma.sql`HAVING ${sum(Prisma.sql`i."balance" < 0`)} < 0`
+          : Prisma.empty
+    }`;
+  const column = (name: string) => (dir: string) => Prisma.raw(`${name} ${dir}`);
+  const order = sortBy(
+    params,
+    {
+      proveedor: column('"name"'),
+      "por-vencer": column("current"),
+      30: column("d30"),
+      60: column("d60"),
+      90: column("d90"),
+      mas: column("older"),
+      // Lo que está a favor es negativo.
+      "a-favor": (dir) => Prisma.raw(`credit ${dir === "asc" ? "desc" : "asc"}`),
+      saldo: column("balance"),
+    },
+    [Prisma.raw('balance DESC, "name", "id"')],
+  );
+  type Amount = "current" | "d30" | "d60" | "d90" | "older" | "credit" | "balance";
+  const { skip, take } = pageArgs(params);
+  const [rows, [{ total }]] = await Promise.all([
+    db.$queryRaw<({ id: string; name: string } & Record<Amount, Decimal>)[]>`
+      SELECT * FROM (${grouped}) g ORDER BY ${Prisma.join(order)} LIMIT ${take} OFFSET ${skip}`,
+    db.$queryRaw<{ total: number }[]>`SELECT COUNT(*)::int AS total FROM (${grouped}) g`,
+  ]);
+  const amount = (value: Decimal) => (value.isZero() ? "" : formatMoney(value));
+  return {
+    rows: rows.map((r) => ({
+      id: r.id,
+      name: r.name,
+      current: amount(r.current),
+      d30: amount(r.d30),
+      d60: amount(r.d60),
+      d90: amount(r.d90),
+      older: amount(r.older),
+      credit: amount(r.credit.negated()),
+      balance: formatMoney(r.balance),
+    })),
+    total,
+  };
+}
+
+/** Totales de lo que se debe, a todos o a un proveedor, lo vencido y lo que hay a favor. */
+export async function payableSummary({ companyId }: Ctx, supplierId?: string) {
   const sum = async (where: Prisma.SupplierInvoiceWhereInput) =>
     (
       await db.supplierInvoice.aggregate({
-        where: { companyId, status: "CONFIRMED", ...where },
+        where: { companyId, supplierId, status: "CONFIRMED", ...where },
         _sum: { balance: true },
       })
     )._sum.balance ?? zero;

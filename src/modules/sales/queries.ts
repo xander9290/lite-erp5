@@ -4,8 +4,17 @@ import { listedBranch, openedBranch } from "@/core/branch";
 import type { Ctx } from "@/core/context";
 import { addMonths, dateLabel, dateText, formatDateTime, showDate, today } from "@/core/dates";
 import { db } from "@/core/db";
-import type { Prisma } from "@/generated/prisma/client";
-import { contains, inDates, matching, pageArgs, sortBy, type ListParams } from "@/core/list";
+import { Prisma } from "@/generated/prisma/client";
+import {
+  contains,
+  inDates,
+  likePattern,
+  matching,
+  pageArgs,
+  searches,
+  sortBy,
+  type ListParams,
+} from "@/core/list";
 import { decimalText, Decimal, formatMoney } from "@/core/money";
 import { can } from "@/core/permissions";
 import { CFDI_USES } from "@/core/sat";
@@ -66,6 +75,13 @@ export async function fullyReturned(companyId: string) {
 const paymentType = (amount: Decimal) => (amount.isNegative() ? "Reembolso" : "Cobro");
 const person = { include: { user: { select: { name: true } } } };
 
+/** De crédito es la que vence después de su fecha; un borrador todavía no es ninguna. */
+const onTerms = (filters: ListParams["filters"]): Prisma.SaleWhereInput =>
+  ({
+    contado: { dueDate: { lte: db.sale.fields.date } },
+    credito: { dueDate: { gt: db.sale.fields.date } },
+  })[filters.condicion] ?? {};
+
 /** `open` deja lo que deben o está a favor en toda la empresa, primero lo que vence antes. */
 export async function listSales(ctx: Ctx, params: ListParams, open = false) {
   const { companyId } = ctx;
@@ -93,6 +109,7 @@ export async function listSales(ctx: Ctx, params: ListParams, open = false) {
       ? { status: "CONFIRMED" as const, balance: { not: 0 } }
       : { warehouse: listedBranch(ctx, filters.sucursal) }),
     ...status,
+    AND: onTerms(filters),
     date: inDates(params),
     ...(filters.cliente && { customerId: filters.cliente }),
     ...(filters.producto && {
@@ -154,12 +171,87 @@ export async function listSales(ctx: Ctx, params: ListParams, open = false) {
   };
 }
 
-/** Totales de lo que deben los clientes, lo vencido y lo que tienen a favor. */
-export async function receivableSummary({ companyId }: Ctx) {
+/** Lo que debe cada cliente según los días que lleva vencido, primero el que más debe. */
+export async function listReceivables({ companyId }: Ctx, params: ListParams) {
+  const { estado, condicion } = params.filters;
+  const late = Prisma.sql`COALESCE(${today()}::date - s."dueDate", 0)`;
+  const sum = (where: Prisma.Sql) =>
+    Prisma.sql`COALESCE(SUM(s."balance") FILTER (WHERE ${where}), 0)`;
+  const owed = (from: number, to: number) =>
+    sum(Prisma.sql`s."balance" > 0 AND ${late} BETWEEN ${from}::int AND ${to}::int`);
+  const names = searches(params).map((q) => Prisma.sql`c."name" ILIKE ${likePattern(q)}`);
+  const grouped = Prisma.sql`
+    SELECT c."id", c."name", SUM(s."balance") AS balance,
+      ${owed(-1e6, 0)} AS current, ${owed(1, 30)} AS d30, ${owed(31, 60)} AS d60,
+      ${owed(61, 90)} AS d90, ${owed(91, 1e6)} AS older, ${sum(Prisma.sql`s."balance" < 0`)} AS credit
+    FROM "Sale" s JOIN "Contact" c ON c."id" = s."customerId"
+    WHERE s."companyId" = ${companyId} AND s."status" = 'CONFIRMED' AND s."balance" <> 0
+      ${names.length ? Prisma.sql`AND (${Prisma.join(names, " OR ")})` : Prisma.empty}
+      ${
+        condicion === "contado"
+          ? Prisma.sql`AND s."dueDate" <= s."date"`
+          : condicion === "credito"
+            ? Prisma.sql`AND s."dueDate" > s."date"`
+            : Prisma.empty
+      }
+    GROUP BY c."id", c."name"
+    ${
+      estado === "vencida"
+        ? Prisma.sql`HAVING ${owed(1, 1e6)} > 0`
+        : estado === "a-favor"
+          ? Prisma.sql`HAVING ${sum(Prisma.sql`s."balance" < 0`)} < 0`
+          : Prisma.empty
+    }`;
+  const column = (name: string) => (dir: string) => Prisma.raw(`${name} ${dir}`);
+  const order = sortBy(
+    params,
+    {
+      cliente: column('"name"'),
+      "por-vencer": column("current"),
+      30: column("d30"),
+      60: column("d60"),
+      90: column("d90"),
+      mas: column("older"),
+      // Lo que está a favor es negativo.
+      "a-favor": (dir) => Prisma.raw(`credit ${dir === "asc" ? "desc" : "asc"}`),
+      saldo: column("balance"),
+    },
+    [Prisma.raw('balance DESC, "name", "id"')],
+  );
+  type Amount = "current" | "d30" | "d60" | "d90" | "older" | "credit" | "balance";
+  const { skip, take } = pageArgs(params);
+  const [rows, [{ total }]] = await Promise.all([
+    db.$queryRaw<({ id: string; name: string } & Record<Amount, Decimal>)[]>`
+      SELECT * FROM (${grouped}) g ORDER BY ${Prisma.join(order)} LIMIT ${take} OFFSET ${skip}`,
+    db.$queryRaw<{ total: number }[]>`SELECT COUNT(*)::int AS total FROM (${grouped}) g`,
+  ]);
+  const amount = (value: Decimal) => (value.isZero() ? "" : formatMoney(value));
+  return {
+    rows: rows.map((r) => ({
+      id: r.id,
+      name: r.name,
+      current: amount(r.current),
+      d30: amount(r.d30),
+      d60: amount(r.d60),
+      d90: amount(r.d90),
+      older: amount(r.older),
+      credit: amount(r.credit.negated()),
+      balance: formatMoney(r.balance),
+    })),
+    total,
+  };
+}
+
+/** Totales de lo que deben los clientes, o uno, lo vencido y lo que tienen a favor. */
+export async function receivableSummary(
+  { companyId }: Ctx,
+  filters: ListParams["filters"],
+  customerId?: string,
+) {
   const sum = async (where: Prisma.SaleWhereInput) =>
     (
       await db.sale.aggregate({
-        where: { companyId, status: "CONFIRMED", ...where },
+        where: { companyId, customerId, status: "CONFIRMED", AND: onTerms(filters), ...where },
         _sum: { balance: true },
       })
     )._sum.balance ?? new Decimal(0);

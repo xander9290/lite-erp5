@@ -29,11 +29,12 @@ Aprobado y programado el 2026-12-29.
 
 ## Crédito y cobros
 - Sin crédito es de contado: vence el mismo día y se puede confirmar sin cobrar. Con crédito vence según el plazo de pago del cliente.
+- Ventas y Por cobrar se pueden filtrar por contado o crédito: de crédito es la que vence después de su fecha.
 - Superar el límite requiere autorización: cuenta lo que debe más la venta nueva.
 - Cobros parciales o totales, con fecha, forma de pago y referencia. Se anulan, no se borran.
 - Un cobro puede cubrir varias ventas del mismo cliente. Se reparte primero a la que vence antes y se puede ajustar; no pasa de lo que debe cada una, así que no hay anticipos. Se anula completo, no por venta.
 - Si una devolución deja saldo a favor, se registra el reembolso.
-- **Por cobrar:** en Facturación, las ventas con saldo por vencimiento, facturadas o no. También muestra lo que está a favor del cliente.
+- **Por cobrar:** en Facturación, lo que debe cada cliente según los días que lleva vencido (1–30, 31–60, 61–90 y más de 90), facturado o no. Al abrir un cliente se ven sus ventas y se le cobra; también se pueden ver todas las ventas juntas. Lo que está a favor del cliente se muestra aparte y se resta de su saldo.
 
 ## Autorizaciones
 - Quien tiene el permiso confirma tras un aviso y queda en la auditoría. Quien no lo tiene deja el borrador.

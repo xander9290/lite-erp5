@@ -1,5 +1,6 @@
 import { beforeEach, expect, test } from "vitest";
 import type { Ctx } from "@/core/context";
+import { addDays, today } from "@/core/dates";
 import { db } from "@/core/db";
 import { myMembershipId } from "@/modules/admin/queries";
 import { cancelDocument, saveWarehouse } from "@/modules/inventory/service";
@@ -479,11 +480,67 @@ test("por cobrar: solo lo pendiente, primero lo que vence antes, con sus totales
   expect(await list()).toEqual([overdue, credit, later]);
   expect(await list("vencida")).toEqual([overdue]);
   expect(await list("a-favor")).toEqual([credit]);
-  expect(await queries.receivableSummary(a)).toEqual({
+  expect(await queries.receivableSummary(a, {})).toEqual({
     owed: "$208.80",
     overdue: "$104.40",
     credit: "$50.00",
   });
+});
+
+test("por cobrar: cada cliente con su saldo por antigüedad", async () => {
+  const day = today();
+  // Hoy vence hoy: aún no está vencida.
+  for (const late of [0, 1, 30, 31, 60, 61, 90, 91]) {
+    const id = await sell([{}]);
+    await db.sale.update({
+      where: { id },
+      data: { dueDate: new Date(addDays(day, -late)), balance: late + 1 },
+    });
+  }
+  const list = (estado = "", q = "") =>
+    queries.listReceivables(a, { q, page: 1, filters: { estado } });
+  const row = {
+    id: customer,
+    current: "$1.00",
+    d30: "$33.00",
+    d60: "$93.00",
+    d90: "$153.00",
+    older: "$92.00",
+    credit: "",
+    balance: "$372.00",
+  };
+  expect(await list()).toMatchObject({ rows: [row], total: 1 });
+  expect((await list("vencida")).total).toBe(1);
+  expect((await list("a-favor")).total).toBe(0);
+  expect((await list("", "nadie")).rows).toEqual([]);
+  const credit = await sell([{}]);
+  await db.sale.update({ where: { id: credit }, data: { balance: -50 } });
+  expect((await list("a-favor")).rows).toMatchObject([
+    { ...row, credit: "$50.00", balance: "$322.00" },
+  ]);
+  expect(
+    (await queries.listReceivables(await newCompany(), { q: "", page: 1, filters: {} })).total,
+  ).toBe(0);
+});
+
+test("separa contado de crédito, en Ventas y en Por cobrar", async () => {
+  const cash = await sell([{}], { date: "2026-01-10" });
+  const credit = await sell([{ quantity: "2" }], { date: "2026-01-10" });
+  await db.sale.update({ where: { id: credit }, data: { dueDate: new Date("2026-02-09") } });
+  await draft([{}]);
+  const list = async (filters: Record<string, string>, open = false) =>
+    (await queries.listSales(a, { q: "", page: 1, filters }, open)).rows.map((s) => s.id);
+  expect(await list({ condicion: "contado" })).toEqual([cash]);
+  expect(await list({ condicion: "credito" })).toEqual([credit]);
+  // Junto con otro filtro que también mira el vencimiento.
+  expect(await list({ condicion: "credito", estado: "vencida" }, true)).toEqual([credit]);
+  const owed = async (condicion: string) => [
+    (await queries.listReceivables(a, { q: "", page: 1, filters: { condicion } })).rows[0].balance,
+    (await queries.receivableSummary(a, { condicion }, customer)).owed,
+  ];
+  expect(await owed("contado")).toEqual(["$104.40", "$104.40"]);
+  expect(await owed("credito")).toEqual(["$208.80", "$208.80"]);
+  expect(await owed("")).toEqual(["$313.20", "$313.20"]);
 });
 
 test("lista: orden por total y rango de fechas", async () => {

@@ -10,7 +10,7 @@ Aprobado el 2026-12-30. Programados los tres pasos del final.
 - **Notas de crédito (`NCP/00001`):** bajan lo que se debe en una factura. Si ya estaba pagada, queda saldo a favor.
 - **Pagos (`PAG/00001`):** parciales o totales; uno puede cubrir varias facturas del mismo proveedor y usar sus saldos a favor. Si solo toma saldo a favor, es un reembolso. Se anulan, no se borran.
 - **Cancelar una factura:** antes se anulan sus pagos y notas. Sus recepciones quedan libres. Para anular una recepción facturada, primero se cancela su factura.
-- **Por pagar:** lo pendiente por vencimiento. Lo recibido sin factura se ve aparte.
+- **Por pagar:** lo que se le debe a cada proveedor según los días que lleva vencido (1–30, 31–60, 61–90 y más de 90). Al abrir un proveedor se ven sus facturas y se le paga; también se pueden ver todas las facturas juntas. Lo que está a favor se muestra aparte y se resta de su saldo. Lo recibido sin factura se ve aparte.
 
 ## Facturas de venta (CFDI 4.0)
 - La deuda del cliente nace en la venta. Facturar no cambia su saldo.
@@ -38,7 +38,7 @@ Aprobado el 2026-12-30. Programados los tres pasos del final.
 ## Orden
 1. Facturas de proveedor, notas, pagos y "Por pagar". Programado.
 2. Datos fiscales, timbrar ventas y cancelar. Programado; probado en SW: factura en parcialidades y cancelación.
-3. Complementos de pago, notas de crédito de venta y factura global. Programado; probado en SW: complemento y nota de crédito. Faltan el complemento de varias facturas, la global, las retenciones, el IVA 0 % y sustituir.
+3. Complementos de pago, notas de crédito de venta y factura global. Programado; probado en SW: complemento, nota de crédito y global. Faltan el complemento de varias facturas, las retenciones, el IVA 0 % y sustituir.
 
 ## Fuera por ahora
 Gastos sin compra (luz, renta), leer el XML del proveedor, anticipos, otras monedas, contabilidad y envío por correo.

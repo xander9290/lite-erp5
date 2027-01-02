@@ -1,5 +1,6 @@
 import { beforeEach, expect, test } from "vitest";
 import type { Ctx } from "@/core/context";
+import { addDays, today } from "@/core/dates";
 import { db } from "@/core/db";
 import * as queries from "@/modules/invoicing/queries";
 import {
@@ -273,6 +274,39 @@ test("el saldo a favor se usa en otra factura o se reembolsa", async () => {
   const refund = await pay({ [paid.id]: "60" }, "-60");
   expect((await queries.getPayment(a, refund.id))!.kind).toBe("Reembolso");
   expect(await balance(paid.id)).toBe(0);
+});
+
+test("por pagar: cada proveedor con su saldo por antigüedad", async () => {
+  for (const late of [0, 1, 30, 31, 60, 61, 90, 91]) {
+    const { id } = await invoice();
+    await db.supplierInvoice.update({
+      where: { id },
+      data: { dueDate: new Date(addDays(today(), -late)), balance: late + 1 },
+    });
+  }
+  const { id } = await invoice();
+  await db.supplierInvoice.update({ where: { id }, data: { balance: -50 } });
+  const list = async (estado = "", q = "") =>
+    queries.listPayables(a, { q, page: 1, filters: { estado } });
+  expect(await list()).toMatchObject({
+    rows: [
+      {
+        id: supplier,
+        current: "$1.00",
+        d30: "$33.00",
+        d60: "$93.00",
+        d90: "$153.00",
+        older: "$92.00",
+        credit: "$50.00",
+        balance: "$322.00",
+      },
+    ],
+    total: 1,
+  });
+  expect((await list("vencida")).total).toBe(1);
+  expect((await list("a-favor")).total).toBe(1);
+  expect((await list("", "nadie")).total).toBe(0);
+  expect((await queries.listPayables(await newCompany(), all)).total).toBe(0);
 });
 
 test("no se mezclan proveedores ni empresas, y cancelar respeta los permisos", async () => {

@@ -87,6 +87,8 @@ export async function listSaleInvoices({ companyId }: Ctx, params: ListParams) {
       folio: i.folio,
       date: formatDateTime(i.sentAt),
       kind: i.kind,
+      /** Un complemento de pago no lleva. */
+      method: (JSON.parse(i.payload) as Cfdi).MetodoPago,
       origin: i.sale?.folio ?? i.payment?.folio ?? `${i._count.sales} ventas`,
       customer: i.customerName,
       taxId: i.customerTaxId,
